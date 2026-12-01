@@ -123,7 +123,7 @@ Fixes from upstream pspoke 7477648..95a99b0 that the 3DS stack was missing. Batt
 ## Known open items
 
 - Poké Ball opening in battle can show a double image with the 3D slider up (issue #484 covers battle 3D depth).
-- Old-fill screens that were never re-laid out for Wide view: Pokéathlon, Photo Album, Hall of Fame, evolution, Battle Frontier.
+- Wide view, screens without a wide layout (2026-12-01 audit, cloud emulator only): the mirrored, blurred edge (wideFill) is gone. Each side continues the picture's own edge colour when that edge is plain, else stays black (log `[WIDE] plain sides: <screen> <side> ...`). Clean now: mailbox, Union Room, record mixing, GTS connect, Vs. Recorder, Pal Pad, Wi-Fi screens, Alph puzzle, move relearner. Black sides (pattern and panels share one layer, no clean way to widen): Pokéathlon event record and totals, starter choice, intro movie. Not opened in the cloud (generic rule applies): Hall of Fame, evolution, egg hatch, Battle Frontier, trades, Bug Contest swap, credits. Unown report right edge fixed (was grey).
 - Battle Frontier, Safari editors and Plaza screens were seeded but not opened on a console. The Wi-Fi Plaza shows a closed message. Wi-Fi Club minigames still stop.
 - Union Room battles need two consoles to test.
 - Normal play: leave "3D profile" and "GPU pass timing" OFF, log detail SHORT.
