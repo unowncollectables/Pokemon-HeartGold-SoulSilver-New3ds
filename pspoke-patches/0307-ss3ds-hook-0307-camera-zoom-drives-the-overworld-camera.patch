@@ -1,0 +1,79 @@
+From 0a61284313d8109c405ef6ef713e74653f554628 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 1 Dec 2026 17:54:55 +0000
+Subject: [PATCH] ss3ds: hook 0307 camera zoom drives the overworld camera
+ (fieldmap.c)
+
+---
+ scripts/ss3ds_hooks.d/0307_camzoom.py | 47 +++++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0307_camzoom.sh |  4 +++
+ 2 files changed, 51 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0307_camzoom.py
+ create mode 100755 scripts/ss3ds_hooks.d/0307_camzoom.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0307_camzoom.py b/scripts/ss3ds_hooks.d/0307_camzoom.py
+new file mode 100755
+index 0000000..75d42cf
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0307_camzoom.py
+@@ -0,0 +1,47 @@
++#!/usr/bin/env python3
++"""ss3ds 0307: the Settings > Look "Camera zoom" row finally has something to drive (src/field/fieldmap.c, overlay 1).
++main3ds.c has had P3DS_CamZoom / P3DS_SetCamZoom since run 57 (Platinum), but the SoulSilver tree never got the call that
++hands the field camera over, so P3DS_FieldCam stayed NULL and the setting changed nothing.
++ - after FieldCamera_Create builds the overworld camera (ov01_021E6580): the distance is scaled by P3DS_CamZoomPct(step) and
++   the camera + step are published (P3DS_FieldCam / P3DS_FieldCamStep) so the menu can re-apply it live;
++ - before FieldCamera_Delete: P3DS_FieldCam is cleared if it is that camera.
++Step 0 leaves the distance alone. Idempotent ('SS3DS 0307')."""
++import sys
++p = 'src/field/fieldmap.c'
++s = open(p).read()
++if 'SS3DS 0307' in s:
++    sys.exit(0)
++edits = [
++ ('create',
++  '    FieldCamera_Create(PlayerAvatar_GetPositionVector(fieldSystem->playerAvatar), fieldSystem, cameraType, TRUE);\n',
++  '    FieldCamera_Create(PlayerAvatar_GetPositionVector(fieldSystem->playerAvatar), fieldSystem, cameraType, TRUE);\n'
++  '    { /* SS3DS 0307 camera zoom: scale the new field camera\'s distance, publish it for the live menu row */\n'
++  '        extern int P3DS_CamZoom(void); extern int P3DS_CamZoomPct(int step); extern void *P3DS_FieldCam; extern int P3DS_FieldCamStep;\n'
++  '        extern void P3DS_CamLog(int step, int before, int after);\n'
++  '        const int step = P3DS_CamZoom();\n'
++  '        const fx32 before = Camera_GetDistance(fieldSystem->camera);\n'
++  '        fx32 after = before;\n'
++  '        if (step != 0) {\n'
++  '            after = (fx32)((s64)before * P3DS_CamZoomPct(step) / 100);\n'
++  '            Camera_SetDistance(after, fieldSystem->camera);\n'
++  '        }\n'
++  '        P3DS_FieldCam = fieldSystem->camera;\n'
++  '        P3DS_FieldCamStep = step;\n'
++  '        P3DS_CamLog(step, before, after);\n'
++  '    }\n'),
++ ('delete',
++  '            FieldCamera_Delete(fieldSystem);\n',
++  '            { /* SS3DS 0307 */\n'
++  '                extern void *P3DS_FieldCam;\n'
++  '                if (P3DS_FieldCam == fieldSystem->camera) {\n'
++  '                    P3DS_FieldCam = NULL;\n'
++  '                }\n'
++  '            }\n'
++  '            FieldCamera_Delete(fieldSystem);\n'),
++]
++for name, old, new in edits:
++    if s.count(old) != 1:
++        sys.exit('0307_camzoom: edit "%s" not found exactly once (skipped)' % name)
++    s = s.replace(old, new)
++open(p, 'w').write(s)
++print('0307_camzoom: fieldmap.c hooked')
+diff --git a/scripts/ss3ds_hooks.d/0307_camzoom.sh b/scripts/ss3ds_hooks.d/0307_camzoom.sh
+new file mode 100755
+index 0000000..c1d6eac
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0307_camzoom.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0307: Camera zoom setting (fieldmap.c, overlay 1). Optional: without it the Camera zoom row does nothing.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0307_camzoom.py" && bash rebuild_game_object.sh src/field/fieldmap.c field__fieldmap.o 1); then
++  log "ss3ds 0307 camzoom hook skipped (see message above); the Camera zoom row does nothing"
++fi
+-- 
+2.43.0
+

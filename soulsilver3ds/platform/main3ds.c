@@ -744,6 +744,7 @@ extern int Camera_GetDistance(const void *camera); extern void Camera_SetDistanc
 void *P3DS_FieldCam; int P3DS_FieldCamStep; static int camZoom = -99;
 int P3DS_CamZoomPct(int step) { static const int pct[5] = { 86, 93, 100, 108, 116 }; if (step < -2) step = -2; if (step > 2) step = 2; return pct[step + 2]; }
 int P3DS_CamZoom(void) { if (camZoom == -99) { camZoom = P3DS_CfgInt("cam_zoom", 0); if (camZoom < -2) camZoom = -2; if (camZoom > 2) camZoom = 2; PSPNativeMemLog("[CAM] cam_zoom=%d", camZoom); } return camZoom; }
+void P3DS_CamLog(int step, int before, int after) { PSPNativeMemLog("[CAM] field camera created: zoom %d, distance %d -> %d", step, before, after); }
 void P3DS_SetCamZoom(int z) { if (z < -2) z = -2; if (z > 2) z = 2; P3DS_CamZoom(); camZoom = z;
     if (P3DS_FieldCam && z != P3DS_FieldCamStep) { int d = Camera_GetDistance(P3DS_FieldCam); long long base = (long long)d * 100 / P3DS_CamZoomPct(P3DS_FieldCamStep);
         Camera_SetDistance((int)(base * P3DS_CamZoomPct(z) / 100), P3DS_FieldCam); P3DS_FieldCamStep = z; PSPNativeMemLog("[CAM] live zoom %d (distance %d -> %d)", z, d, (int)(base * P3DS_CamZoomPct(z) / 100)); } }
