@@ -188,7 +188,7 @@ static Blob *blobGet(int dir) {
     *slot = (Blob){ dir, buf, d->size, 0, ++blobClock };
     static unsigned reads;
     if (reads++ < 24) PSPNativeMemLog("[B2] entry %d read from SD: %u bytes, %u ms", dir, (unsigned)d->size, (unsigned)((svcGetSystemTick() - t0) / CPU_TICKS_PER_MSEC));
-    blobTrim();
+    slot->refs++; blobTrim(); slot->refs--; /* the entry just read is idle until slotLoad takes it: a 3-4 MB one must not trim itself away */
     return slot;
 }
 static int slotLoad(Slot *s, int dir) {

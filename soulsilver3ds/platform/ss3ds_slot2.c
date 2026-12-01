@@ -212,7 +212,7 @@ static int ensureWork(const char *src, const char *work)
     if (!out) { fclose(in); return 0; }
     while ((n = fread(buf, 1, sizeof buf, in)) > 0) {
         if (total + n > FLASH_SIZE) n = FLASH_SIZE - total;
-        if (fwrite(buf, 1, n, out) != n) { fclose(in); fclose(out); return 0; }
+        if (fwrite(buf, 1, n, out) != n) { fclose(in); fclose(out); remove(work); return 0; }
         total += n;
         if (total >= FLASH_SIZE) break;
     }
@@ -221,7 +221,7 @@ static int ensureWork(const char *src, const char *work)
     while (total < FLASH_SIZE) {
         n = FLASH_SIZE - total;
         if (n > sizeof buf) n = sizeof buf;
-        if (fwrite(buf, 1, n, out) != n) { fclose(out); return 0; }
+        if (fwrite(buf, 1, n, out) != n) { fclose(out); remove(work); return 0; } /* never leave a short work copy: the 32 KB size test above would accept it next time */
         total += n;
     }
     fclose(out);
