@@ -50,6 +50,9 @@ static const short kWlPcBoxB[][8] = {
    so the sides are black. Fly map, Voltorb Flip, Safari editors, berry pots, Scratch-Off, signature: a plain or
    gradient top, so the sides continue it. */
 static const short kWlBlackSides[][8] = { WL_FILL(0xF, 0, 192, -32, 0, 0), WL_FILL(0xF, 0, 192, 256, 288, 255) };
+/* Unown report (2026-12-01): the binder's blue cover stops 4 px short of the right edge (DS columns 252..255 are the grey backdrop),
+   so the right side continues column 249 from column 250 on, and both sides are blue. */
+static const short kWlUnownReport[][8] = { WL_FILL(0xF, 0, 192, -32, 0, 0), WL_FILL(0xF, 0, 192, 250, 288, 249) };
 /* Geonet: the grid is on BG3 alone, the dialogue frame must not wrap with it. */
 static const short kWlWrapBg3[][8] = { WL_WRAP(0x8, 0, 192) };
 /* Apricorn box (engine B on top: the diagonal stripes and the dialogue frame are both on BG3). Above the frame the stripes wrap;
@@ -67,7 +70,7 @@ static const WlScreen kWlScreens[] = {
     { "gearmap", kWlNone, 0, kWlGearPhoneB, WL_N(kWlGearPhoneB) },
     /* "naming" has no layout: its sides are black anyway, and the CPU wide compose redrew it every frame (13-15 ms, log 2026-11-26: laggy nickname screen after a catch) */
     { "flymap", kWlBlackSides, WL_N(kWlBlackSides), kWlBlackSides, WL_N(kWlBlackSides) },
-    { "unownreport", kWlBlackSides, WL_N(kWlBlackSides), kWlBlackSides, WL_N(kWlBlackSides) },
+    { "unownreport", kWlUnownReport, WL_N(kWlUnownReport), kWlUnownReport, WL_N(kWlUnownReport) },
     { "voltorbflip", kWlBlackSides, WL_N(kWlBlackSides), kWlBlackSides, WL_N(kWlBlackSides) },
     { "safaricustom", kWlBlackSides, WL_N(kWlBlackSides), kWlBlackSides, WL_N(kWlBlackSides) },
     { "safarideco", kWlBlackSides, WL_N(kWlBlackSides), kWlBlackSides, WL_N(kWlBlackSides) },

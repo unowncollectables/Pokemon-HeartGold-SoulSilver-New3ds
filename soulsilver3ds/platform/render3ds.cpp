@@ -879,24 +879,27 @@ static void wideWeather(){
 static void wideWeatherRun(){memset(P3DS_WeatherObj,0,sizeof P3DS_WeatherObj);wideWeather();}
 /* run 55 wide_fill=1 (default; only with wideview on, 1.25x mode): every screen WITHOUT real wide 3D strips (battles,
    title, bag/party/Pokedex/summary menus, field screens whose 3D is off) fills the side areas with the centre
-   picture's own edge, mirrored and softened (box blur 9x9, 80% brightness) instead of black bars. Built from the same
-   frame's final picture, so fades/flashes follow; nothing is stretched, the centre stays native size. 0 = black bars. */
+   picture's own edge colour where that edge is plain, else black (2026-12-01; it was a mirrored, blurred copy of the edge,
+   see wideFill). Built from the same frame's final picture, so fades/flashes follow; nothing is stretched. 0 = black bars. */
 extern "C" { u32 P3DS_WideFillBuf[64*192]; int P3DS_CfgInt(const char*,int); extern int P3DS_InIntroMovie; }
 static int wideFillCfg(){static int v=-1;if(v<0){v=P3DS_CfgInt("wide_fill",1)!=0; /* 2026-11-05 default 1 (Nathan: the whole game wide) */PSPNativeMemLog("[WIDE] wide_fill=%d",v);}return v&&!P3DS_InIntroMovie;} /* 2026-11-18: never in the intro movie (Nathan: the blurred edges looked wrong); its sides stay dark */
 extern "C" int P3DS_WideEdgeClamp; /* ss3ds_widescreens.c: this screen continues its own edge column sideways (no mirror, no blur) */
-static void wideFill(const u32*C){static u16 acc[3][64*192];
- if(P3DS_WideEdgeClamp){for(int y=0;y<192;y++)for(int side=0;side<2;side++){const u32 q=C[y*256+(side?255:0)];const u32 c=((q&255)<<24)|(((q>>8)&255)<<16)|(((q>>16)&255)<<8)|0xFFu;for(int i=0;i<32;i++)P3DS_WideFillBuf[y*64+side*32+i]=c;}return;}
- /* mirror: left strip col i (DS x -32+i) <- x 31-i, right strip col i (DS x 256+i) <- x 255-i; horizontal 9-tap box */
- for(int y=0;y<192;y++){const u32*row=C+y*256;
-  for(int side=0;side<2;side++){int tmp[3][41];
-   for(int i=-4;i<37;i++){int ii=i<0?0:i>31?31:i;int sx=side?255-ii:31-ii;u32 c=row[sx];tmp[0][i+4]=c&255;tmp[1][i+4]=(c>>8)&255;tmp[2][i+4]=(c>>16)&255;}
-   for(int ch=0;ch<3;ch++){int sum=0;for(int k=0;k<9;k++)sum+=tmp[ch][k];for(int i=0;i<32;i++){acc[ch][y*64+side*32+i]=(u16)sum;sum+=tmp[ch][i+9]-tmp[ch][i];}}}}
- /* vertical 9-tap box, x 0.8 */
- for(int x=0;x<64;x++){int sum[3]={0,0,0};
-  for(int k=-4;k<=4;k++){int yy=k<0?0:k;for(int ch=0;ch<3;ch++)sum[ch]+=acc[ch][yy*64+x];}
-  for(int y=0;y<192;y++){int v[3];for(int ch=0;ch<3;ch++){v[ch]=sum[ch]*8/(81*10);if(v[ch]>255)v[ch]=255;}
-   P3DS_WideFillBuf[y*64+x]=((u32)v[0]<<24)|((u32)v[1]<<16)|((u32)v[2]<<8)|0xFF;
-   int ya=y+5>191?191:y+5,yr=y-4<0?0:y-4;for(int ch=0;ch<3;ch++)sum[ch]+=acc[ch][ya*64+x]-acc[ch][yr*64+x];}}
+/* 2026-12-01 wide audit (Nathan: nothing doubled or mismatched): the mirrored, blurred copy of the picture edge is gone. It showed
+   panels, icons and text a second time beside the screen (Pokeathlon event record, Alph puzzle, mailbox, Union Room, GTS...) and
+   darkened plain colours (Pal Pad, Vs. Recorder). Each side of a screen without a wide layout now either continues the picture's own
+   edge colour row by row, when that edge is plain (the 4 outermost pixels of a row are one colour on nearly every row: plain fills,
+   vertical gradients, frames running down the edge), or stays black. Never a copy of the picture. The choice has hysteresis
+   (on at >= 183 plain rows, off below 170) so an animated edge cannot make a side flicker; it is logged once per screen and side. */
+extern "C" const char*P3DS_WideScreenName;
+static void wideFill(const u32*C){static bool clampOn[2];static const char*lastNm;static int lastLog[2]={-1,-1};
+ if(lastNm!=P3DS_WideScreenName){lastNm=P3DS_WideScreenName;lastLog[0]=lastLog[1]=-1;}
+ for(int side=0;side<2;side++){int plain=0;
+  for(int y=0;y<192;y++){const u32*r=C+y*256+(side?252:0);const u32 c=r[0]&0xFFFFFFu;plain+=(r[1]&0xFFFFFFu)==c&&(r[2]&0xFFFFFFu)==c&&(r[3]&0xFFFFFFu)==c;}
+  if(plain>=183)clampOn[side]=true;else if(plain<170)clampOn[side]=false;
+  const bool clamp=P3DS_WideEdgeClamp||clampOn[side];
+  if(lastLog[side]!=(int)clamp){lastLog[side]=clamp;PSPNativeMemLog("[WIDE] plain sides: %s %s side %s (%d of 192 rows plain at the edge)",P3DS_WideScreenName&&*P3DS_WideScreenName?P3DS_WideScreenName:"unnamed",side?"right":"left",clamp?"continues the edge colour":"black",plain);}
+  for(int y=0;y<192;y++){u32 c=0xFFu;if(clamp){const u32 q=C[y*256+(side?255:0)];c=((q&255)<<24)|(((q>>8)&255)<<16)|(((q>>16)&255)<<8)|0xFFu;}
+   for(int i=0;i<32;i++)P3DS_WideFillBuf[y*64+side*32+i]=c;}}
 }
 /* run 21: wide Pokedex / PC strips without mirroring or blur (only things that continue cleanly are extended).
    The background is rebuilt, not copied: the frame's most common colour, plus grid lines when one colour forms
@@ -2626,9 +2629,11 @@ static int PresentFrame(bool){
    else{nNo++;const int why=WC_Check(&wlPlan,R,ws.frame3d!=nullptr);if(why!=lastWhy){lastWhy=why;PSPNativeMemLog("[WIDE] wide_layouts: screen not drawable (WC_Check %d, engine %c, DISPCNT %08X), old strips",why,eng?'B':'A',*(const u32*)R);}}
    if(nF==600){PSPNativeMemLog("[WIDE] wide_layouts: engine %c, %d parts, %u of 600 frames redrawn, %u not drawable, avg %u us/frame",eng?'B':'A',np,nDrawn,nNo,us/600);nF=nDrawn=nNo=us=0;}}}
  /* nickname screen (black sides): no CPU wide pass; it still counts as battle after a catch and was redrawn every frame (13-15 ms) */
+ /* 2026-12-01 wide audit: the intro movie gets no wideNative strips either (they showed other tiles of its panning maps on one side
+    and cut-off grass on the other); its sides stay dark as Nathan chose on 2026-11-18 */
  const bool namingNow=P3DS_WideScreenName&&!strcmp(P3DS_WideScreenName,"naming");
  if(wlDone){wnReady=true;gWlDone=1;}else
- if(wideCfg>0&&!namingNow&&P3DS_ScaleMode()==1&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&(P3DS_WideMenusCfg()||(P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg()))||(P3DS_InWideMenu&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(G3G_Wide&&G3G_StripValid>=1&&P3DS_InField)&&(power&0x8000)&&engineA.Enabled){wideNative();wnReady=true;if(P3DS_InBattle&&wideBoxCfg())wideBoxOverlay();
+ if(wideCfg>0&&!namingNow&&!P3DS_InIntroMovie&&P3DS_ScaleMode()==1&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&(P3DS_WideMenusCfg()||(P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg()))||(P3DS_InWideMenu&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(G3G_Wide&&G3G_StripValid>=1&&P3DS_InField)&&(power&0x8000)&&engineA.Enabled){wideNative();wnReady=true;if(P3DS_InBattle&&wideBoxCfg())wideBoxOverlay();
   /* 2026-11-05 (Nathan: the whole game wide): strip pixels no repeating layer reached (title, intro, plain menu screens) were
      backdrop, i.e. black bars; with edge fill on they take the mirrored, softened picture edge instead (wideFill) */
   if(!P3DS_InBattle&&P3DS_InWideKind==0&&wideFillCfg()){int un=0;for(int i=0;i<64*192;i++)un+=wnUnres[i];

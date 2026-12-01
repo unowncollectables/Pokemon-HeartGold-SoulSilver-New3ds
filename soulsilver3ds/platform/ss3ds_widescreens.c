@@ -52,13 +52,22 @@ typedef struct { const char *name; const short (*a)[8]; int na; const short (*b)
     X(PokeathlonCourse_Init, "athloncourse") X(PokeathlonMedals_Init, "athlonmedals") X(PokeathlonCourseRecord_Init, "athlonrecord") \
     X(PokeathlonEventRecord_Init, "athlonevent") X(ScratchOffCards_Init, "scratch") X(GeonetGlobe_Init, "geonet") \
     X(LegendaryCinematic_Init, "cinematic") X(SafariAreaCustomizer_Init, "safaricustom") X(SafariDecoration_Init, "safarideco") \
-    X(NamingScreenApp_Init, "naming") X(TrainerCardMainApp_Init, "trainercardmain") X(PartyMenu_Init, "party") X(Battle_Init, "battle")
+    X(NamingScreenApp_Init, "naming") X(TrainerCardMainApp_Init, "trainercardmain") X(PartyMenu_Init, "party") X(Battle_Init, "battle") \
+    X(ov99_021E677C, "athlondata") X(ov103_021EC940, "mailbox") X(ov37_021E5900, "union37") X(ov73_021E5900, "recordmix") \
+    X(ov70_02238430, "gts") X(ov73_021E7E4C, "wifiwait") X(ov86_021E5900, "ov86") X(NintendoWfc_Init, "wfc") X(MainMenuApp_Init, "mainmenu") \
+    X(CheckSavedataApp_Init, "checksave") X(Field_Continue_AppInit, "fieldsys") X(HatchEggApp_Init, "hatchegg")
 #define X(fn, nm) extern int fn() __attribute__((weak));
 APPS(X)
 #undef X
 extern const char gOverlayTemplate_PartyMenu[] __attribute__((weak));
 extern const char gOverlayTemplate_PokemonSummary[] __attribute__((weak));
 extern const char ov01_02206378[] __attribute__((weak)); /* the field */
+/* apps whose Init is file-local in the build: matched by their (global) template instead */
+#define TEMPLATES(T) T(gApplication_IntroMovie, "intromovie") T(gApplication_TitleScreen, "title") T(gOverlayTemplate_Frontier, "frontier") \
+    T(gApplication_MicTest, "mictest") T(_02102830, "vsrecorder") T(_021028B4, "vsrecorder") T(_021028C4, "vsrecorder")
+#define T(t, nm) extern const char t[] __attribute__((weak));
+TEMPLATES(T)
+#undef T
 
 static const char *nameOf(AppFn init) {
 #define X(fn, nm) if (fn && (void *)init == (void *)fn) return nm;
@@ -67,6 +76,9 @@ static const char *nameOf(AppFn init) {
     if (gOverlayTemplate_PartyMenu && (void *)init == *(void *const *)gOverlayTemplate_PartyMenu) return "party";
     if (gOverlayTemplate_PokemonSummary && (void *)init == *(void *const *)gOverlayTemplate_PokemonSummary) return "summary";
     if (ov01_02206378 && (void *)init == *(void *const *)ov01_02206378) return "field";
+#define T(t, nm) if (t && (void *)init == *(void *const *)t) return nm;
+    TEMPLATES(T)
+#undef T
     return 0;
 }
 
@@ -98,14 +110,15 @@ static int fromFile(const char *name) {
 const char *P3DS_WideScreenName = "";
 /* 1 on screens whose picture reaches the screen edge in plain colour: the wide sides simply continue the edge column of each line
    (render3ds.cpp wideFill), no mirror and no blur, so nothing is doubled. Photo Album (not composable), Pokeathlon medals and
-   course records, Hall of Fame showcase. */
+   course records, Hall of Fame showcase. Pal Pad (2026-12-01): plain orange with a dotted line just inside the edge, which the
+   plain-sides test in render3ds.cpp wideFill reads as a pattern. */
 int P3DS_WideEdgeClamp;
 static void screenChanged(AppFn init) {
     const char *nm = nameOf(init);
     static unsigned nlog;
     if (nlog < 200) { nlog++; PSPNativeMemLog("[WIDE] screen: %s (init %p)", nm ? nm : "unnamed", (void *)init); }
     P3DS_WideScreenName = nm ? nm : "";
-    P3DS_WideEdgeClamp = nm && (!strcmp(nm, "photoalbum") || !strcmp(nm, "athlonmedals") || !strcmp(nm, "athlonrecord") || !strcmp(nm, "halloffame"));
+    P3DS_WideEdgeClamp = nm && (!strcmp(nm, "photoalbum") || !strcmp(nm, "athlonmedals") || !strcmp(nm, "athlonrecord") || !strcmp(nm, "halloffame") || !strcmp(nm, "palpad"));
     NitroPort_WideScreenParts(0, 0, 0); NitroPort_WideScreenParts(1, 0, 0); P3DS_WideShow[0] = P3DS_WideShow[1] = 0x1F;
     if (!nm) return; /* the parts are kept whether or not the toggle is on; the renderer reads the toggle */
     if (fromFile(nm)) { PSPNativeMemLog("[WIDE] layout for %s from wide_layouts.txt: A %d rows, B %d rows", nm, fileN[0], fileN[1]);
