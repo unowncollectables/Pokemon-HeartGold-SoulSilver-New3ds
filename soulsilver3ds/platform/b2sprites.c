@@ -29,6 +29,11 @@ typedef struct { u16 species; u8 form, flags; u32 off, size, pad; } B2Dir;
 
 static int b2Cfg = -1;
 int P3DS_B2Cfg(void) { if (b2Cfg < 0) { b2Cfg = P3DS_CfgInt("b2_sprites", 0) != 0; PSPNativeMemLog("[B2] b2_sprites=%d (Black 2 battle sprites, hook 0298, default OFF)", b2Cfg); } return b2Cfg; }
+/* Battle size (menu "B2 SIZE", key b2_size): 0 OFF = the pack's own pixel size, then 0.5x, 0.75x, 1.5x, 2x. Read at battle start with the toggle. */
+static const u16 b2SizeTab[5] = { 256, 128, 192, 384, 512 };
+static int b2SizeCfg = -1, b2SizeLatched = 256;
+int P3DS_B2SizeCfg(void) { if (b2SizeCfg < 0) { b2SizeCfg = P3DS_CfgInt("b2_size", 0); if (b2SizeCfg < 0 || b2SizeCfg > 4) b2SizeCfg = 0; } return b2SizeCfg; }
+void P3DS_B2SetSize(int v) { b2SizeCfg = v < 0 || v > 4 ? 0 : v; P3DS_CfgWrite("b2_size", b2SizeCfg); PSPNativeMemLog("[B2] b2_size=%d from settings (next battle)", b2SizeCfg); }
 void P3DS_B2SetCfg(int on) { b2Cfg = on != 0; P3DS_CfgWrite("b2_sprites", b2Cfg); PSPNativeMemLog("[B2] b2_sprites=%d from settings (next battle)", b2Cfg); }
 
 /* ---- pack directory ---- */
@@ -107,6 +112,7 @@ static int battleOn(void) {
         memset(bstate, 0, sizeof bstate);
         memset(b2Copies, 0, sizeof b2Copies);
         latched = P3DS_B2Cfg() && packOpen() == 1;
+        b2SizeLatched = b2SizeTab[P3DS_B2SizeCfg()];
         if (latched) { P3DS_Use("b2_sprites"); PSPNativeMemLog("[B2] battle: Black 2 sprites ON"); }
     }
     else if (!P3DS_InBattle && wasBattle) blobFlush(); /* battle over: give the cached entries back */
@@ -363,7 +369,7 @@ int SS3DS_B2Pic(int slot, int narc, int chr, int pal, const u16 *livePltt, SS3DS
     while ((8u << lt) < dth) lt++;
     s->palId = pal; s->noteH = n->height;
     o->texOff = B2_TEX_OFF + slot * 8; o->sizeS = (int)ls; o->sizeT = (int)lt; o->w = (int)dw; o->h = (int)dh; o->ox = s->ox; o->oy = s->oy;
-    o->height = n->height; o->scale256 = 256; o->pltt = B2_PLTT;
+    o->height = n->height; o->scale256 = P3DS_InBattle ? b2SizeLatched : 256; o->pltt = B2_PLTT;
     if (sc != 256) {
         o->ox = 40 - bx0;
         o->oy = s->oy * sc >> 8;
