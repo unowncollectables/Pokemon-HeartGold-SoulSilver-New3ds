@@ -457,3 +457,40 @@ volatile unsigned short P3DS_FlyList[32];
 void MTX_RotX43_(int *d,int s,int c){d[0]=0x1000;d[1]=0;d[2]=0;d[3]=0;d[4]=c;d[5]=s;d[6]=0;d[7]=-s;d[8]=c;d[9]=0;d[10]=0;d[11]=0;}
 void MTX_RotY43_(int *d,int s,int c){d[0]=c;d[1]=0;d[2]=-s;d[3]=0;d[4]=0x1000;d[5]=0;d[6]=s;d[7]=0;d[8]=c;d[9]=0;d[10]=0;d[11]=0;}
 void MTX_RotZ43_(int *d,int s,int c){d[0]=c;d[1]=s;d[2]=0;d[3]=-s;d[4]=c;d[5]=0;d[6]=0;d[7]=0;d[8]=0x1000;d[9]=0;d[10]=0;d[11]=0;}
+
+/* Issue #620 (patch 0308): the game never lets a Pokewalker-caught Pokemon be shiny (its PID is built so the shiny test
+   fails: ChangePersonalityToNatureGenderAndAbility, non-"gen_mode" branch). Hook 0308 calls this after that function for every
+   caller except the Spiky-eared Pichu. One roll at the Shiny odds setting (1 in 8192 by default); a yes builds a shiny PID that still has
+   the requested nature, ability and gender (search over the low 16 bits; the high 16 follow from the shiny test). Never touches the save. */
+unsigned int SS3DS_WalkerShinyPid(unsigned int pid, unsigned int otid, unsigned int ratio, unsigned int nature, unsigned int gender, unsigned int ability)
+{
+    extern void PSPNativeMemLog(const char *, ...);
+    extern int P3DS_HuntRateOdds(void);
+    static unsigned rng; static unsigned rolls;
+    if (!rng) rng = (unsigned)svcGetSystemTick() | 1u;
+    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
+    const int odds = P3DS_HuntRateOdds();
+    rolls++;
+    if (odds < 1 || rng % (unsigned)odds != 0) {
+        if (rolls <= 8) PSPNativeMemLog("[WALKER] shiny roll %u: no (1 in %d)", rolls, odds);
+        return pid;
+    }
+    const unsigned r1 = ((otid >> 16) ^ otid) & 0xFFFFu;
+    const unsigned start = (rng >> 8) & 0xFFFFu;
+    for (unsigned n = 0; n < 0x10000u; n++) {
+        const unsigned lo = (start + n) & 0xFFFFu;
+        for (unsigned k = 0; k < 8; k++) {
+            const unsigned hi = (lo ^ r1 ^ k) & 0xFFFFu;
+            const unsigned p = (hi << 16) | lo;
+            if (p % 25u != nature || (p & 1u) != ability) continue;
+            if (ratio != 0 && ratio != 254 && ratio != 255) {
+                const int female = (p & 0xFFu) < ratio;
+                if (female != (gender == 1)) continue;
+            }
+            PSPNativeMemLog("[WALKER] shiny roll %u: SHINY (1 in %d), pid %08x -> %08x", rolls, odds, pid, p);
+            return p;
+        }
+    }
+    PSPNativeMemLog("[WALKER] shiny roll %u: yes but no PID fits, kept %08x", rolls, pid);
+    return pid;
+}

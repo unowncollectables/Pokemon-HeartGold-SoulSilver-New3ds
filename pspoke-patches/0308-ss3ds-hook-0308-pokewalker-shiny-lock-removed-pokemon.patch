@@ -1,0 +1,59 @@
+From df83fef61fcfa16e12aa0159cd90c529def60e9e Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Thu, 3 Dec 2026 19:38:02 +0000
+Subject: [PATCH] ss3ds: hook 0308 Pokewalker shiny lock removed (pokemon.c)
+
+---
+ scripts/ss3ds_hooks.d/0308_walkershiny.py | 28 +++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0308_walkershiny.sh |  4 ++++
+ 2 files changed, 32 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0308_walkershiny.py
+ create mode 100755 scripts/ss3ds_hooks.d/0308_walkershiny.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0308_walkershiny.py b/scripts/ss3ds_hooks.d/0308_walkershiny.py
+new file mode 100755
+index 0000000..8e5a698
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0308_walkershiny.py
+@@ -0,0 +1,28 @@
++#!/usr/bin/env python3
++"""ss3ds 0308 (issue #620): Pokewalker-caught Pokemon can be shiny.
++The game builds their PID with ChangePersonalityToNatureGenderAndAbility(..., gen_mode = 0), which forces the shiny test to
++fail. src/pokemon.c: the function is wrapped; after the original runs, every caller except the Spiky-eared Pichu
++(species 172, the only other user) gets one roll from SS3DS_WalkerShinyPid (platform ss3ds_glue.c) at the Shiny odds
++setting, which may swap in a shiny PID with the same nature, ability and gender. Nothing is saved. Idempotent ('SS3DS 0308')."""
++import sys
++p = 'src/pokemon.c'
++s = open(p).read()
++if 'SS3DS 0308' in s:
++    sys.exit(0)
++hdr = 'u32 ChangePersonalityToNatureGenderAndAbility(u32 pid, u16 species, u8 nature, u8 gender, u8 ability, BOOL gen_mode) {\n'
++if s.count(hdr) != 1:
++    sys.exit('0308_walkershiny: header anchor not found exactly once in ' + p)
++new = (
++ 'static u32 SS3DS_ChangePersonalityOrig(u32 pid, u16 species, u8 nature, u8 gender, u8 ability, BOOL gen_mode);\n'
++ 'u32 ChangePersonalityToNatureGenderAndAbility(u32 pid, u16 species, u8 nature, u8 gender, u8 ability, BOOL gen_mode) {\n'
++ '    // SS3DS 0308 Pokewalker shiny lock removed (issue #620); species 172 = Spiky-eared Pichu stays locked\n'
++ '    extern unsigned int SS3DS_WalkerShinyPid(unsigned int pid, unsigned int otid, unsigned int ratio, unsigned int nature, unsigned int gender, unsigned int ability);\n'
++ '    u32 out = SS3DS_ChangePersonalityOrig(pid, species, nature, gender, ability, gen_mode);\n'
++ '    if (!gen_mode && species != 172) {\n'
++ '        out = SS3DS_WalkerShinyPid(out, pid, (u8)GetMonBaseStat(species, BASE_GENDER_RATIO), nature, gender, ability);\n'
++ '    }\n'
++ '    return out;\n'
++ '}\n\n'
++ 'static u32 SS3DS_ChangePersonalityOrig(u32 pid, u16 species, u8 nature, u8 gender, u8 ability, BOOL gen_mode) {\n')
++open(p, 'w').write(s.replace(hdr, new))
++print('0308_walkershiny: pokemon.c hooked')
+diff --git a/scripts/ss3ds_hooks.d/0308_walkershiny.sh b/scripts/ss3ds_hooks.d/0308_walkershiny.sh
+new file mode 100755
+index 0000000..e9f8b57
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0308_walkershiny.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0308: Pokewalker shiny lock removed (issue #620, pokemon.c). Optional: without it Pokewalker Pokemon stay never-shiny.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0308_walkershiny.py" && bash rebuild_game_object.sh src/pokemon.c pokemon.o none); then
++  log "ss3ds 0308 walkershiny hook skipped (see message above); Pokewalker Pokemon stay never-shiny"
++fi
+-- 
+2.43.0
+
