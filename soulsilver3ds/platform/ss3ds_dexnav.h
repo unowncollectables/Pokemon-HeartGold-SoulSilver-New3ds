@@ -33,7 +33,7 @@ volatile unsigned P3DS_DexNavGen; /* bumped on every change the finder card show
 
 #define DN_FILE "sdmc:/3ds/soulsilver3ds/dexnav.txt"
 #define DN_SPECIES 494
-static int dnOnV = -1, dnLoaded, dnTarget, dnChain, dnNotHereMap = -1;
+static int dnOnV = -1, dnLoaded, dnTarget, dnChain, dnNotHereMap = -1, dnNotHere;
 /* the one out in the world right now (slot 1..6, 0 none) and what was decided for it at spawn */
 static int dnSlot, dnSlotSp, dnSlotLv, dnBrill, dnIvs, dnEgg, dnItem, dnShiny, dnRevealed;
 static unsigned short dnBest[DN_SPECIES], dnLevel[DN_SPECIES];
@@ -82,13 +82,18 @@ int P3DS_DexNavBest(int sp) { dnLoad(); return sp > 0 && sp < DN_SPECIES ? dnBes
 int P3DS_DexNavLevel(int sp) { dnLoad(); return sp > 0 && sp < DN_SPECIES ? dnLevel[sp] : 0; }
 
 /* ---- odds (all from the chain and the species' search level) ---- */
-static int dnLv() { return dnTarget > 0 && dnTarget < DN_SPECIES ? dnLevel[dnTarget] : 0; }
+static int dnLvOf(int sp) { return sp > 0 && sp < DN_SPECIES ? dnLevel[sp] : 0; }
+static int dnLv() { return dnLvOf(dnTarget); }
 static int dnOdds() { const int o = P3DS_HuntRateOdds(); return o > 1 ? o : 8192; }
 /* shiny rolls: 1 + chain/2 (max +30), +1 per 10 search levels (max +10), +20 on every 50th in a chain, +5 brilliant */
-static int dnRolls(int chain, int brilliant) {
-  int r = 1 + (chain > 60 ? 60 : chain) / 2 + (dnLv() / 10 > 10 ? 10 : dnLv() / 10);
+static int dnRollsLv(int chain, int brilliant, int lvS) {
+  int r = 1 + (chain > 60 ? 60 : chain) / 2 + (lvS / 10 > 10 ? 10 : lvS / 10);
   if (chain > 0 && (chain + 1) % 50 == 0) r += 20; /* the one that would make the chain 50, 100, ... */
   return r + (brilliant ? 5 : 0); }
+static int dnRolls(int chain, int brilliant) { return dnRollsLv(chain, brilliant, dnLv()); }
+static int dnIvsFor(int chain, int lvS) { int iv = chain >= 20 ? 3 : chain >= 10 ? 2 : chain >= 5 ? 1 : 0; if (lvS >= 30 && iv < 1) iv = 1; return iv; }
+static int dnEggPctFor(int chain, int lvS) { const int e = 10 + chain * 3 + lvS / 2; return e > 75 ? 75 : e; }
+static int dnItemPctFor(int chain, int lvS) { const int e = 5 + lvS / 2 + chain; return e > 50 ? 50 : e; }
 /* "1 in N" for the next one, for the card and the chain toast */
 int P3DS_DexNavShinyOneIn(void) { dnLoad(); const int r = dnRolls(dnChain, 0); const int n = dnOdds() / (r > 0 ? r : 1); return n > 1 ? n : 1; }
 
@@ -103,7 +108,7 @@ void P3DS_DexNavTap(int sp) {
     PSPNativeMemLog("[DEXNAV] search for %s stopped (chain %d kept)", dnName(sp), dnChain); return; }
   const int was = dnChain, old = dnTarget;
   if (old && old != sp) dnChain = 0; /* a new species starts a new chain */
-  dnTarget = sp; dnSlot = 0; dnNotHereMap = -1; dnSave(); P3DS_DexNavGen++;
+  dnTarget = sp; dnSlot = 0; dnNotHereMap = -1; dnNotHere = 0; dnSave(); P3DS_DexNavGen++;
   dnToast("SEARCHING %s", dnName(sp));
   PSPNativeMemLog("[DEXNAV] search started: %s (chain %d, search lv %d, shiny 1 in %d%s)", dnName(sp), dnChain, dnLevel[sp], P3DS_DexNavShinyOneIn(), old && old != sp && was ? ", the old chain ended" : "");
 }
@@ -114,7 +119,7 @@ int P3DS_DexNavSlot(void) { return dnSlot; }
 /* the searched species does not live on this map right now: say so once per map */
 void P3DS_DexNavNotHere(int map) {
   if (map == dnNotHereMap) return;
-  dnNotHereMap = map;
+  dnNotHereMap = map; dnNotHere = 1; P3DS_DexNavGen++;
   dnToast("NO %s HERE NOW", dnName(dnTarget)); PSPNativeMemLog("[DEXNAV] %s not in map %d's table now", dnName(dnTarget), map); }
 /* +1 level per 10 in the chain (max +5) */
 int P3DS_DexNavLevelBonus(void) { const int b = dnChain / 10; return b > 5 ? 5 : b; }
@@ -136,13 +141,13 @@ static int dnEggMovePick(int sp) {
   return m ? moves[dnRand((unsigned)m)] : 0; }
 /* everything about this one is decided now, so the card can show it and the battle gets exactly that */
 void P3DS_DexNavSpawned(int slot, int sp, int lv, int shiny, int brilliant) {
-  dnSlot = slot; dnSlotSp = sp; dnSlotLv = lv; dnBrill = brilliant; dnShiny = shiny; dnRevealed = 0;
+  dnSlot = slot; dnSlotSp = sp; dnSlotLv = lv; dnBrill = brilliant; dnShiny = shiny; dnRevealed = 0; dnNotHere = 0; dnNotHereMap = -1;
   const int lvS = dnLv();
-  int iv = dnChain >= 20 ? 3 : dnChain >= 10 ? 2 : dnChain >= 5 ? 1 : 0; if (lvS >= 30 && iv < 1) iv = 1; if (brilliant) iv = (iv < 2 ? 2 : iv) + 1;
+  int iv = dnIvsFor(dnChain, lvS); if (brilliant) iv = (iv < 2 ? 2 : iv) + 1;
   dnIvs = iv > 4 ? 4 : iv;
-  int eggPct = 10 + dnChain * 3 + lvS / 2; if (eggPct > 75) eggPct = 75; if (brilliant) eggPct = 100;
+  const int eggPct = brilliant ? 100 : dnEggPctFor(dnChain, lvS);
   dnEgg = (int)dnRand(100) < eggPct ? dnEggMovePick(sp) : 0;
-  int itemPct = 5 + lvS / 2 + dnChain; if (itemPct > 50) itemPct = 50; if (brilliant) itemPct += 25;
+  int itemPct = dnItemPctFor(dnChain, lvS); if (brilliant) itemPct += 25;
   dnItem = (int)dnRand(100) < itemPct ? ((int)dnRand(100) < 20 + lvS / 5 ? 2 : 1) : 0;
   P3DS_DexNavGen++;
   if (brilliant) dnToast("A BRILLIANT ONE!");
@@ -160,16 +165,24 @@ void P3DS_DexNavNear(int dist, int loud) {
   if (dnItem) snprintf(t + o, sizeof t - o, " ITEM");
   dnToast("%s", t);
   PSPNativeMemLog("[DEXNAV] close to it: %s", t); }
-/* card text for the searched species: details once close, else search level / best chain / odds */
-void P3DS_DexNavCardLine(int sp, char *out, int sz) {
-  dnLoad();
-  if (sp != dnTarget) { if (dnLevel[sp] || dnBest[sp]) snprintf(out, sz, "Search Lv %d  Best %d", dnLevel[sp], dnBest[sp]); else out[0] = 0; return; }
-  if (dnSlot && dnRevealed) {
-    int o = snprintf(out, sz, "Lv %d", dnSlotLv); if (dnIvs) o += snprintf(out + o, sz - o, "  IV+%d", dnIvs);
-    if (dnEgg > 0 && dnEgg < 468) o += snprintf(out + o, sz - o, "  %s", kP3dsMove[dnEgg]); if (dnItem) snprintf(out + o, sz - o, "  item");
-    return; }
-  if (dnSlot) { snprintf(out, sz, "It is close. Sneak up!"); return; }
-  snprintf(out, sz, "Lv %d  shiny 1/%d", dnLevel[sp], P3DS_DexNavShinyOneIn()); }
+/* everything the DexNav panel (ss3ds_pgmap.h pgDexNavPanel) shows for species sp.
+   state: 0 not searching this one, 1 searching (none out yet), 2 searching but it does not live on this map now,
+   3 one is out there (details hidden), 4 one is out there and the player was close (details known) */
+struct P3DS_DnInfo { int state, level, best, chain, shinyOneIn, ivs, eggPct, itemPct, nextAt, prevAt, lv, egg, item, brill, shiny; };
+void P3DS_DexNavInfo(int sp, P3DS_DnInfo *o) {
+  dnLoad(); memset(o, 0, sizeof *o);
+  if (sp <= 0 || sp >= DN_SPECIES) return;
+  const bool on = P3DS_DexNavCfg() && dnTarget == sp, out = on && dnSlot;
+  const int chain = on ? dnChain : 0, lvS = dnLvOf(sp);
+  o->state = !on ? 0 : out ? (dnRevealed ? 4 : 3) : dnNotHere ? 2 : 1;
+  o->level = lvS; o->best = dnBest[sp]; o->chain = chain;
+  const int r = dnRollsLv(chain, 0, lvS); o->shinyOneIn = dnOdds() / (r > 0 ? r : 1); if (o->shinyOneIn < 1) o->shinyOneIn = 1;
+  o->ivs = dnIvsFor(chain, lvS); o->eggPct = dnEggPctFor(chain, lvS); o->itemPct = dnItemPctFor(chain, lvS);
+  static const int kMile[] = { 5, 10, 20, 50 }; o->prevAt = 0; o->nextAt = 0;
+  for (int m : kMile) { if (chain < m) { o->nextAt = m; break; } o->prevAt = m; }
+  if (!o->nextAt) { o->prevAt = chain / 50 * 50; o->nextAt = o->prevAt + 50; }
+  if (out && dnRevealed) { o->lv = dnSlotLv; o->ivs = dnIvs; o->egg = dnEgg; o->item = dnItem; }
+  o->brill = out && dnBrill; o->shiny = out && dnRevealed && dnShiny; }
 static void dnBreak(const char *why) {
   const int was = dnChain; dnChain = 0; dnSlot = 0; dnSave(); P3DS_DexNavGen++;
   if (was) dnToast("%s CHAIN LOST", why); else dnToast("%s", why);

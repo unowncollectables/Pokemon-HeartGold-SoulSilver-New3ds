@@ -2844,6 +2844,11 @@ static int PresentFrame(bool){
      panel are all sized from the panel rect (kBlPanX1 follows the collapsed column), so they use the space the collapse frees. */
   blGrabFrame(false,
               !P3DS_InField||P3DS_InBattle);
+  { /* hook 0313: the DexNav panel slides over the finder in 0.22 s (same ease as the panel handles); width follows the panel */
+    static u64 dnLast;static float dnT;const u64 now=svcGetSystemTick();float dt=dnLast?(float)(now-dnLast)/(float)SYSCLOCK_ARM11:0.f;dnLast=now;if(dt>0.05f)dt=0.05f;
+    if(gPg.find<=0||!P3DS_DexNavCfg()||!pgFindCfg())gPg.dnOpen=0;
+    const float want=gPg.dnOpen?1.f:0.f;if(dnT<want){dnT+=dt/0.22f;if(dnT>want)dnT=want;}else if(dnT>want){dnT-=dt/0.22f;if(dnT<want)dnT=want;}
+    const int n=(int)(dnT*dnT*(3.f-2.f*dnT)*((kBlPanX1-2)-(kBlPanX0+2))+0.5f);if(n!=gPg.dnN){gPg.dnN=n;BLINV;}}
   P3DS_PgWeatherOn=show&&gPg.decoded&&blMode<0&&!pxPane()&&!gPg.ov&&!gPg.achOpen&&gPg.weather&&P3DS_AmbientWeatherCfg();
   if(P3DS_PgWeatherOn){
    static uint32_t weatherSeen;
@@ -2988,6 +2993,8 @@ static int PresentFrame(bool){
         if(!((P3DS_StartAvail>>2)&1)){P3DS_Toast("NOT AVAILABLE YET");PSPNativeMemLog("[VIEW] bag tap: not in the game's menu (avail mask %04x)",P3DS_StartAvail);}
         else if(P3DS_StartReq<0){const int row=pxBagRowAt(tX0,tY0);if(row>=0){P3DS_VwBagPocket=gPx.bag;P3DS_VwBagSlot=gPx.bagList[row];}else{P3DS_VwBagPocket=-1;P3DS_VwBagSlot=-1;}P3DS_StartReq=2;bmAge=0;bmFlow=1;bmFlowT=0;if(!bmHold){P3DS_InjectKeys=KEY_X;P3DS_InjectFrames=2;}if(row>=0)PSPNativeMemLog("[VIEW] bag tap pocket %d slot %d -> open Bag, %s",gPx.bag,gPx.bagList[row],bmHold?"Start menu already open, selecting it":"pressing X to open the Start menu");else PSPNativeMemLog("[VIEW] bag tap -> open Bag (no row), %s",bmHold?"Start menu already open, selecting it":"pressing X to open the Start menu");}
         else PSPNativeMemLog("[VIEW] bag tap ignored: a menu request is already running");}}
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&pgDexNavHit(gPg,tX0,tY0)){if(!tDrag){const int dh=pgDexNavHit(gPg,tX0,tY0); /* hook 0313 DexNav panel: back, START/STOP, the rest is the panel's */
+      if(dh==1){gPg.dnOpen=0;PSPNativeMemLog("[DEXNAV] panel closed (%s)",kP3dsSpecies[gPg.find]);}else if(dh==2)P3DS_DexNavTap(gPg.find);BLINV;}}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&tDrag){static int nlog;if(gPg.achScroll!=achScr0&&nlog<8){nlog++;PSPNativeMemLog("[ACH] drag scroll %d -> %d",achScr0,gPg.achScroll);}}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&!tDrag&&pgAchBtnHit(gPg,tX0,tY0)){const int h=pgAchBtnHit(gPg,tX0,tY0);const int was=gPg.achScroll,step=gPg.achPage>16?gPg.achPage:48;int n=was+(h==2?step:-step);if(n<0)n=0;if(gPg.achMax>0&&n>gPg.achMax)n=gPg.achMax;gPg.achScroll=n;BLINV;PSPNativeMemLog("[ACH] %s scroll %d -> %d",h==2?"DN":"UP",was,n);}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1,2,4)){gPg.achOpen=!gPg.achOpen;gPg.ov=false;gPg.sel=-1;gPg.achScroll=0;if(gPg.achOpen)P3DS_AchViewed();BLINV;PSPNativeMemLog("[ACH] list %s",gPg.achOpen?"open":"closed");}
@@ -3002,7 +3009,7 @@ static int PresentFrame(bool){
        PSPNativeMemLog("[WEATHER] Johto radar %s",gPg.weather?"opened":"closed");
       }
       else if(zh)pgSetZoom(pgMapZoomIdx()+(zh==2?1:-1));
-      else if(fh){if(fh==10){P3DS_DexNavTap(gPg.find);}else if(fh==1){PSPNativeMemLog("[FIND] cleared (%s)",kP3dsSpecies[gPg.find]);gPg.find=0;gPg.findTm=0;gPg.findList=0;gPg.findPage=0;}else if(fh==6){gPg.findList=!gPg.findList;gPg.findPage=0;gPg.sel=-1;gPg.page=0;PSPNativeMemLog("[FIND] where-to-catch list %s for %s (%d rate entries)",gPg.findList?"open":"closed",kP3dsSpecies[gPg.find],P3DS_PsRtN);}else if(fh==7||fh==8){gPg.findPage+=fh==8?1:-1;if(gPg.findPage<0)gPg.findPage=0;}else if(fh==9){}else{gPg.findTm=fh-2;gPg.findPage=0;PSPNativeMemLog("[FIND] %s time filter %s -> %d places",kP3dsSpecies[gPg.find],kPgFindTm[gPg.findTm],pgFindCount(gPg));}BLINV;}
+      else if(fh){if(fh==10){gPg.dnOpen=!gPg.dnOpen;gPg.achOpen=false;gPg.ov=false;PSPNativeMemLog("[DEXNAV] panel %s for %s",gPg.dnOpen?"opened":"closed",kP3dsSpecies[gPg.find]);}else if(fh==1){PSPNativeMemLog("[FIND] cleared (%s)",kP3dsSpecies[gPg.find]);gPg.find=0;gPg.findTm=0;gPg.findList=0;gPg.findPage=0;}else if(fh==6){gPg.findList=!gPg.findList;gPg.findPage=0;gPg.sel=-1;gPg.page=0;PSPNativeMemLog("[FIND] where-to-catch list %s for %s (%d rate entries)",gPg.findList?"open":"closed",kP3dsSpecies[gPg.find],P3DS_PsRtN);}else if(fh==7||fh==8){gPg.findPage+=fh==8?1:-1;if(gPg.findPage<0)gPg.findPage=0;}else if(fh==9){}else{gPg.findTm=fh-2;gPg.findPage=0;PSPNativeMemLog("[FIND] %s time filter %s -> %d places",kP3dsSpecies[gPg.find],kPgFindTm[gPg.findTm],pgFindCount(gPg));}BLINV;}
       else if(pgFlyCfg()&&gPg.sel>=0&&!gPg.page&&gPg.flyX1>gPg.flyX0&&tX0>=gPg.flyX0-3&&tX0<gPg.flyX1+3&&tY0>=gPg.flyY0-3&&tY0<gPg.flyY1+3){
         const int fm=sLocationSpecs[gPg.sel].mapId,fst=P3DS_FlyHere;
         if(bmHold||P3DS_StartReq>=0||P3DS_PanelPartyOn||P3DS_FlyReq){P3DS_Toast("NOT NOW");PSPNativeMemLog("[FLY] tap '%s' ignored: a menu or an earlier request is running (menu %u, req %d, panel %d, fly req %d)",P3DS_PgName[gPg.sel],bmHold,P3DS_StartReq,(int)P3DS_PanelPartyOn,P3DS_FlyReq);}

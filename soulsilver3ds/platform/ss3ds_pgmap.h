@@ -79,6 +79,8 @@ struct SPg {
   int flyX0, flyY0, flyX1, flyY1; /* hook 0228 (pg_flytap): the FLY chip on the open info card, 0 size = none (screen px) */
   int pressX = -1, pressY = -1; /* 2026-11-18: finger down on the map panel (DS px), so the chip under it shows pressed at once; -1 none */
   int findList, findPage; /* where-to-catch list over the map (finder LIST chip) and its page */
+  int dnOpen, dnN; /* hook 0313 DexNav panel: wanted open (DEXNAV chip / back), and how far it has slid in (DS px, render3ds.cpp eases it) */
+  int dnBkX0, dnBkY0, dnBkX1, dnBkY1, dnBtX0, dnBtY0, dnBtX1, dnBtY1, dnPX0, dnPY0, dnPX1, dnPY1; /* back chip, START/STOP button, the panel (DS px) */
   int find, findTm; /* run 146 pg_find: species being looked for (0 none) and the time filter (0 any, 1 morning, 2 day, 3 night) */
   int page; /* run 16: info card page, 0 = info, 1 = wild Pokemon list (tap the card to flip) */
   bool glide, moving; /* run 16: view slides to the player's new location instead of jumping; moving = still sliding (redraw) */
@@ -570,20 +572,86 @@ static void pgFindBanner(uint32_t *b, const SUiText &T, const SPg &p, int X0, in
   { const uint32_t lc = p.findList ? gold : chip; for (int y = Y0 + 3; y < Y0 + 14; y++) for (int x = X1 - 48; x < X1 - 19; x++) suiPx(b, x, y, lc); T.draw(b, X1 - 45, Y0 + 4, p.findList ? "MAP" : "LIST", p.findList ? bar : ink, lc); }
   char t[48]; snprintf(t, sizeof t, "%s", kP3dsSpecies[p.find]); int k = (int)strlen(t); const int room = X1 - 50 - tx; while (k > 3 && T.width(t) > room) t[--k] = 0;
   T.draw(b, tx, Y0 + 4, t, ink, SUI_RGB(14, 120, 90));
-  char cn[48]; snprintf(cn, sizeof cn, n == 1 ? "1 place" : "%d places", n);
-  if (P3DS_DexNavCfg() && P3DS_DexNavTarget() == p.find) { /* 0313: while searching, this line tells the search (odds, or the one out there) */
-    P3DS_DexNavCardLine(p.find, cn, sizeof cn); int k2 = (int)strlen(cn); const int room2 = X1 - 68 - tx; while (k2 > 3 && T.width(cn) > room2) cn[--k2] = 0; }
-  T.draw(b, tx, Y0 + 16, cn, n ? gold : SUI_RGB(200, 160, 160), SUI_RGB(12, 110, 84));
-  if (P3DS_DexNavCfg()) { /* hook 0313 DexNav search chip: SEARCH, or the live chain while this species is searched (tap again = stop) */
-    const bool on = P3DS_DexNavTarget() == p.find; const uint32_t sc = on ? gold : SUI_RGB(196, 72, 60);
-    char dn[24]; if (on) snprintf(dn, sizeof dn, "CHAIN %d", P3DS_DexNavChain()); else snprintf(dn, sizeof dn, "SEARCH");
+  char cn[32]; snprintf(cn, sizeof cn, n == 1 ? "1 place" : "%d places", n); T.draw(b, tx, Y0 + 16, cn, n ? gold : SUI_RGB(200, 160, 160), SUI_RGB(12, 110, 84));
+  if (P3DS_DexNavCfg()) { /* hook 0313: DEXNAV chip opens the DexNav panel (slides over the finder); gold with a dot while this one is searched */
+    const bool on = P3DS_DexNavTarget() == p.find, open = p.dnOpen != 0; const uint32_t sc = on || open ? gold : SUI_RGB(196, 72, 60);
     for (int y = Y0 + 17; y < Y0 + 28; y++) for (int x = X1 - 64; x < X1 - 3; x++) suiPx(b, x, y, sc);
-    const int dw = T.width(dn); T.draw(b, X1 - 34 - dw / 2, Y0 + 16, dn, on ? bar : ink, sc); }
+    const char *dn = "DEXNAV"; const int dw = T.width(dn), dx = X1 - 34 - dw / 2 - (on ? 3 : 0); T.draw(b, dx, Y0 + 16, dn, on || open ? bar : ink, sc);
+    if (on) for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) if (x * x + y * y <= 5) suiPx(b, dx + dw + 5 + x, Y0 + 22 + y, SUI_RGB(220, 40, 40)); }
   const int now = pgTimeNow(), have = pgTmHave(), cw = (X1 - tx - 2) / 4;
   for (int i = 0; i < 4; i++) { const int x0 = tx + i * cw; const bool on = p.findTm == i, dim = i > 0 && !have;
     for (int y = Y0 + kPgFindTimeY; y < Y0 + kPgFindTimeY + kPgFindTimeH; y++) for (int x = x0; x < x0 + cw - 2; x++) suiPx(b, x, y, on ? gold : chip);
     T.draw(b, x0 + 3, Y0 + kPgFindTimeY + 1, kPgFindTm[i], on ? bar : dim ? SUI_RGB(140, 170, 160) : ink, on ? gold : chip);
     if (i == now) for (int x = x0 + 2; x < x0 + cw - 4; x++) suiPx(b, x, Y0 + kPgFindTimeY + kPgFindTimeH - 1, SUI_RGB(120, 230, 140)); } }
+
+/* ---- hook 0313: DexNav panel. Slides in from the right over the finder card and the map (p.dnN px of it showing), its own
+   look in the panel style (green band, paper cards, silver chips): species, chain and search level, the odds the next one gets,
+   what is going on now, and one START / STOP button. The back chip slides it away again; the finder is untouched below it. */
+static void pgDexNavPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, int X1, int Y1) {
+  const int W = X1 - X0, L = X1 - (p.dnN < W ? p.dnN : W);
+  const uint32_t wh = SUI_RGB(255, 255, 255), dim = kPgDim, ink = kPgText, red = SUI_RGB(200, 56, 48);
+  const int cx0 = suiClipX0, cy0 = suiClipY0, cx1 = suiClipX1, cy1 = suiClipY1;
+  suiClipX0 = L > X0 ? L : X0; suiClipX1 = X1; suiClipY0 = Y0; suiClipY1 = Y1;
+  P3DS_DnInfo d; P3DS_DexNavInfo(p.find, &d);
+  suiFill(b, L, Y0, L + W, Y1, SUI_RGB(206, 222, 216));
+  for (int y = Y0; y < Y1; y++) suiPx(b, L, y, kBlNavy); /* the sliding edge */
+  /* title band: back chip, DEXNAV, search level */
+  pgBand(b, L, Y0, L + W, Y0 + 15);
+  pgChip(b, L + 3, Y0 + 2, L + 19, Y0 + 13, false); T.draw(b, L + 8, Y0 + 1, "<", kBlNavy, kBlSilverHi);
+  p.dnBkX0 = L + 3; p.dnBkY0 = Y0 + 2; p.dnBkX1 = L + 19; p.dnBkY1 = Y0 + 13;
+  T.draw(b, L + 24, Y0 + 1, "DEXNAV", wh, kBlBlue);
+  char t[64]; snprintf(t, sizeof t, "SEARCH LV %d", d.level); suiSDraw(T, b, L + W - 5 - suiSWidth(T, t), Y0 + 3, t, wh, kBlBlue);
+  /* species card: sprite, name, chain, progress to the next bonus */
+  int y = Y0 + 18;
+  pgCard(b, L + 3, y, L + W - 3, y + 44);
+  for (int yy = 0; yy < 36; yy++) for (int xx = 0; xx < 36; xx++) suiPx(b, L + 7 + xx, y + 4 + yy, xx == 0 || yy == 0 || xx == 35 || yy == 35 ? kBlNavy : (d.state >= 3 ? SUI_RGB(0, 70, 54) : SUI_RGB(0, 60, 46)));
+  pgFindIconLoad(p.find);
+  if (pgFindIcoOk) for (int yy = 0; yy < 32; yy++) for (int xx = 0; xx < 32; xx++) { const uint32_t c = pgFindIco[yy * 32 + xx]; if (c >> 24) suiPx(b, L + 9 + xx, y + 6 + yy, c & 0xFFFFFF); }
+  const int tx = L + 48;
+  snprintf(t, sizeof t, "%s", kP3dsSpecies[p.find]); T.draw(b, tx, y + 2, t, ink, kPgPaper);
+  if (d.brill) suiSDraw(T, b, tx + T.width(t) + 4, y + 4, "BRILLIANT", SUI_RGB(200, 140, 0), kPgPaper);
+  else if (d.shiny) suiSDraw(T, b, tx + T.width(t) + 4, y + 4, "SHINY", SUI_RGB(200, 140, 0), kPgPaper);
+  snprintf(t, sizeof t, "CHAIN %d", d.chain); T.draw(b, tx, y + 14, t, d.chain ? kPgDone : ink, kPgMint);
+  snprintf(t, sizeof t, "best %d", d.best); suiSDraw(T, b, L + W - 7 - suiSWidth(T, t), y + 16, t, dim, kPgMint);
+  snprintf(t, sizeof t, "next bonus at %d", d.nextAt); suiSDraw(T, b, tx, y + 27, t, dim, kPgMint);
+  pgBar(b, tx, y + 38, L + W - 7, d.chain - d.prevAt, d.nextAt - d.prevAt);
+  /* odds for the next one */
+  y += 47;
+  pgCard(b, L + 3, y, L + W - 3, y + 38);
+  const int colW = (W - 10) / 2;
+  struct { const char *k; char v[16]; } cell[4];
+  cell[0].k = "Shiny"; snprintf(cell[0].v, sizeof cell[0].v, "1/%d", d.shinyOneIn);
+  cell[1].k = "Perfect IVs"; snprintf(cell[1].v, sizeof cell[1].v, "%d", d.ivs);
+  cell[2].k = "Egg move"; snprintf(cell[2].v, sizeof cell[2].v, "%d%%", d.eggPct);
+  cell[3].k = "Held item"; snprintf(cell[3].v, sizeof cell[3].v, "%d%%", d.itemPct);
+  for (int i = 0; i < 4; i++) { const int cx = L + 7 + (i & 1) * colW, ry = y + 2 + (i >> 1) * 18;
+    suiSDraw(T, b, cx, ry, cell[i].k, dim, kPgPaper); const int vw = T.width(cell[i].v); T.draw(b, cx + colW - 6 - vw, ry + 4, cell[i].v, ink, kPgPaper); }
+  /* what is going on now */
+  y += 41; const int by0 = Y1 - 19;
+  pgCard(b, L + 3, y, L + W - 3, by0 - 3);
+  char l1[64], l2[64];
+  switch (d.state) {
+    case 0: snprintf(l1, sizeof l1, "Not searching"); snprintf(l2, sizeof l2, "START: it shows up where it lives"); break;
+    case 1: snprintf(l1, sizeof l1, "Searching..."); snprintf(l2, sizeof l2, "Walk where it lives (LIST shows where)"); break;
+    case 2: snprintf(l1, sizeof l1, "Not on this map right now"); snprintf(l2, sizeof l2, "LIST shows where and when"); break;
+    case 3: snprintf(l1, sizeof l1, "%s", d.brill ? "A brilliant one is near!" : "It is close by!"); snprintf(l2, sizeof l2, "Sneak up. Running scares it."); break;
+    default: { int o = snprintf(l1, sizeof l1, "Lv %d", d.lv); if (d.ivs) o += snprintf(l1 + o, sizeof l1 - o, "  IV+%d", d.ivs); if (d.item) snprintf(l1 + o, sizeof l1 - o, "  holds an item");
+      if (d.egg > 0 && d.egg < 468) snprintf(l2, sizeof l2, "Egg move: %s", kP3dsMove[d.egg]); else snprintf(l2, sizeof l2, "No egg move this time"); } }
+  { const int ch = by0 - 3 - y, l1y = ch >= 28 ? (ch - 26) / 2 : 1; /* center the two lines in whatever height is left */
+    pgFit(T, t, sizeof t, l1, W - 14); T.draw(b, L + 7, y + l1y, t, d.state == 2 ? red : ink, kPgPaper);
+    if (ch - (l1y + 13) >= 10) { pgFit(T, t, sizeof t, l2, (W - 14) * 5 / 4); suiSDraw(T, b, L + 7, y + l1y + 13, t, dim, kPgMint); } }
+  /* START / STOP */
+  const bool searching = d.state != 0;
+  pgChip(b, L + 3, by0, L + W - 3, Y1 - 3, !searching);
+  const char *bt = searching ? "STOP SEARCH" : "START SEARCH"; T.draw(b, L + (W - T.width(bt)) / 2, by0 + 1, bt, searching ? red : wh, searching ? kBlSilverHi : kBlBlue);
+  p.dnBtX0 = L + 3; p.dnBtY0 = by0; p.dnBtX1 = L + W - 3; p.dnBtY1 = Y1 - 3; p.dnPX0 = L; p.dnPY0 = Y0; p.dnPX1 = X1; p.dnPY1 = Y1;
+  suiClipX0 = cx0; suiClipY0 = cy0; suiClipX1 = cx1; suiClipY1 = cy1; }
+/* tap on the DexNav panel: 0 not on it, 1 back, 2 START/STOP, 3 elsewhere on it (swallowed) */
+static int pgDexNavHit(const SPg &p, int x, int y) {
+  if (p.find <= 0 || p.dnN <= 0) return 0;
+  if (pgIn(x, y, p.dnBkX0, p.dnBkY0, p.dnBkX1, p.dnBkY1, 3, 4)) return 1;
+  if (pgIn(x, y, p.dnBtX0, p.dnBtY0, p.dnBtX1, p.dnBtY1, 0, 2)) return 2;
+  return x >= p.dnPX0 && x < p.dnPX1 && y >= p.dnPY0 && y < p.dnPY1 ? 3 : 0; }
 
 /* where to catch: one row per place (name + method chances), paged. Chances are the game's slot odds once an encounter starts. */
 static int pgFindRows(const SPg &p, int *out, int max) {
@@ -978,6 +1046,9 @@ static void pgDraw(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, int X1
     /* radar key: one strip along the bottom of the map, above the card */
     if (weather) { const int by = (p.sel >= 0 ? Y1 - pgCardH(p) : Y1) - 13;
       if (by > ty + 16) { if (visibleWeather) pgWeatherLegend(b, T, X0, by, X1, visibleWeather, true); else pgWeatherStatusBar(b, T, X0, by, X1, visibleWeather); } } }
+  /* hook 0313: the DexNav panel slides over everything above (native map icons and the marker hide while it shows) */
+  if (p.find > 0 && pgFindCfg() && p.dnN > 0) { pgDexNavPanel(b, T, p, X0, Y0, X1, Y1); p.markOk = false; p.nIco = 0; }
+  else { p.dnBkX1 = p.dnBkX0; p.dnBtX1 = p.dnBtX0; p.dnPX1 = p.dnPX0; }
 }
 static int pgZoomHit(const SPg &p, int x, int y) {
   if (p.zmX1 > p.zmX0 && x < (p.zmX1 + p.zpX0) / 2 && pgIn(x, y, p.zmX0, p.zmY0, p.zmX1, p.zmY1, 3, 4)) return 1;

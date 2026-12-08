@@ -561,7 +561,10 @@ sharp_game_text=1  (2026-11-19, Display > Sharp game text, default 1) The game's
   menus, battle messages, party, bag, summary, battle move names and HP box names...) drawn at the 3DS resolution (game glyphs, 1 font pixel = 1 screen pixel;
   patch 0289). Applies at once. 0 = the old stretched text. Log: [GTEXT].
 dexnav=1  (2026-12-08, Settings > BATTLE > DexNav search, hook 0313 + 0110 block v31 + platform ss3ds_dexnav.h, needs wild_vis=1)
-  Pokedex finder card (JOHTO map, tap a name on the wild list): SEARCH starts a search for that Pokemon, tap again (CHAIN n) to stop.
+  Pokedex finder card (JOHTO map, tap a name on the wild list): the finder works as before (N places, LIST, time chips).
+  Its DEXNAV button slides the DexNav panel over the finder (same ease as the panel handles): chain + progress to the next
+  bonus, odds for the next one (shiny, perfect IVs, egg move, held item), what is going on now, and START / STOP SEARCH.
+  "<" slides it away; the button turns gold while that Pokemon is searched.
   While searching, the next visible wild that spawns where it lives right now (time of day, swarm, radio, surf) is that Pokemon.
   It gives itself away (shaking grass / ripples every 1.5 s). Within 4 tiles its details show (toast + finder card: level,
   perfect IVs, egg move name, held item). Running or cycling 4-5 tiles away makes it nervous ("!"); at 3 tiles or closer it
@@ -572,5 +575,5 @@ dexnav=1  (2026-12-08, Settings > BATTLE > DexNav search, hook 0313 + 0110 block
   level/2 (max 50%). +1 level per 10 chain (max +5). Random moment: a "brilliant" one (drawn big, +5 shiny rolls, +1 perfect IV,
   egg move for sure, better item odds), 1 in 40 / 20 / 10 by chain, likelier from search level 20.
   Switching species starts a new chain. Chains, best chains and search levels live in sdmc:/3ds/soulsilver3ds/dexnav.txt,
-  never the save. Not in the Safari Zone or the Bug-Catching Contest. 0 = OFF (no SEARCH chip). Log: [DEXNAV]. Reuses the
+  never the save. Not in the Safari Zone or the Bug-Catching Contest. 0 = OFF (no DEXNAV button). Log: [DEXNAV]. Reuses the
   retired bottom_map row (82).
