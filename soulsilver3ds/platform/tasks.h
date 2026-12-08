@@ -6,7 +6,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-typedef struct { char title[48]; char reward[28]; unsigned prog, goal; int state; /* 0 active, 1 done and paid, 2 done, reward waiting (bag full or not in the field yet) */ } P3DS_TaskView;
+typedef struct { char title[48]; char reward[28]; unsigned prog, goal; int diff; /* 0 easy, 1 medium, 2 hard */ int state; /* 0 active, 1 done and paid, 2 done, reward waiting (bag full or not in the field yet) */ } P3DS_TaskView;
 int P3DS_TasksOn(void);
 void P3DS_TasksSetOn(int v);
 int P3DS_TaskCount(int scope);                          /* scope 0 = daily, 1 = weekly */

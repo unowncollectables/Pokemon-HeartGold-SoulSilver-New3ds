@@ -9,6 +9,7 @@
 #include <3ds.h>
 #endif
 #include "tasks.h"
+#include "achievements.h"
 
 extern void PSPNativeMemLog(const char *, ...);
 extern int P3DS_CfgInt(const char *, int);
@@ -58,7 +59,16 @@ static int nowDay(int *secsToMidnight) { time_t t = time(NULL); struct tm *lt = 
   if (secsToMidnight) *secsToMidnight = 86400 - (lt->tm_hour * 3600 + lt->tm_min * 60 + lt->tm_sec);
   return daysFromCivil(lt->tm_year + 1900, lt->tm_mon + 1, lt->tm_mday); } /* days since 1970-01-01 */
 static unsigned hash(unsigned x) { x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16; return x; }
-static int routeKnown(int r) { char want[16]; snprintf(want, sizeof want, "route %d", r);
+/* badges earned (Johto + Kanto), read from the achievements the port already keeps: the only progress measure, used so every goal is doable at that point of the game */
+static int badges(void) { int n = 0; for (int i = 0; i < 16; i++) if (P3DS_AchDate(i)) n++; return n; }
+static int routeOk(int r) { const int b = badges(); const int mx = b < 1 ? 31 : b < 3 ? 36 : b < 5 ? 39 : 46; if (r > mx) return 0; if ((r == 40 || r == 41) && b < 5) return 0; return 1; }
+static int typeOk(int t) { const int b = badges();
+  if (t == 0 || t == 2 || t == 3 || t == 4 || t == 6 || t == 11 || t == 12 || t == 13) return 1; /* Normal Flying Poison Ground Bug Water Grass Electric */
+  if (t == 1 || t == 5 || t == 10 || t == 14) return b >= 3; /* Fighting Rock Fire Psychic */
+  if (t == 7 || t == 8 || t == 15 || t == 17) return b >= 5; /* Ghost Steel Ice Dark */
+  return b >= 7; } /* Dragon */
+static int kindOk(int kind) { const int b = badges(); switch (kind) { case K_FISH: case K_BERRY: return b >= 1; case K_BIKE: return b >= 3; case K_HATCH: return b >= 2; default: return 1; } }
+static int routeKnown(int r) { if (!routeOk(r)) return 0; char want[16]; snprintf(want, sizeof want, "route %d", r);
   for (int i = 0; i < 100; i++) { const char *n = P3DS_PgName[i]; if (!n[0]) continue; char lo[20]; int k = 0; for (; n[k] && k < 19; k++) lo[k] = (char)tolower((unsigned char)n[k]); lo[k] = 0; if (!strcmp(lo, want)) return 1; }
   return 0; }
 static int atRoute(int r) { if (P3DS_PgLoc < 0 || P3DS_PgLoc >= 100) return 0; const char *n = P3DS_PgName[P3DS_PgLoc]; char want[16]; snprintf(want, sizeof want, "route %d", r);
@@ -70,21 +80,29 @@ static unsigned rnd(void) { if (!rng) { rng = (unsigned)time(NULL) * 2654435761u
 #endif
     ; if (!rng) rng = 1; } rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 static int taken(const Task *t, int n, int kind) { for (int i = 0; i < n; i++) if (t[i].goal && t[i].state == 0 && t[i].kind == kind) return 1; return 0; }
-/* one fresh random task in slot i: random kind (not one already running in that list), random goal in its range, random type/route, random reward item */
+/* difficulty of a slot: daily slots are easy, medium, hard; weekly slots medium, hard. The goal number is rolled inside that third of the kind's range and the reward is drawn from that tier. */
+static int slotDiff(int weekly, int i) { return weekly ? (i == 0 ? 1 : 2) : (i > 2 ? 2 : i); }
+static const unsigned char kPoolEasy[] = { R_HEART_SCALE, R_SITRUS, R_LEPPA, R_ULTRA_BALL, R_PP_UP };
+static const unsigned char kPoolMed[] = { R_PP_UP, R_RARE_CANDY, R_LUM, R_MAX_REVIVE, R_HEART_SCALE, R_ULTRA_BALL };
+static const unsigned char kPoolHard[] = { R_RARE_CANDY, R_PP_MAX, R_NUGGET, R_BIG_PEARL, R_FIRE_STONE, R_WATER_STONE, R_THUNDER_STONE, R_LEAF_STONE, R_MOON_STONE, R_SUN_STONE, R_MAX_REVIVE };
 static void genOne(Task *t, int n, int i, int weekly) {
-  int kind = 0;
-  for (int tries = 0; tries < 60; tries++) { kind = (int)(rnd() % K_COUNT); const unsigned short *g = weekly ? kGoalW[kind] : kGoalD[kind];
-    if (!g[1] || (tries < 40 && taken(t, n, kind))) continue;
+  int kind = 0; const int diff = slotDiff(weekly, i);
+  for (int tries = 0; tries < 80; tries++) { kind = (int)(rnd() % K_COUNT); const unsigned short *g = weekly ? kGoalW[kind] : kGoalD[kind];
+    if (!g[1] || !kindOk(kind) || (tries < 50 && taken(t, n, kind))) continue;
     if (kind == K_CATCHROUTE) { int any = 0; for (int r = 29; r <= 46; r++) if (routeKnown(r)) any = 1; if (!any) continue; }
     break; }
-  const unsigned short *g = weekly ? kGoalW[kind] : kGoalD[kind]; Task k; memset(&k, 0, sizeof k); k.kind = (unsigned char)kind; k.goal = (unsigned short)(g[0] + rnd() % (unsigned)(g[1] - g[0] + 1u));
-  if (kind == K_CATCHTYPE) k.arg = kTypeOk[rnd() % sizeof kTypeOk];
+  const unsigned short *g = weekly ? kGoalW[kind] : kGoalD[kind]; Task k; memset(&k, 0, sizeof k); k.kind = (unsigned char)kind;
+  const unsigned lo = g[0] + (unsigned)(g[1] - g[0]) * (unsigned)diff / 3u, hi = g[0] + (unsigned)(g[1] - g[0]) * (unsigned)(diff + 1) / 3u;
+  k.goal = (unsigned short)(lo + rnd() % (hi - lo + 1u));
+  if (kind == K_CATCHTYPE) { do k.arg = kTypeOk[rnd() % sizeof kTypeOk]; while (!typeOk(k.arg)); }
   if (kind == K_CATCHROUTE) { int c = 0; for (int r = 29; r <= 46; r++) if (routeKnown(r)) c++; int pick = (int)(rnd() % (unsigned)c); for (int r = 29; r <= 46; r++) if (routeKnown(r) && pick-- == 0) { k.arg = (unsigned char)r; break; } }
-  k.item = (unsigned char)(rnd() % R_COUNT);
-  const int rare = k.item == R_NUGGET || k.item == R_BIG_PEARL || k.item == R_PP_MAX || (k.item >= R_FIRE_STONE && k.item <= R_THUNDER_STONE) || k.item == R_LEAF_STONE || k.item == R_MOON_STONE || k.item == R_SUN_STONE || k.item == R_MAX_REVIVE;
-  k.qty = (unsigned char)(rare ? (weekly && k.item == R_MAX_REVIVE ? 2 : 1) : 1 + rnd() % (weekly ? 4u : 3u));
+  const unsigned char *pool = diff == 0 ? kPoolEasy : diff == 1 ? kPoolMed : kPoolHard; const unsigned pn = diff == 0 ? sizeof kPoolEasy : diff == 1 ? sizeof kPoolMed : sizeof kPoolHard;
+  k.item = pool[rnd() % pn];
+  const int rare = k.item == R_NUGGET || k.item == R_BIG_PEARL || k.item == R_PP_MAX || (k.item >= R_FIRE_STONE && k.item <= R_THUNDER_STONE) || k.item == R_LEAF_STONE || k.item == R_MOON_STONE || k.item == R_SUN_STONE || k.item == R_MAX_REVIVE || k.item == R_HEART_SCALE;
+  k.qty = (unsigned char)(rare ? 1u + (unsigned)(weekly && k.item == R_MAX_REVIVE) : 1 + rnd() % (unsigned)(diff + 1 + weekly));
+  if (k.item == R_RARE_CANDY && diff == 2) k.qty = (unsigned char)(2 + rnd() % 2 + weekly);
   t[i] = k;
-  PSPNativeMemLog("[TASK] %s %d: kind %d arg %d goal %d reward %s x%d", weekly ? "weekly" : "daily", i, kind, k.arg, k.goal, kItemName[k.item], k.qty); }
+  PSPNativeMemLog("[TASK] %s %d (%s): kind %d arg %d goal %d reward %s x%d [badges %d]", weekly ? "weekly" : "daily", i, diff == 0 ? "easy" : diff == 1 ? "medium" : "hard", kind, k.arg, k.goal, kItemName[k.item], k.qty, badges()); }
 static void gen(Task *t, int n, int weekly) { memset(t, 0, (size_t)n * sizeof *t); for (int i = 0; i < n; i++) genOne(t, n, i, weekly); }
 
 static void save(void) {
@@ -135,7 +153,7 @@ int P3DS_TaskGet(int scope, int i, P3DS_TaskView *o) {
   if (!t || !t->goal) { UNLOCK(); return 0; }
   title(t, o->title, sizeof o->title); snprintf(o->reward, sizeof o->reward, "%.20s", kItemName[t->item]);
   if (t->qty > 1) snprintf(o->reward, sizeof o->reward, "%dx %.14s", t->qty, kItemName[t->item]);
-  o->prog = t->prog > t->goal ? t->goal : t->prog; o->goal = t->goal; o->state = t->state; UNLOCK(); return 1; }
+  o->diff = slotDiff(scope, i); o->prog = t->prog > t->goal ? t->goal : t->prog; o->goal = t->goal; o->state = t->state; UNLOCK(); return 1; }
 void P3DS_TaskResets(int scope, char *out, int n) {
   int secs = 0; const int day = nowDay(&secs);
   if (!scope) { if (secs >= 3600) snprintf(out, (size_t)n, "resets in %dh", (secs + 1800) / 3600); else snprintf(out, (size_t)n, "resets in %dm", secs / 60 + 1); }

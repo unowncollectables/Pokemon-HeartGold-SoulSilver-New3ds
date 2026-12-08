@@ -690,7 +690,8 @@ static void pgAchPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, in
       const int ly = y + 1 + kPgAchLine;
       if (glyph(ly, kPgAchDate)) {
         if (v.state) suiSDraw(T, b, textX, ly, v.state == 2 ? "Done - reward waits for a free bag slot" : "Done - reward in your bag", SUI_RGB(90, 110, 104), sh);
-        else { char t2[24]; snprintf(t2, sizeof t2, "%u/%u", v.prog, v.goal); const int lw = suiSWidth(T, t2), bw2 = 60, bx2 = textR - lw - bw2 - 4, f2 = v.goal ? (int)((unsigned long long)bw2 * v.prog / v.goal) : 0;
+        else { char t2[24]; snprintf(t2, sizeof t2, "%u/%u", v.prog, v.goal);
+          suiSDraw(T, b, textX, ly, v.diff == 0 ? "EASY" : v.diff == 1 ? "MEDIUM" : "HARD", v.diff == 0 ? green : v.diff == 1 ? gold : SUI_RGB(200, 60, 48), sh); const int lw = suiSWidth(T, t2), bw2 = 44, bx2 = textR - lw - bw2 - 4, f2 = v.goal ? (int)((unsigned long long)bw2 * v.prog / v.goal) : 0;
           if (bx2 > textX) for (int x = 0; x < bw2; x++) for (int yy = 0; yy < 3; yy++) suiPx(b, bx2 + x, ly + 3 + yy, x < f2 ? green : SUI_RGB(200, 192, 168));
           suiSDraw(T, b, textR - lw, ly, t2, dim, sh); } } } }
   for (int c = 0; c < ACH_CATS; c++) {
