@@ -1,0 +1,46 @@
+From 624567ed30bd5b009a2c3600e5dbe722037009de Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 8 Dec 2026 19:14:58 +0000
+Subject: [PATCH] ss3ds 0314: fix hook 0312 Thunder Stone item name (issue
+ #629)
+
+Hook 0312 (daily and weekly tasks) used ITEM_THUNDER_STONE; the decomp's constant is ITEM_THUNDERSTONE, so field_control.c failed to compile and the tasks hook was skipped (builder run 1083). The new hook 0312_0314_taskitem sorts before 0312_tasks and adds an alias at the top of field_control.c, so 0312's own rebuild compiles. Optional; logs skipped on failure.
+---
+ scripts/ss3ds_hooks.d/0312_0314_taskitem.py | 13 +++++++++++++
+ scripts/ss3ds_hooks.d/0312_0314_taskitem.sh |  4 ++++
+ 2 files changed, 17 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0312_0314_taskitem.py
+ create mode 100644 scripts/ss3ds_hooks.d/0312_0314_taskitem.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0312_0314_taskitem.py b/scripts/ss3ds_hooks.d/0312_0314_taskitem.py
+new file mode 100755
+index 0000000..5ff4dd8
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0312_0314_taskitem.py
+@@ -0,0 +1,13 @@
++#!/usr/bin/env python3
++"""ss3ds 0314: fixes hook 0312 (issue #629). 0312's SS3DS_TaskItem uses ITEM_THUNDER_STONE, but the decomp names it ITEM_THUNDERSTONE,
++so field_control.c failed to compile and the tasks hook was skipped. This runs just BEFORE 0312_tasks.sh (file name sorts first) and puts
++an alias at the top of field_control.c, so 0312's own rebuild compiles. Idempotent ('SS3DS 0314' marker); harmless if 0312 is gone."""
++import sys
++p = 'src/field/field_control.c'
++s = open(p).read()
++if 'SS3DS 0314' in s:
++    sys.exit(0)
++s = ('/* SS3DS 0314: hook 0312 spells the Thunder Stone ITEM_THUNDER_STONE; the decomp says ITEM_THUNDERSTONE */\n'
++     '#ifndef ITEM_THUNDER_STONE\n#define ITEM_THUNDER_STONE ITEM_THUNDERSTONE\n#endif\n') + s
++open(p, 'w').write(s)
++print('0314_taskitem: field_control.c Thunder Stone alias added')
+diff --git a/scripts/ss3ds_hooks.d/0312_0314_taskitem.sh b/scripts/ss3ds_hooks.d/0312_0314_taskitem.sh
+new file mode 100644
+index 0000000..59fe870
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0312_0314_taskitem.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0314: Thunder Stone name fix for the 0312 tasks hook (issue #629). Sorts before 0312_tasks.sh on purpose: 0312 rebuilds field_control.c right after.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0312_0314_taskitem.py"); then
++  log "ss3ds 0314 Thunder Stone alias skipped (see message above); the 0312 tasks hook may still fail to compile"
++fi
+-- 
+2.43.0
+
