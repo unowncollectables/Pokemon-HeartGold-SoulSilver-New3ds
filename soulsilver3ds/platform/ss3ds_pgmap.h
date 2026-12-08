@@ -597,7 +597,7 @@ static void pgDexNavPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0,
   for (int y = Y0; y < Y1; y++) suiPx(b, L, y, kBlNavy); /* the sliding edge */
   /* title band: back chip, DEXNAV, search level */
   pgBand(b, L, Y0, L + W, Y0 + 15);
-  pgChip(b, L + 3, Y0 + 2, L + 19, Y0 + 13, false); T.draw(b, L + 8, Y0 + 1, "<", kBlNavy, kBlSilverHi);
+  pgChip(b, L + 3, Y0 + 2, L + 19, Y0 + 13, false); for (int k = 0; k < 4; k++) for (int yy = -k; yy <= k; yy++) suiPx(b, L + 9 + k, Y0 + 7 + yy, kBlNavy); /* back arrow (the game font has no "<") */
   p.dnBkX0 = L + 3; p.dnBkY0 = Y0 + 2; p.dnBkX1 = L + 19; p.dnBkY1 = Y0 + 13;
   T.draw(b, L + 24, Y0 + 1, "DEXNAV", wh, kBlBlue);
   char t[64]; snprintf(t, sizeof t, "SEARCH LV %d", d.level); suiSDraw(T, b, L + W - 5 - suiSWidth(T, t), Y0 + 3, t, wh, kBlBlue);
@@ -625,7 +625,7 @@ static void pgDexNavPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0,
   cell[2].k = "Egg move"; snprintf(cell[2].v, sizeof cell[2].v, "%d%%", d.eggPct);
   cell[3].k = "Held item"; snprintf(cell[3].v, sizeof cell[3].v, "%d%%", d.itemPct);
   for (int i = 0; i < 4; i++) { const int cx = L + 7 + (i & 1) * colW, ry = y + 2 + (i >> 1) * 18;
-    suiSDraw(T, b, cx, ry, cell[i].k, dim, kPgPaper); const int vw = T.width(cell[i].v); T.draw(b, cx + colW - 6 - vw, ry + 4, cell[i].v, ink, kPgPaper); }
+    suiSDraw(T, b, cx, ry, cell[i].k, dim, kPgPaper); const int vw = T.width(cell[i].v); T.draw(b, cx + colW - 6 - vw, ry + 2, cell[i].v, ink, kPgPaper); }
   /* what is going on now */
   y += 41; const int by0 = Y1 - 19;
   pgCard(b, L + 3, y, L + W - 3, by0 - 3);
