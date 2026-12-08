@@ -615,13 +615,24 @@ extern int P3DS_InField, P3DS_InBattle; extern unsigned G3G_MidWhy[6];
 static int f60Cfg = -1, f60Did; static unsigned f60Phase, f60Pause, f60Ov = 6000, f60MidUs;
 static unsigned f60FlipLate, f60FlipN, f60FlipUs, f60LateTotal, f60DownTotal;
 static int gZoomSet; static float gFill[4];
-int P3DS_Fps60Cfg(void) {
+/* 2026-12-08 fps60_battle (Settings > BATTLE > 60 fps battles, default OFF): the same in-between 3D pictures while a battle runs. The
+   game's logic keeps its own tick rate, only the 3D layer gets an extra picture (2D sprites and text still change once per tick).
+   P3DS_Fps60Cfg() = "either scene wants it"; P3DS_Fps60FieldCfg() = the field setting alone. */
+static int f60BtlCfg = -1;
+int P3DS_Fps60BattleCfg(void) { if (f60BtlCfg < 0) { f60BtlCfg = P3DS_CfgInt("fps60_battle", 0) != 0; PSPNativeMemLog("[FPS60] fps60_battle=%d (1 = in-between 3D pictures in battles too)", f60BtlCfg); } return f60BtlCfg; }
+void P3DS_SetFps60Battle(int v) { f60BtlCfg = v != 0; f60Phase = 0; f60Pause = 0; f60Ov = 6000; PSPNativeMemLog("[FPS60] fps60_battle=%d from settings", f60BtlCfg); }
+static int f60FieldRaw(void);
+int P3DS_Fps60FieldCfg(void) { return f60FieldRaw(); }
+/* the scene this tick belongs to is one the player turned 60 fps on for */
+int P3DS_Fps60Scene(void) { return (P3DS_InField && !P3DS_InBattle && f60FieldRaw()) || (P3DS_InBattle && !P3DS_InField && P3DS_Fps60BattleCfg()); }
+int P3DS_Fps60Cfg(void) { const int c = f60FieldRaw(); return c ? c : P3DS_Fps60BattleCfg() ? 1 : 0; }
+static int f60FieldRaw(void) {
     if (f60Cfg < 0) { f60Cfg = P3DS_CfgInt("fps60", 0); if (f60Cfg < 0 || f60Cfg > 2) f60Cfg = 0;
         PSPNativeMemLog("[FPS60] fps60=%d (0 off, 1 = in-between 3D frames in the overworld, 2 = A/B test: off and on by turns every 1200 ticks)", f60Cfg); }
     return f60Cfg; }
 void P3DS_SetFps60(int v) { f60Cfg = v < 0 ? 0 : v > 2 ? 2 : v; f60Phase = 0; f60Pause = 0; f60Ov = 6000; PSPNativeMemLog("[FPS60] fps60=%d from settings", f60Cfg); }
 static int f60PhaseOn(void) { const int c = P3DS_Fps60Cfg(); return c == 1 || (c == 2 && ((f60Phase / 1200) & 1)); }
-int P3DS_Fps60Active(void) { return P3DS_Fps60Cfg() && P3DS_InField && !P3DS_InBattle && !f60Pause && f60PhaseOn(); }
+int P3DS_Fps60Active(void) { return P3DS_Fps60Scene() && !f60Pause && f60PhaseOn(); }
 /* once per presented overworld tick while the setting is not OFF. shown: an in-between picture went out. why (when not): 1 no in-between 3D
    this tick (g3gpu.c says which), 2 the picture went through the CPU (toast, save box, fade...), 3 a held or menu picture.
    Step-down (second version): a tick that runs long no longer costs a whole extra V-blank, the pictures just come a little late. So it
@@ -962,7 +973,7 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
       static int tf = -1; if (tf < 0) { tf = 2; FILE *f = fopen("sdmc:/3ds/soulsilver3ds/config.txt", "r"); char l[64]; int x; if (f) { while (fgets(l, sizeof l, f)) if (sscanf(l, "tearfix=%d", &x) == 1) tf = x < 0 ? 0 : x > 2 ? 2 : x; fclose(f); } PSPNativeMemLog("[3DS] tearfix=%d", tf); }
       static u64 lastEnd; static unsigned waits, n; static u64 waitTicks;
       dfrUse = 0;
-      if (tf == 2 && P3DS_InField && !P3DS_InBattle && dfrOn() && f60Pending()) {
+      if (tf == 2 && P3DS_Fps60Scene() && dfrOn() && f60Pending()) {
         /* present_defer: hand the draw to the GPU now, copy to the screens later (see dfrPoll) */
         dfrUse = 1; dfrMask = 0;
         if (tgtTop->used) { tgtTop->used = false; dfrMask |= 1; }
