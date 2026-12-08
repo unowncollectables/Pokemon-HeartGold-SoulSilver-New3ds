@@ -1,5 +1,4 @@
-/* Daily and weekly tasks (Settings > Play "Daily tasks", default ON): small goals ("Catch 2 Water-type Pokemon", "Walk 1000 steps") that rotate
- * with the real clock and pay out HGSS items. Progress is port-side only, kept in sdmc:/3ds/soulsilver3ds/tasks.txt (a sidecar, never the save).
+/* Daily and weekly tasks (Settings > Play "Daily tasks", default ON): small goals ("Catch 2 Water-type Pokemon", "Walk 1000 steps") that are random, re-dealt every day/week and replaced the moment one is finished, and pay out HGSS items. Progress is port-side only, kept in sdmc:/3ds/soulsilver3ds/tasks.txt (a sidecar, never the save).
  * Progress comes from read-only GameStats counters (hook 0312 reuses the 0213 reading); the ONLY thing written to the save is the reward item,
  * added to the bag with the game's own Bag_AddItem when a task is done. Shown at the top of the achievements list on the Pokegear panel. */
 #ifndef P3DS_TASKS_H
