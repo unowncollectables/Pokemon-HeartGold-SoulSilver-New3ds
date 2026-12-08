@@ -1,6 +1,6 @@
 /* Layout check for the DexNav panel (hook 0313, 2026-12-08): the JOHTO map with the Pokedex finder open, the DexNav panel
    half slid in, fully open in each state, composed like the 3DS does it (DS picture stretched x5/4, then the native atlas
-   pieces on top). Stand-in font (Carlito, see /tmp/fnt/gen.py), no ROM (no map art, no Pokemon icon). Not a runtime screenshot.
+   pieces on top). Stand-in font (Carlito, tools/dexnav_preview_font.h), no ROM (no map art, no Pokemon icon). Not a runtime screenshot.
    gcc -c -O1 -DACH_HOST_TEST -DACH_DIR=\"/tmp/ss3ds-ui-polish/\" -I soulsilver3ds/platform soulsilver3ds/platform/achievements.c -o /tmp/ach_host.o
    g++ -O1 -I soulsilver3ds/platform tools/dexnav_preview.cpp /tmp/ach_host.o -o /tmp/dexnav_preview
    /tmp/dexnav_preview /tmp/dexnav   (writes /tmp/dexnav_<state>.ppm)
@@ -66,8 +66,8 @@ static bool blPgDraw(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int 
   suiPanel(b, X0, Y0, X1, Y1, kSuiCell, kSuiCellLo, kSuiEdge, false); pgDraw(b, T, gPg, X0 + 2, Y0 + 2, X1 - 2, Y1 - 2, blink); return true; }
 static int fails;
 static void expect(int cond, const char *msg) { if (!cond) { printf("FAIL %s\n", msg); fails++; } else printf("ok   %s\n", msg); }
-/* readable stand-in font (Carlito Bold, rasterized by /tmp/fnt/gen.py); widths are close to the game font, not exact */
-#include "/tmp/fnt/font.h"
+/* readable stand-in font (Carlito Bold, tools/dexnav_preview_font.h); widths are close to the game font, not exact */
+#include "dexnav_preview_font.h"
 template <int H> static int fdraw(const unsigned char *fw, const unsigned short (*fb)[H], uint32_t *b, int x, int y, const char *t, uint32_t fg, uint32_t sh) {
   int cx = x; for (; *t; t++) { const int c = (unsigned char)*t - 32; if (c < 0 || c >= 95) { cx += 4; continue; }
     for (int pass = 0; pass < 2; pass++) for (int yy = 0; yy < H; yy++) for (int xx = 0; xx < 16; xx++) if (fb[c][yy] >> xx & 1) suiPx(b, cx + xx + (pass ? 0 : 1), y + yy + (pass ? 0 : 1), pass ? fg : sh);
