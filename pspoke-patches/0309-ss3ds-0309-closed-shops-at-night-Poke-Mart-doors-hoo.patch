@@ -1,0 +1,98 @@
+From ff3809babfd7df58b2b6e5079b61cc0c016c63f5 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 8 Dec 2026 16:21:48 +0000
+Subject: [PATCH 309/311] ss3ds 0309: closed shops at night (Poke Mart doors,
+ hook 0110 block v28)
+
+---
+ scripts/ss3ds_hooks.d/0110_wildvis.py | 59 ++++++++++++++++++++++++++-
+ 1 file changed, 58 insertions(+), 1 deletion(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0110_wildvis.py b/scripts/ss3ds_hooks.d/0110_wildvis.py
+index 5c53faf..b70c6ff 100644
+--- a/scripts/ss3ds_hooks.d/0110_wildvis.py
++++ b/scripts/ss3ds_hooks.d/0110_wildvis.py
+@@ -13,7 +13,7 @@ import os
+ import sys
+ 
+ COMMON = r'''
+-/* SS3DS-WILD-BEGIN v27 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305: everything between BEGIN and END is replaced by the hook on every build) */
++/* SS3DS-WILD-BEGIN v28 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309: everything between BEGIN and END is replaced by the hook on every build) */
+ /* SS3DS 0110 visible wild Pokemon. The state lives in the port (P3DS_WildMemV2, platform g3soft.cpp) so it survives the
+    field overlay being unloaded for menus, the bag and battles. Nothing here is saved. Same layout in fieldmap.c and
+    encounter_check.c. */
+@@ -45,6 +45,15 @@ extern void PlayCry(u16 species, u8 form);
+ extern BOOL IsCryFinished(void);
+ extern void PlaySE(u16 sndseq);
+ 
++// 0309-0311 "Town life" (Settings > Play): which parts are on. Menu value 0 OFF, 1 ALL, 2 SHOPS only, 3 PARTNER only, 4 EVENTS only.
++extern int P3DS_TownLifeCfg(void);
++extern void P3DS_Toast(const char *text);
++static __attribute__((unused)) int SS3DS_TownLife(int part) { // part: 1 closed shops, 2 partner reactions, 4 festivals
++    static const unsigned char kMask[5] = { 0, 7, 1, 2, 4 };
++    int v = P3DS_TownLifeCfg();
++    return v >= 0 && v < 5 && (kMask[v] & part);
++}
++
+ // Overworld cues share a cooldown. The retail WaitCry script treats a
+ // nonzero IsCryFinished result as a cry that is still playing.
+ static int SS3DS_WildCue(SS3DSWildState *S, int cry, int effect) {
+@@ -426,7 +435,55 @@ static int SS3DS_WildFaceSlot(FieldSystem *fieldSystem, int dir) {
+ 
+ // Called every field frame from FieldInput_Update with the direction the player wants to walk. 1 = a visible Pokemon is in the way:
+ // the caller drops the direction keys, so the player just stands facing it. Pushing against it for 20 frames asks for its battle.
++// 0309: closed shops. A Poke Mart's door (global tile of its warp in the town's event file) does not open between 22:00 and
++// 04:00: the walk keys toward it are dropped (the same call that stops the player walking into a visible wild Pokemon) and a toast
++// says why. Pokemon Centers, gyms and houses stay open. Nothing is saved; reading the clock only.
++typedef struct { u16 map, x, z; } SS3DSShopDoor;
++static const SS3DSShopDoor kSS3DSShop[] = {
++    { MAP_VIRIDIAN, 1042, 253 }, { MAP_PEWTER, 1060, 97 }, { MAP_CERULEAN, 1308, 144 }, { MAP_LAVENDER, 1412, 234 },
++    { MAP_VERMILION, 1310, 309 }, { MAP_FUCHSIA, 1197, 416 }, { MAP_SAFFRON, 1318, 218 }, { MAP_CHERRYGROVE, 555, 391 },
++    { MAP_VIOLET, 469, 257 }, { MAP_AZALEA, 419, 457 }, { MAP_OLIVINE, 285, 257 }, { MAP_ECRUTEAK, 406, 173 },
++    { MAP_BLACKTHORN, 667, 176 },
++};
++static int sSS3DS_ShopToast;
++
++static int SS3DS_ShopClosed(FieldSystem *fieldSystem, int dir) {
++    static const int kDx[4] = { 0, 0, -1, 1 }, kDz[4] = { -1, 1, 0, 0 };
++    if (sSS3DS_ShopToast > 0) {
++        sSS3DS_ShopToast--;
++    }
++    if (dir < 0 || dir > 3 || fieldSystem->location == NULL || fieldSystem->playerAvatar == NULL
++        || dir != (int)PlayerAvatar_GetFacingDirection(fieldSystem->playerAvatar) || !SS3DS_TownLife(1)) {
++        return 0;
++    }
++    int map = fieldSystem->location->mapId;
++    int x = PlayerAvatar_GetXCoord(fieldSystem->playerAvatar) + kDx[dir], z = PlayerAvatar_GetZCoord(fieldSystem->playerAvatar) + kDz[dir];
++    for (u32 i = 0; i < sizeof(kSS3DSShop) / sizeof(kSS3DSShop[0]); i++) {
++        if (map != kSS3DSShop[i].map || x != kSS3DSShop[i].x || z != kSS3DSShop[i].z) {
++            continue;
++        }
++        RTCTime t;
++        GF_RTC_CopyTime(&t);
++        if (t.hour >= 4 && t.hour < 22) {
++            return 0;
++        }
++        if (sSS3DS_ShopToast <= 0) {
++            P3DS_Toast("THE POKE MART IS CLOSED. BACK AT 4 AM.");
++            PlaySE(1537); // SEQ_SE_DP_WALL_HIT2
++            PSPNativeMemLog("[SHOP] closed at %d:00: map %d door %d,%d", (int)t.hour, map, x, z);
++            sSS3DS_ShopToast = 150;
++        }
++        return 1;
++    }
++    return 0;
++}
++
++static int SS3DS_WildSolidWild(FieldSystem *fieldSystem, int dir);
+ int SS3DS_WildSolid(FieldSystem *fieldSystem, int dir) {
++    return SS3DS_ShopClosed(fieldSystem, dir) || SS3DS_WildSolidWild(fieldSystem, dir);
++}
++
++static int SS3DS_WildSolidWild(FieldSystem *fieldSystem, int dir) {
+     if (!SS3DS_WildAliveOn() || SS3DS_WildBlocked(fieldSystem) || dir < 0 || dir != (int)PlayerAvatar_GetFacingDirection(fieldSystem->playerAvatar)) {
+         sSS3DS_Bump = 0;
+         return 0;
+-- 
+2.43.0
+

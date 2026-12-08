@@ -1,0 +1,345 @@
+From abc9a75abf07af195941911482eb955235fb3dde Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 8 Dec 2026 16:24:42 +0000
+Subject: [PATCH 311/311] ss3ds 0311: seasonal festivals (guests, confetti,
+ fireworks, hook 0110 block v30)
+
+---
+ scripts/ss3ds_hooks.d/0110_wildvis.py | 265 +++++++++++++++++++++++++-
+ 1 file changed, 263 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0110_wildvis.py b/scripts/ss3ds_hooks.d/0110_wildvis.py
+index 01a0ed2..1c2f06f 100644
+--- a/scripts/ss3ds_hooks.d/0110_wildvis.py
++++ b/scripts/ss3ds_hooks.d/0110_wildvis.py
+@@ -13,7 +13,7 @@ import os
+ import sys
+ 
+ COMMON = r'''
+-/* SS3DS-WILD-BEGIN v29 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309/0310: everything between BEGIN and END is replaced by the hook on every build) */
++/* SS3DS-WILD-BEGIN v30 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309/0310/0311: everything between BEGIN and END is replaced by the hook on every build) */
+ /* SS3DS 0110 visible wild Pokemon. The state lives in the port (P3DS_WildMemV2, platform g3soft.cpp) so it survives the
+    field overlay being unloaded for menus, the bag and battles. Nothing here is saved. Same layout in fieldmap.c and
+    encounter_check.c. */
+@@ -73,6 +73,49 @@ static __attribute__((unused)) int SS3DS_EventSeason(void) {
+     return day < 0 ? 0 : (day / 7) % 4;
+ }
+ 
++// 0311: festivals. Real-calendar holidays first (New Year Dec 31 - Jan 2, Valentine Feb 12-14, Halloween Oct 24-31, Christmas Dec 18-26),
++// otherwise the weekend (Saturday, Sunday) of each weekly season of the living world is that season's festival. Clock reading only.
++enum { SS3DS_EV_NONE, SS3DS_EV_NEWYEAR, SS3DS_EV_VALENTINE, SS3DS_EV_HALLOWEEN, SS3DS_EV_CHRISTMAS, SS3DS_EV_SPRING, SS3DS_EV_SUMMER, SS3DS_EV_AUTUMN, SS3DS_EV_WINTER };
++
++static __attribute__((unused)) int SS3DS_EventToday(void) {
++    RTCDate d;
++    GF_RTC_CopyDate(&d);
++    int m = (int)d.month, dd = (int)d.day;
++    if ((m == 12 && dd == 31) || (m == 1 && dd <= 2)) {
++        return SS3DS_EV_NEWYEAR;
++    }
++    if (m == 2 && dd >= 12 && dd <= 14) {
++        return SS3DS_EV_VALENTINE;
++    }
++    if (m == 10 && dd >= 24) {
++        return SS3DS_EV_HALLOWEEN;
++    }
++    if (m == 12 && dd >= 18 && dd <= 26) {
++        return SS3DS_EV_CHRISTMAS;
++    }
++    if (d.week == 0 || d.week == 6) { // Sunday, Saturday
++        int day = SS3DS_DaysSince2000(&d);
++        return day < 0 ? 0 : SS3DS_EV_SPRING + (day / 7) % 4;
++    }
++    return SS3DS_EV_NONE;
++}
++
++// Limited-time guests of a festival (land only): one of four, picked by rnd. 0 = no event.
++static __attribute__((unused)) int SS3DS_EventSpecies(int ev, u32 rnd) {
++    static const u16 kGuest[9][4] = {
++        { 0, 0, 0, 0 },
++        { 172, 173, 174, 175 },  // New Year: Pichu Cleffa Igglybuff Togepi
++        { 209, 113, 35, 39 },    // Valentine: Snubbull Chansey Clefairy Jigglypuff
++        { 92, 200, 355, 353 },   // Halloween: Gastly Misdreavus Duskull Shuppet
++        { 225, 361, 220, 124 },  // Christmas: Delibird Snorunt Swinub Jynx
++        { 187, 191, 12, 43 },    // spring flowers: Hoppip Sunkern Butterfree Oddish
++        { 313, 314, 25, 309 },   // summer fireworks: Volbeat Illumise Pikachu Electrike
++        { 35, 173, 39, 203 },    // autumn moon viewing: Clefairy Cleffa Jigglypuff Girafarig
++        { 225, 220, 361, 215 },  // winter snow: Delibird Swinub Snorunt Sneasel
++    };
++    return ev > 0 && ev < 9 ? kGuest[ev][rnd & 3] : 0;
++}
++
+ // Overworld cues share a cooldown. The retail WaitCry script treats a
+ // nonzero IsCryFinished result as a cry that is still playing.
+ static int SS3DS_WildCue(SS3DSWildState *S, int cry, int effect) {
+@@ -221,6 +264,12 @@ int SS3DS_TownPick(FieldSystem *fieldSystem, int water, int night, u32 rnd) {
+     while (n < (water ? 6u : 8u) && t[n] != 0) {
+         n++;
+     }
++    if (!water && SS3DS_TownLife(4) && rnd % 3 == 0) { // 0311: a festival guest
++        int guest = SS3DS_EventSpecies(SS3DS_EventToday(), rnd >> 8);
++        if (guest) {
++            return guest;
++        }
++    }
+     return n ? t[rnd % n] : 0;
+ }
+ 
+@@ -281,6 +330,12 @@ int SS3DS_WildPick(FieldSystem *fieldSystem, int surf, int *species, int *level)
+         *level = lo + LCRandRange(hi - lo + 1);
+     }
+     *species = encSlots[slot].species;
++    if (!surf && SS3DS_TownLife(4) && MapHeader_IsOutdoors(fieldSystem->location->mapId) && LCRandRange(6) == 0) { // 0311: a festival guest
++        int guest = SS3DS_EventSpecies(SS3DS_EventToday(), LCRandRange(4));
++        if (guest) {
++            *species = guest;
++        }
++    }
+     // Unown needs the Ruins of Alph form rules; leave it to the random encounters
+     return *species != SPECIES_NONE && *species != SPECIES_UNOWN && *level > 0;
+ }
+@@ -1758,6 +1813,63 @@ static void SS3DS_PartnerTick(FieldSystem *fieldSystem, SS3DSWildState *S, int e
+     PSPNativeMemLog("[PARTNER] mood: species %d shows emote %d%s", sp, emote, hop ? " and hops" : "");
+ }
+ 
++// 0311: festivals: a toast the first time a town is entered on a festival day, festive confetti (hearts on Valentine's) falling in
++// towns, and fireworks over summer-festival and New Year nights. The guests come from the picks in encounter_check.c.
++static int sSS3DS_EvId, sSS3DS_EvToastId, sSS3DS_EvCheckT, sSS3DS_EvConf;
++static int sSS3DS_FwT, sSS3DS_FwNext = 240, sSS3DS_FwX, sSS3DS_FwZ, sSS3DS_FwCol;
++#define SS3DS_FW_FRAMES 64
++
++static void SS3DS_EventTick(FieldSystem *fieldSystem, SS3DSWildState *S, int px, int pz, int env, int entered) {
++    static const char *const kToast[9] = {
++        "", "HAPPY NEW YEAR! BABIES ARE OUT TO PLAY!", "HEARTS ARE IN THE AIR TODAY!", "THE GHOSTS ARE OUT TONIGHT...",
++        "THE TOWN IS LIT UP FOR THE HOLIDAYS!", "THE SPRING FLOWER FESTIVAL IS ON!", "THE SUMMER FIREWORKS FESTIVAL IS ON!",
++        "MOON VIEWING NIGHT IS HERE!", "THE WINTER SNOW FESTIVAL IS ON!",
++    };
++    int map = fieldSystem->location->mapId;
++    if (entered) {
++        sSS3DS_FwT = 0;
++        sSS3DS_EvCheckT = 0;
++    }
++    if (!SS3DS_TownLife(4) || !MapHeader_IsOutdoors(map)) {
++        sSS3DS_EvConf = 0;
++        sSS3DS_FwT = 0;
++        return;
++    }
++    if (--sSS3DS_EvCheckT <= 0) {
++        int id = SS3DS_EventToday();
++        sSS3DS_EvCheckT = 900;
++        if (id != sSS3DS_EvId) {
++            sSS3DS_EvId = id;
++            PSPNativeMemLog("[EVENT] festival today: %d", id);
++        }
++    }
++    int ev = sSS3DS_EvId;
++    if (ev <= 0 || ev >= 9) {
++        sSS3DS_EvConf = 0;
++        sSS3DS_FwT = 0;
++        return;
++    }
++    env |= SS3DS_WildEnv(fieldSystem); // night and weather, also with Alive wild Pokemon off
++    int town = SS3DS_TownMap(fieldSystem);
++    sSS3DS_EvConf = town && !(env & 2);
++    if (entered && town && ev != sSS3DS_EvToastId) {
++        sSS3DS_EvToastId = ev;
++        P3DS_Toast(kToast[ev]);
++        PSPNativeMemLog("[EVENT] festival %d announced on map %d", ev, map);
++    }
++    int fw = (ev == SS3DS_EV_SUMMER || ev == SS3DS_EV_NEWYEAR) && (env & 1) && !(env & 6);
++    if (sSS3DS_FwT > 0) {
++        sSS3DS_FwT--;
++    } else if (fw && --sSS3DS_FwNext <= 0) {
++        sSS3DS_FwT = SS3DS_FW_FRAMES;
++        sSS3DS_FwX = px + (int)SS3DS_WildRand(S, 9) - 4;
++        sSS3DS_FwZ = pz - 2 - (int)SS3DS_WildRand(S, 3);
++        sSS3DS_FwCol = (int)SS3DS_WildRand(S, 5);
++        sSS3DS_FwNext = 180 + (int)SS3DS_WildRand(S, 420);
++        PSPNativeMemLog("[EVENT] fireworks over map %d", map);
++    }
++}
++
+ // 0302: little touches around the player: rings on the water where a fish is (or where a wild one drinks), and at night
+ // a pair of eyes in the tall grass that blinks and ducks away. Draw-only, one each at a time, nothing saved.
+ static int sSS3DS_RipX, sSS3DS_RipZ, sSS3DS_RipT, sSS3DS_RipSmall;
+@@ -2909,6 +3021,7 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+     SS3DS_BirdTick(fieldSystem, S, px, pz, env, ambientWeather);
+     sSS3DS_Storm = alive && (ambientWeather ? ambientWeather
+         : LocalFieldData_GetWeatherType(Save_LocalFieldData_Get(fieldSystem->saveData))) == WEATHER_THUNDERSTORM; // 0304
++    SS3DS_EventTick(fieldSystem, S, px, pz, env, entered); // 0311
+     int indoors = 0;
+     const SS3DSTownLink *link = alive >= 2 ? SS3DS_TownRoutineLink(map) : NULL;
+     const SS3DSTownRoutine *routine = link ? SS3DS_TownRoutineForMap(map, env, &indoors) : NULL;
+@@ -4413,6 +4526,151 @@ static void SS3DS_PartnerDots(u32 anim) {
+     G3_Color(GX_RGB(31, 31, 31));
+ }
+ 
++// 0311: festive confetti: eight pieces falling slowly around the player in the festival's colours (Valentine's: pixel hearts)
++static void SS3DS_EventConfetti(FieldSystem *fieldSystem, fx32 py) {
++    enum { N = 8, LIFE = 260 };
++    static const GXRgb kCol[9][3] = {
++        { 0, 0, 0 },
++        { GX_RGB(31, 26, 6), GX_RGB(28, 28, 31), GX_RGB(31, 8, 8) },    // New Year: gold, silver, red
++        { GX_RGB(31, 12, 18), GX_RGB(31, 6, 10), GX_RGB(31, 24, 26) },  // Valentine
++        { GX_RGB(31, 16, 2), GX_RGB(20, 6, 26), GX_RGB(10, 26, 8) },    // Halloween: orange, purple, green
++        { GX_RGB(31, 5, 5), GX_RGB(6, 24, 8), GX_RGB(31, 31, 31) },     // Christmas
++        { GX_RGB(31, 20, 24), GX_RGB(31, 28, 8), GX_RGB(24, 16, 30) },  // spring
++        { GX_RGB(31, 22, 6), GX_RGB(8, 24, 31), GX_RGB(31, 10, 14) },   // summer
++        { GX_RGB(28, 14, 4), GX_RGB(30, 24, 6), GX_RGB(24, 8, 4) },     // autumn
++        { GX_RGB(31, 31, 31), GX_RGB(22, 28, 31), GX_RGB(26, 30, 31) }, // winter
++    };
++    static VecFx32 origin[N];
++    static unsigned frame;
++    static int lastMap = -1, lastEv = -1;
++    const int ev = sSS3DS_EvId, map = fieldSystem->location->mapId;
++    if (ev <= 0 || ev >= 9) {
++        return;
++    }
++    const BOOL entered = map != lastMap || ev != lastEv;
++    if (entered) {
++        frame = 0;
++        lastMap = map;
++        lastEv = ev;
++    }
++    const VecFx32 *player = PlayerAvatar_GetPositionVector(fieldSystem->playerAvatar);
++    G3_MtxMode(GX_MTXMODE_POSITION_VECTOR);
++    for (int i = 0; i < N; i++) {
++        unsigned phase = frame + i * (LIFE / N);
++        int age = phase % LIFE;
++        if (entered || age == 0) {
++            unsigned seed = (phase / LIFE + i * 29u + map * 7u) * 2654435761u;
++            origin[i] = *player;
++            origin[i].x += ((int)((seed >> 16) % 15) - 7) * 16 * FX32_ONE;
++            origin[i].z += ((int)((seed >> 24) % 11) - 5) * 16 * FX32_ONE;
++            origin[i].y = SS3DS_WildGroundY(fieldSystem, origin[i].x, origin[i].z, player->y) + 96 * FX32_ONE;
++        }
++        VecFx32 pos = origin[i];
++        int swing = (age + i * 11) % 40;
++        if (swing > 20) {
++            swing = 40 - swing;
++        }
++        pos.x += (swing - 10) * FX32_ONE / 2;
++        pos.y -= age * 88 * FX32_ONE / LIFE;
++        VecFx32 c = SS3DS_WildCam(&NNS_G3dGlb.cameraMtx, &pos);
++        const int edge = age < LIFE / 2 ? age : LIFE - age;
++        const int fade = edge < 12 ? edge : 12;
++        G3_PushMtx();
++        G3_Identity();
++        G3_Translate(c.x, c.y, c.z);
++        G3_Scale(16 * FX32_ONE, 16 * FX32_ONE, 16 * FX32_ONE);
++        G3_PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 0, 31, GX_POLYGON_ATTR_MISC_FOG);
++        if (ev == SS3DS_EV_VALENTINE) {
++            if (fade >= 12) {
++                SS3DS_PartnerHeart();
++            }
++        } else {
++            G3_TexImageParam(GX_TEXFMT_NONE, GX_TEXGEN_NONE, GX_TEXSIZE_S8, GX_TEXSIZE_T8, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0);
++            G3_Color(kCol[ev][(i + (int)(phase / LIFE)) % 3]);
++            int w = FX16_ONE * 5 / 64, h = ((frame / 7 + i) & 1) ? FX16_ONE * 5 / 48 : FX16_ONE * 5 / 96;
++            w = w * fade / 12;
++            h = h * fade / 12;
++            G3_Begin(GX_BEGIN_QUADS);
++            G3_Vtx((fx16)-w, (fx16)h, 0);
++            G3_Vtx((fx16)-w, (fx16)-h, 0);
++            G3_Vtx((fx16)w, (fx16)-h, 0);
++            G3_Vtx((fx16)w, (fx16)h, 0);
++            G3_End();
++        }
++        G3_PopMtx(1);
++    }
++    G3_Color(GX_RGB(31, 31, 31));
++    frame++;
++}
++
++// 0311: a firework burst high over the town: sixteen sparks flying out and drooping, an inner ring of eight, a flash at the start
++static void SS3DS_FireworkDraw(FieldSystem *fieldSystem, fx32 py) {
++    static const GXRgb kCol[5] = { GX_RGB(31, 8, 8), GX_RGB(31, 26, 6), GX_RGB(10, 24, 31), GX_RGB(12, 31, 12), GX_RGB(28, 12, 31) };
++    static const s16 kC[16] = { 4096, 3784, 2896, 1567, 0, -1567, -2896, -3784, -4096, -3784, -2896, -1567, 0, 1567, 2896, 3784 };
++    static const s16 kS[16] = { 0, 1567, 2896, 3784, 4096, 3784, 2896, 1567, 0, -1567, -2896, -3784, -4096, -3784, -2896, -1567 };
++    const MtxFx43 *cm = &NNS_G3dGlb.cameraMtx;
++    const int span = SS3DS_FW_FRAMES, age = span - sSS3DS_FwT;
++    const int radius = 46 * (2 * age * span - age * age) / (span * span); // world units, fast at first
++    const int droop = age * age / (span * 6);
++    const int alpha = sSS3DS_FwT < 16 ? 1 + sSS3DS_FwT * 2 : 31;
++    const fx16 r = (fx16)(FX16_ONE / 16 * 2);
++    G3_MtxMode(GX_MTXMODE_POSITION_VECTOR);
++    G3_TexImageParam(GX_TEXFMT_NONE, GX_TEXGEN_NONE, GX_TEXSIZE_S8, GX_TEXSIZE_T8, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0);
++    for (int ring = 0; ring < 2; ring++) {
++        const int rr = ring ? radius * 6 / 10 : radius;
++        for (int k = 0; k < 16; k += ring ? 2 : 1) {
++            VecFx32 c, v;
++            c.x = (sSS3DS_FwX * 16 + 8 + rr * kC[k] / 4096) * FX32_ONE;
++            c.z = (sSS3DS_FwZ * 16 + 8) * FX32_ONE;
++            c.y = py + (112 - droop + rr * kS[k] / 4096) * FX32_ONE;
++            v = SS3DS_WildCam(cm, &c);
++            G3_PushMtx();
++            G3_Identity();
++            G3_Translate(v.x, v.y, v.z);
++            G3_Scale(16 * FX32_ONE, 16 * FX32_ONE, 16 * FX32_ONE);
++            G3_PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 6, alpha, 0);
++            G3_Color(ring ? GX_RGB(31, 31, 28) : kCol[sSS3DS_FwCol % 5]);
++            G3_Begin(GX_BEGIN_QUADS);
++            G3_Vtx(-r, r, 0);
++            G3_Vtx(-r, -r, 0);
++            G3_Vtx(r, -r, 0);
++            G3_Vtx(r, r, 0);
++            G3_End();
++            G3_PopMtx(1);
++        }
++    }
++    if (age < 6) { // the flash
++        VecFx32 c, v;
++        c.x = (sSS3DS_FwX * 16 + 8) * FX32_ONE;
++        c.z = (sSS3DS_FwZ * 16 + 8) * FX32_ONE;
++        c.y = py + 112 * FX32_ONE;
++        v = SS3DS_WildCam(cm, &c);
++        G3_PushMtx();
++        G3_Identity();
++        G3_Translate(v.x, v.y, v.z);
++        G3_Scale(16 * FX32_ONE, 16 * FX32_ONE, 16 * FX32_ONE);
++        G3_PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 6, 31, 0);
++        G3_Color(GX_RGB(31, 31, 31));
++        G3_Begin(GX_BEGIN_QUADS);
++        G3_Vtx(-r * 3, r * 3, 0);
++        G3_Vtx(-r * 3, -r * 3, 0);
++        G3_Vtx(r * 3, -r * 3, 0);
++        G3_Vtx(r * 3, r * 3, 0);
++        G3_End();
++        G3_PopMtx(1);
++    }
++    G3_Color(GX_RGB(31, 31, 31));
++}
++
++static void SS3DS_EventDraw(FieldSystem *fieldSystem, fx32 py) {
++    if (sSS3DS_EvConf) {
++        SS3DS_EventConfetti(fieldSystem, py);
++    }
++    if (sSS3DS_FwT > 0) {
++        SS3DS_FireworkDraw(fieldSystem, py);
++    }
++}
++
+ // 0301: the walking partner's "!" above its head (0310: or another emote)
+ static void SS3DS_PartnerDraw(FieldSystem *fieldSystem) {
+     if (sSS3DS_PartnerBang <= 0 || !FollowMon_IsVisible(fieldSystem)) {
+@@ -4713,7 +4971,7 @@ static void SS3DS_WildDraw(FieldSystem *fieldSystem) {
+         any |= S->m[i].on && !S->m[i].battle;
+     }
+     any |= S->birdOn;
+-    any |= sSS3DS_PartnerBang > 0 || sSS3DS_RipT > 0 || sSS3DS_EyeT > 0 || sSS3DS_StarT > 0 || sSS3DS_RainbowT > 0; // 0301-0305
++    any |= sSS3DS_PartnerBang > 0 || sSS3DS_RipT > 0 || sSS3DS_EyeT > 0 || sSS3DS_StarT > 0 || sSS3DS_RainbowT > 0 || sSS3DS_EvConf || sSS3DS_FwT > 0; // 0301-0311
+     if (!any) {
+         return;
+     }
+@@ -4727,6 +4985,9 @@ static void SS3DS_WildDraw(FieldSystem *fieldSystem) {
+         SS3DS_PartnerDraw(fieldSystem); // 0301
+         SS3DS_AmbientDraw(fieldSystem, py, dark); // 0302
+     }
++    if (!dark) {
++        SS3DS_EventDraw(fieldSystem, py); // 0311
++    }
+     for (i = 0; i < SS3DS_WILD_MAX; i++) {
+         int ddx = S->m[i].x - dpx, ddz = S->m[i].z - dpz;
+         if (dark && ((ddx < 0 ? -ddx : ddx) > 2 || (ddz < 0 ? -ddz : ddz) > 2)) {
+-- 
+2.43.0
+
