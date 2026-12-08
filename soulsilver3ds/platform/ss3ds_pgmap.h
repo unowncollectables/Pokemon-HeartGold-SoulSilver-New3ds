@@ -13,6 +13,7 @@
 #include "ss3ds_sharptext.h"
 #include "p3ds_speciesnames.h"
 #include "tracker.h"
+#include "tasks.h"
 
 extern "C" {
 struct SS3DS_PgSpec { uint16_t mapId; uint8_t x, y; uint16_t bits; uint8_t flavorText, block, u8_, u9, uA, uB, srcX, srcY, dw, dh; };
@@ -662,17 +663,41 @@ static void pgAchPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, in
   const int top = band1 + 1; int off = 0; const int textX = X0 + 22, textR = X1 - 6;
   const int clipX0 = suiClipX0, clipY0 = suiClipY0, clipX1 = suiClipX1, clipY1 = suiClipY1;
   suiClipX0 = X0; suiClipX1 = X1; suiClipY0 = top; suiClipY1 = Y1;
-  for (int c = 0; c < ACH_CATS; c++) {
-    int cm = 0; const int cs = P3DS_AchTotal(c, &cm); int cnt = 0, got = 0;
-    for (int id = 0; id < ACH_COUNT; id++) if (P3DS_AchGet(id)->cat == c) { cnt++; if (P3DS_AchDate(id)) got++; }
-    char left[48], right[32]; snprintf(left, sizeof left, "%s  %d/%d", P3DS_AchCatName(c), got, cnt); snprintf(right, sizeof right, "%dG of %dG", cs, cm);
+  auto catHeader = [&](const char *left, const char *right) {
     const int hy = top + off - p.achScroll; off += kPgAchLine;
     if (hy + kPgAchLine > top && hy < Y1) {
       for (int y = hy; y < hy + kPgAchLine; ++y)
         suiFill(b, X0 + 2, y, X1 - 2, y + 1, suiMix(SUI_RGB(218, 240, 232), SUI_RGB(190, 226, 212), y - hy, kPgAchLine));
       const int rw = T.width(right), room = textR - (X0 + 5) - 8;
       if (rw + 8 < room) { pgFit(T, nm, sizeof nm, left, room - rw - 8); T.draw(b, X0 + 5, hy, nm, ink, SUI_RGB(218, 240, 232)); T.draw(b, textR - rw, hy, right, dim, SUI_RGB(206, 232, 222)); }
-      else { pgFit(T, nm, sizeof nm, left, room); T.draw(b, X0 + 5, hy, nm, ink, SUI_RGB(218, 240, 232)); } }
+      else { pgFit(T, nm, sizeof nm, left, room); T.draw(b, X0 + 5, hy, nm, ink, SUI_RGB(218, 240, 232)); } } };
+  /* daily and weekly tasks (tasks.c, hook 0312): two blocks above the achievements, same list and scroll */
+  if (P3DS_TasksOn()) for (int sc = 0; sc < 2; sc++) {
+    const int tn = P3DS_TaskCount(sc); int tdone = 0; P3DS_TaskView tv[4]; int tvn = 0;
+    for (int i = 0; i < tn && tvn < 4; i++) if (P3DS_TaskGet(sc, i, &tv[tvn])) { if (tv[tvn].state) tdone++; tvn++; }
+    if (!tvn) continue;
+    char left[48], right[32]; snprintf(left, sizeof left, "%s TASKS  %d/%d", sc ? "WEEKLY" : "DAILY", tdone, tvn); P3DS_TaskResets(sc, right, sizeof right);
+    catHeader(left, right);
+    for (int i = 0; i < tvn; i++) { const P3DS_TaskView &v = tv[i];
+      const int rh = 2 + kPgAchLine + kPgAchLine + 2, y = top + off - p.achScroll; off += rh;
+      if (y + rh <= top || y >= Y1) continue;
+      auto glyph = [&](int gy, int gh) { return gy + gh > top && gy < Y1; };
+      if (glyph(y + 2, 12)) { const int ix = X0 + 5, iy = y + 2;
+        for (int dy = 0; dy < 12; dy++) for (int dx = 0; dx < 12; dx++) suiPx(b, ix + dx, iy + dy, (dx == 0 || dy == 0 || dx == 11 || dy == 11) ? (v.state ? SUI_RGB(30, 120, 56) : SUI_RGB(120, 128, 136)) : (v.state ? green : SUI_RGB(244, 242, 232)));
+        if (v.state) { const int ck[7][2] = { {3,6},{4,7},{5,8},{6,7},{7,6},{8,5},{9,4} }; for (auto &q : ck) { suiPx(b, ix + q[0], iy + q[1] - 1, wh); suiPx(b, ix + q[0], iy + q[1], wh); } } }
+      const int pw = T.width(v.reward); const int nameRoom = (textR - pw - 6) - textX;
+      if (glyph(y + 1, kPgAchLine)) { pgFit(T, nm, sizeof nm, v.title, nameRoom > 8 ? nameRoom : 8); T.draw(b, textX, y + 1, nm, v.state ? dim : ink, sh); T.draw(b, textR - pw, y + 1, v.reward, v.state ? dim : gold, sh); }
+      const int ly = y + 1 + kPgAchLine;
+      if (glyph(ly, kPgAchDate)) {
+        if (v.state) suiSDraw(T, b, textX, ly, v.state == 2 ? "Done - reward waits for a free bag slot" : "Done - reward in your bag", SUI_RGB(90, 110, 104), sh);
+        else { char t2[24]; snprintf(t2, sizeof t2, "%u/%u", v.prog, v.goal); const int lw = suiSWidth(T, t2), bw2 = 60, bx2 = textR - lw - bw2 - 4, f2 = v.goal ? (int)((unsigned long long)bw2 * v.prog / v.goal) : 0;
+          if (bx2 > textX) for (int x = 0; x < bw2; x++) for (int yy = 0; yy < 3; yy++) suiPx(b, bx2 + x, ly + 3 + yy, x < f2 ? green : SUI_RGB(200, 192, 168));
+          suiSDraw(T, b, textR - lw, ly, t2, dim, sh); } } } }
+  for (int c = 0; c < ACH_CATS; c++) {
+    int cm = 0; const int cs = P3DS_AchTotal(c, &cm); int cnt = 0, got = 0;
+    for (int id = 0; id < ACH_COUNT; id++) if (P3DS_AchGet(id)->cat == c) { cnt++; if (P3DS_AchDate(id)) got++; }
+    char left[48], right[32]; snprintf(left, sizeof left, "%s  %d/%d", P3DS_AchCatName(c), got, cnt); snprintf(right, sizeof right, "%dG of %dG", cs, cm);
+    catHeader(left, right);
     for (int id = 0; id < ACH_COUNT; id++) { const P3DS_AchInfo *a = P3DS_AchGet(id); if (a->cat != c) continue;
       const int d = P3DS_AchDate(id); unsigned cu = 0, go = 0; const int prog = !d && P3DS_AchProgress(id, &cu, &go) && go > 1;
       char desc[2][64]; const int dl = pgAchWrap(T, a->desc, textR - textX, desc); const int lines = dl > 0 ? dl : 1;
