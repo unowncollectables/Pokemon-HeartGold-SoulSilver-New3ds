@@ -539,6 +539,12 @@ steady_music=1        (2026-11-06, default 1, hook 0226; Settings > Setup > Stea
 audio_even=1          (2026-11-07, default 1; Settings > Setup > Even loudness) Slow loudness leveller (follows the average level over ~1 s, turns the mix down at most to 40% when it sits above the target, back up over ~1 s) plus a guard that only acts when the output would pass 32000. Stops route -> city music jumps and battle-start clipping. OFF = exact DS levels. audio_even_level=5200 sets the target average |sample| (1500..20000, lower = quieter/more even). Log: [AUDIO] even loudness. Remove the toggle once tested.
 contest_helper=1      (2026-11-07, default 1, hook 0229; Settings > Input > Contest helper) Bug-Catching Contest: while a contest runs, a card at the top of the Bottom menu panel (map view, no Pokegear pane open) shows "TIME N min left", "BALLS n / 20" (Sport Balls) and the Pokemon you hold. Time is the game's own whole-minute counter (the contest ends at 20 used), so it can be up to a minute generous; it turns red at 3 minutes / 3 balls. Read-only. Needs the Bottom menu ON. Log: [CONTEST]. Needs a game rebuild (field_control.o). Remove the toggle once tested. The Pokeathlon is not covered: its events run in their own overlay app with no field hook point.
 
+town_life=1  (2026-12-08, Settings > Play > Town life, hooks 0309-0311 in the 0110 block, needs wild_vis=1) 0 OFF, 1 ALL, 2 SHOPS only, 3 PARTNER only, 4 FESTIVALS only.
+  SHOPS (0309): Poke Mart doors do not open 22:00-04:00 (a toast says so; nothing else changes). PARTNER (0310): the walking partner shows a heart,
+  notes, "?", Zz or "..." and hops by its types, the weather, time of day, weekly season and place, and every 700-1400 steps digs up a small item (berry,
+  Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
+  the weekend of each weekly season bring a toast on entering a town, confetti, summer/New Year night fireworks, and limited-time guest Pokemon among the
+  visible wilds and town residents. Logs [SHOP] [PARTNER] [EVENT] [TOWNLIFE].
 ambient_weather=0  (Display > Ambient weather, default 0 until tested)
   1 enables seasonal rain and snow on eligible clear towns and routes.
   Seasons rotate every seven days using the console calendar.

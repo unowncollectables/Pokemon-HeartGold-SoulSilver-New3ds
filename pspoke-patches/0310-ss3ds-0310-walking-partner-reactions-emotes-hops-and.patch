@@ -1,0 +1,390 @@
+From 98c67508841fab3901a33bc2cc73694a894d14c5 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 8 Dec 2026 16:23:12 +0000
+Subject: [PATCH 310/311] ss3ds 0310: walking partner reactions (emotes, hops)
+ and finds (hook 0110 block v29)
+
+---
+ scripts/ss3ds_hooks.d/0110_wildvis.py | 292 +++++++++++++++++++++++++-
+ 1 file changed, 289 insertions(+), 3 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0110_wildvis.py b/scripts/ss3ds_hooks.d/0110_wildvis.py
+index b70c6ff..01a0ed2 100644
+--- a/scripts/ss3ds_hooks.d/0110_wildvis.py
++++ b/scripts/ss3ds_hooks.d/0110_wildvis.py
+@@ -13,7 +13,7 @@ import os
+ import sys
+ 
+ COMMON = r'''
+-/* SS3DS-WILD-BEGIN v28 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309: everything between BEGIN and END is replaced by the hook on every build) */
++/* SS3DS-WILD-BEGIN v29 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309/0310: everything between BEGIN and END is replaced by the hook on every build) */
+ /* SS3DS 0110 visible wild Pokemon. The state lives in the port (P3DS_WildMemV2, platform g3soft.cpp) so it survives the
+    field overlay being unloaded for menus, the bag and battles. Nothing here is saved. Same layout in fieldmap.c and
+    encounter_check.c. */
+@@ -54,6 +54,25 @@ static __attribute__((unused)) int SS3DS_TownLife(int part) { // part: 1 closed
+     return v >= 0 && v < 5 && (kMask[v] & part);
+ }
+ 
++// 0310: days since 2000-01-01 from the RTC date (same count the game's RTC_ConvertDateToDay gives), and the weekly season of the
++// living world (spring, summer, autumn, winter: one week each, the same weeks as SS3DS_SeasonForDay)
++static __attribute__((unused)) int SS3DS_DaysSince2000(const RTCDate *d) {
++    int y = 2000 + (int)d->year, m = (int)d->month, dd = (int)d->day;
++    if (m <= 2) {
++        y--;
++    }
++    int era = y / 400, yoe = y - era * 400;
++    int doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + dd - 1;
++    int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
++    return era * 146097 + doe - 719468 - 10957;
++}
++static __attribute__((unused)) int SS3DS_EventSeason(void) {
++    RTCDate d;
++    GF_RTC_CopyDate(&d);
++    int day = SS3DS_DaysSince2000(&d);
++    return day < 0 ? 0 : (day / 7) % 4;
++}
++
+ // Overworld cues share a cooldown. The retail WaitCry script treats a
+ // nonzero IsCryFinished result as a cry that is still playing.
+ static int SS3DS_WildCue(SS3DSWildState *S, int cry, int effect) {
+@@ -73,6 +92,8 @@ static int SS3DS_WildCue(SS3DSWildState *S, int cry, int effect) {
+ 
+ ENC_BLOCK = COMMON + r'''
+ #include "map_header.h"
++#include "bag.h"
++#include "constants/items.h"
+ BOOL MapHeader_HasWildEncounters(u32 mapId);
+ BOOL MapHeader_IsOutdoors(u32 mapId);
+ static int sSS3DS_Force, sSS3DS_ForceSp, sSS3DS_ForceLv, sSS3DS_ForceShiny, sSS3DS_ForceKind, sSS3DS_ForceRoamer = -1;
+@@ -355,6 +376,142 @@ int SS3DS_WildLead(FieldSystem *fieldSystem, int *level) {
+     return 0;
+ }
+ 
++// 0310: the first healthy non-egg Pokemon's friendship (0 = none)
++static int SS3DS_WildLeadFriend(FieldSystem *fieldSystem) {
++    Party *party = SaveArray_Party_Get(fieldSystem->saveData);
++    int n = Party_GetCount(party);
++    for (int i = 0; i < n; i++) {
++        Pokemon *mon = Party_GetMonByIndex(party, i);
++        if (GetMonData(mon, MON_DATA_IS_EGG, NULL) || GetMonData(mon, MON_DATA_HP, NULL) == 0) {
++            continue;
++        }
++        return (int)GetMonData(mon, MON_DATA_FRIENDSHIP, NULL);
++    }
++    return 0;
++}
++
++// 0310: how the walking partner feels about where it is, by its types, the weather, the time, the weekly season and the place.
++// Returns the emote to show: 1 heart, 2 music notes, 3 "?", 4 Zz, 5 "..."; 0 = nothing. *hop = 1 when it is happy enough to hop.
++// env as SS3DS_WildEnv (bit 0 night, 1 rain, 2 snow); still = the player has stood still a while; rnd 0..999 is the caller's own number.
++int SS3DS_PartnerMood(FieldSystem *fieldSystem, int species, int env, int still, u32 rnd, int *hop) {
++    int t1 = GetMonBaseStat(species, BASE_TYPE1), t2 = GetMonBaseStat(species, BASE_TYPE2);
++#define SS3DS_IS(t) (t1 == (t) || t2 == (t))
++    int map = fieldSystem->location->mapId;
++    int like = 0, dislike = 0;
++    *hop = 0;
++    if (env & 2) { // rain: water, grass and bug types love it, fire, rock and ground types sulk
++        like = SS3DS_IS(TYPE_WATER) || SS3DS_IS(TYPE_GRASS) || SS3DS_IS(TYPE_BUG);
++        dislike = SS3DS_IS(TYPE_FIRE) || SS3DS_IS(TYPE_ROCK) || SS3DS_IS(TYPE_GROUND);
++    } else if (env & 4) { // snow
++        like = SS3DS_IS(TYPE_ICE);
++        dislike = SS3DS_IS(TYPE_FIRE) || SS3DS_IS(TYPE_GRASS) || SS3DS_IS(TYPE_BUG);
++    } else if (env & 1) { // clear night: ghosts and dark types come alive, the rest get sleepy when the player stands still
++        like = SS3DS_IS(TYPE_GHOST) || SS3DS_IS(TYPE_DARK);
++        if (!like && still && !SS3DS_IS(TYPE_PSYCHIC)) {
++            return 4;
++        }
++    } else { // a clear day
++        like = SS3DS_IS(TYPE_FIRE) || SS3DS_IS(TYPE_GRASS) || SS3DS_IS(TYPE_BUG);
++        dislike = SS3DS_IS(TYPE_GHOST) || SS3DS_IS(TYPE_ICE);
++    }
++    if (!like && !dislike) { // nothing about the weather: the season's mood
++        switch (SS3DS_EventSeason()) {
++        case 0:
++            like = SS3DS_IS(TYPE_GRASS) || SS3DS_IS(TYPE_BUG);
++            break;
++        case 1:
++            like = SS3DS_IS(TYPE_WATER) || SS3DS_IS(TYPE_FIRE);
++            break;
++        case 2:
++            like = SS3DS_IS(TYPE_NORMAL) || SS3DS_IS(TYPE_GROUND) || SS3DS_IS(TYPE_ROCK);
++            break;
++        default:
++            like = SS3DS_IS(TYPE_ICE);
++            dislike = !like && (SS3DS_IS(TYPE_FIRE) || SS3DS_IS(TYPE_BUG));
++            break;
++        }
++    }
++    if (MapHeader_IsCave(map)) { // caves
++        like = SS3DS_IS(TYPE_ROCK) || SS3DS_IS(TYPE_GROUND) || SS3DS_IS(TYPE_POISON) || SS3DS_IS(TYPE_DARK);
++        dislike = !like && (SS3DS_IS(TYPE_FLYING) || SS3DS_IS(TYPE_GRASS));
++    }
++    if (map == MAP_ECRUTEAK || map == MAP_LAVENDER || map == MAP_ROUTE_37 || map == MAP_ROUTE_38) { // spooky places
++        if (SS3DS_IS(TYPE_GHOST) || SS3DS_IS(TYPE_DARK)) {
++            like = 1;
++            dislike = 0;
++        } else if (!like && rnd % 3 == 0) {
++            return 3;
++        }
++    }
++    if (like) {
++        *hop = 1;
++        return (SS3DS_WildLeadFriend(fieldSystem) >= 120 || (rnd & 1)) ? 1 : 2;
++    }
++    if (dislike) {
++        return 5;
++    }
++    if (SS3DS_WildLeadFriend(fieldSystem) >= 200 && rnd % 4 == 0) { // just happy to be with you
++        *hop = 1;
++        return 1;
++    }
++    return 0;
++#undef SS3DS_IS
++}
++
++// 0310: the partner digs something up on the walk. Adds one item to the bag (a full bag adds nothing) and returns the toast text.
++typedef struct { u16 item; const char *text; } SS3DSGift;
++static const SS3DSGift kGiftBerry[] = {
++    { ITEM_ORAN_BERRY, "YOUR PARTNER FOUND AN ORAN BERRY!" }, { ITEM_CHERI_BERRY, "YOUR PARTNER FOUND A CHERI BERRY!" },
++    { ITEM_PECHA_BERRY, "YOUR PARTNER FOUND A PECHA BERRY!" }, { ITEM_RAWST_BERRY, "YOUR PARTNER FOUND A RAWST BERRY!" },
++    { ITEM_ASPEAR_BERRY, "YOUR PARTNER FOUND AN ASPEAR BERRY!" },
++};
++static const SS3DSGift kGiftBug[] = {
++    { ITEM_HONEY, "YOUR PARTNER FOUND SOME HONEY!" }, { ITEM_TINYMUSHROOM, "YOUR PARTNER FOUND A TINYMUSHROOM!" },
++    { ITEM_ORAN_BERRY, "YOUR PARTNER FOUND AN ORAN BERRY!" },
++};
++static const SS3DSGift kGiftEarth[] = {
++    { ITEM_TINYMUSHROOM, "YOUR PARTNER DUG UP A TINYMUSHROOM!" }, { ITEM_STARDUST, "YOUR PARTNER DUG UP A STARDUST!" },
++    { ITEM_HEART_SCALE, "YOUR PARTNER DUG UP A HEART SCALE!" }, { ITEM_TINYMUSHROOM, "YOUR PARTNER DUG UP A TINYMUSHROOM!" },
++};
++static const SS3DSGift kGiftWater[] = {
++    { ITEM_PEARL, "YOUR PARTNER FOUND A PEARL!" }, { ITEM_STARDUST, "YOUR PARTNER FOUND A STARDUST!" },
++    { ITEM_PECHA_BERRY, "YOUR PARTNER FOUND A PECHA BERRY!" },
++};
++static const SS3DSGift kGiftAny[] = {
++    { ITEM_POTION, "YOUR PARTNER FOUND A POTION!" }, { ITEM_ANTIDOTE, "YOUR PARTNER FOUND AN ANTIDOTE!" },
++    { ITEM_ORAN_BERRY, "YOUR PARTNER FOUND AN ORAN BERRY!" },
++};
++
++const char *SS3DS_PartnerGift(FieldSystem *fieldSystem, int species, u32 rnd) {
++    if (SS3DS_WildBlocked(fieldSystem) || SS3DS_WildSafari(fieldSystem)) { // not in the Bug-Catching Contest or the Safari Zone
++        return NULL;
++    }
++    int t1 = GetMonBaseStat(species, BASE_TYPE1), t2 = GetMonBaseStat(species, BASE_TYPE2);
++#define SS3DS_IS(t) (t1 == (t) || t2 == (t))
++    const SS3DSGift *tab = kGiftAny;
++    u32 n = sizeof(kGiftAny) / sizeof(kGiftAny[0]);
++    if (SS3DS_IS(TYPE_GRASS)) {
++        tab = kGiftBerry;
++        n = sizeof(kGiftBerry) / sizeof(kGiftBerry[0]);
++    } else if (SS3DS_IS(TYPE_BUG)) {
++        tab = kGiftBug;
++        n = sizeof(kGiftBug) / sizeof(kGiftBug[0]);
++    } else if (SS3DS_IS(TYPE_ROCK) || SS3DS_IS(TYPE_GROUND)) {
++        tab = kGiftEarth;
++        n = sizeof(kGiftEarth) / sizeof(kGiftEarth[0]);
++    } else if (SS3DS_IS(TYPE_WATER)) {
++        tab = kGiftWater;
++        n = sizeof(kGiftWater) / sizeof(kGiftWater[0]);
++    }
++#undef SS3DS_IS
++    const SS3DSGift *g = &tab[rnd % n];
++    if (!Bag_AddItem(Save_Bag_Get(fieldSystem->saveData), g->item, 1, HEAP_ID_FIELD1)) {
++        return NULL;
++    }
++    PSPNativeMemLog("[PARTNER] gift: item %d (species %d)", (int)g->item, species);
++    return g->text;
++}
++
+ static BOOL SS3DS_ForcedRoamer(FieldSystem *fieldSystem, Roamer **pRoamer) {
+     if (sSS3DS_ForceRoamer < 0) {
+         return FALSE;
+@@ -645,6 +802,8 @@ FIELD_BLOCK = COMMON + r'''
+ #include "map_object.h"
+ #include "unk_02062108.h"
+ #include "map_header.h"
++extern int SS3DS_PartnerMood(FieldSystem *fieldSystem, int species, int env, int still, u32 rnd, int *hop); // 0310: encounter_check.c
++extern const char *SS3DS_PartnerGift(FieldSystem *fieldSystem, int species, u32 rnd);
+ extern int SS3DS_WildTileKind(FieldSystem *fieldSystem, int x, int z);
+ extern int SS3DS_WildBlockedMap(FieldSystem *fieldSystem);
+ extern int SS3DS_WildSafari(FieldSystem *fieldSystem);
+@@ -1463,6 +1622,7 @@ static void SS3DS_BirdSound(SS3DSWildState *S, int px, int pz) {
+ }
+ 
+ // 0301: the walking partner's "!" (frames left), drawn above it in SS3DS_WildDraw
++static int sSS3DS_PartnerKind; // 0310: which emote the partner shows over its head: 0 "!" (0301), 1 heart, 2 notes, 3 "?", 4 Zz, 5 "..."
+ static int sSS3DS_PartnerBang, sSS3DS_PartnerTall = 28; // "!" frames left; its height (read once per sighting, not per frame)
+ 
+ // 0301: the walking partner spots a wild one: a "!" over its head, and it turns to look when the player stands still
+@@ -1485,6 +1645,7 @@ static void SS3DS_PartnerSees(FieldSystem *fieldSystem, const SS3DSWildMon *m, i
+     if (sSS3DS_PartnerBang < frames) {
+         sSS3DS_PartnerBang = frames;
+     }
++    sSS3DS_PartnerKind = 0; // 0310: a sighting always shows the "!"
+     if (turn && adx + adz > 0) {
+         MapObject_SetFacingDirection(f, adx > adz ? (dx > 0 ? 3 : 2) : (dz > 0 ? 1 : 0));
+     }
+@@ -1539,6 +1700,64 @@ static void SS3DS_PartnerHopTick(FieldSystem *fieldSystem, int stop) {
+     SS3DS_PartnerHopY(f, sSS3DS_PartnerHopBase + ph * (12 - ph) * FX32_ONE / 4); // up to 9 px
+ }
+ 
++// 0310: the partner's moods and finds. Every 10 to 25 seconds it may react to the weather, time, season or place (an emote over its
++// head and a hop), and every 700 to 1400 steps it digs something up for the bag. Nothing is saved but the bag item itself.
++static int sSS3DS_PartnerMoodT = 900, sSS3DS_PartnerSteps, sSS3DS_PartnerFindAt = 900;
++
++static void SS3DS_PartnerShow(FieldSystem *fieldSystem, int kind, int frames) {
++    LocalMapObject *f = FollowMon_GetMapObject(fieldSystem);
++    if (f == NULL) {
++        return;
++    }
++    if (sSS3DS_PartnerBang <= 0) {
++        sSS3DS_PartnerTall = FollowMon_GetSizeParamBySpecies(FollowMon_GetSpecies(f)) ? 52 : 28; // a small file read: only here
++    }
++    sSS3DS_PartnerKind = kind;
++    sSS3DS_PartnerBang = frames;
++}
++
++static void SS3DS_PartnerTick(FieldSystem *fieldSystem, SS3DSWildState *S, int env, int moving) {
++    if (sSS3DS_PartnerMoodT > 0) {
++        sSS3DS_PartnerMoodT--;
++    }
++    if (sSS3DS_PartnerBang > 0 || (sSS3DS_PartnerMoodT > 0 && sSS3DS_PartnerSteps < sSS3DS_PartnerFindAt) || !FollowMon_IsVisible(fieldSystem)) {
++        return;
++    }
++    LocalMapObject *f = FollowMon_GetMapObject(fieldSystem);
++    if (f == NULL) {
++        return;
++    }
++    int sp = FollowMon_GetSpecies(f);
++    if (sp <= 0) {
++        return;
++    }
++    if (sSS3DS_PartnerSteps >= sSS3DS_PartnerFindAt) {
++        sSS3DS_PartnerSteps = 0;
++        sSS3DS_PartnerFindAt = 700 + (int)SS3DS_WildRand(S, 700);
++        const char *what = SS3DS_PartnerGift(fieldSystem, sp, SS3DS_WildRand(S, 1000));
++        if (what != NULL) {
++            P3DS_Toast(what);
++            SS3DS_PartnerShow(fieldSystem, 0, 100);
++            SS3DS_PartnerHopStart(fieldSystem);
++            return;
++        }
++    }
++    if (sSS3DS_PartnerMoodT > 0) {
++        return;
++    }
++    int hop = 0, still = !moving && (int)S->anim - S->lastStep >= 240;
++    int emote = SS3DS_PartnerMood(fieldSystem, sp, env | SS3DS_WildEnv(fieldSystem), still, SS3DS_WildRand(S, 1000), &hop);
++    sSS3DS_PartnerMoodT = emote ? 1500 + (int)SS3DS_WildRand(S, 1500) : 600 + (int)SS3DS_WildRand(S, 600);
++    if (!emote) {
++        return;
++    }
++    SS3DS_PartnerShow(fieldSystem, emote, emote == 4 ? 180 : 110);
++    if (hop) {
++        SS3DS_PartnerHopStart(fieldSystem);
++    }
++    PSPNativeMemLog("[PARTNER] mood: species %d shows emote %d%s", sp, emote, hop ? " and hops" : "");
++}
++
+ // 0302: little touches around the player: rings on the water where a fish is (or where a wild one drinks), and at night
+ // a pair of eyes in the tall grass that blinks and ducks away. Draw-only, one each at a time, nothing saved.
+ static int sSS3DS_RipX, sSS3DS_RipZ, sSS3DS_RipT, sSS3DS_RipSmall;
+@@ -2768,10 +2987,14 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+         S->lastStep = (int)S->anim;
+         S->lpx = px;
+         S->lpz = pz;
++        sSS3DS_PartnerSteps++; // 0310
+     }
+     int moving = (int)S->anim - S->lastStep < 30;
+     int loud = alive && moving && (P3DS_RunLast || PlayerAvatar_GetState(fieldSystem->playerAvatar) == 1 /* PLAYER_STATE_CYCLING */);
+     S->rng ^= (u32)(px * 31 + pz * 17);
++    if (SS3DS_TownLife(2)) {
++        SS3DS_PartnerTick(fieldSystem, S, env, moving); // 0310
++    }
+     if (alive) {
+         SS3DS_AmbientTick(fieldSystem, S, px, pz, env); // 0302
+         SS3DS_StarTick(fieldSystem, S, px, pz, env); // 0303
+@@ -4147,7 +4370,50 @@ static void SS3DS_AmbientDraw(FieldSystem *fieldSystem, fx32 py, int dark) {
+     }
+ }
+ 
+-// 0301: the walking partner's "!" above its head
++// 0310: a little pixel heart (7 x 6 cells), pink with a dark edge: the partner's happy emote
++static void SS3DS_PartnerHeart(void) {
++    static const unsigned char kSpan[7][3] = { { 0, 3, 4 }, { 1, 2, 5 }, { 2, 1, 6 }, { 3, 0, 7 }, { 4, 0, 7 }, { 5, 1, 3 }, { 5, 4, 6 } }; // row, first cell, end cell
++    const fx16 u = FX16_ONE / 16, y0 = u * 2;
++    G3_TexImageParam(GX_TEXFMT_NONE, GX_TEXGEN_NONE, GX_TEXSIZE_S8, GX_TEXSIZE_T8, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0);
++    for (int pass = 0; pass < 2; pass++) {
++        fx16 e = pass ? 0 : u / 2, z = pass ? FX16_ONE / 8 : FX16_ONE / 16;
++        G3_Color(pass ? GX_RGB(31, 9, 14) : GX_RGB(4, 4, 6));
++        G3_Begin(GX_BEGIN_QUADS);
++        for (int k = 0; k < 7; k++) {
++            fx16 xa = (fx16)((kSpan[k][1] * 2 - 7) * u / 2), xb = (fx16)((kSpan[k][2] * 2 - 7) * u / 2);
++            fx16 ya = (fx16)(y0 + u * kSpan[k][0]), yb = (fx16)(ya + u);
++            G3_Vtx(xa - e, yb + e, z);
++            G3_Vtx(xa - e, ya - e, z);
++            G3_Vtx(xb + e, ya - e, z);
++            G3_Vtx(xb + e, yb + e, z);
++        }
++        G3_End();
++    }
++    G3_Color(GX_RGB(31, 31, 31));
++}
++
++// 0310: "..." counting up (the partner is not happy about the weather or the place)
++static void SS3DS_PartnerDots(u32 anim) {
++    const fx16 u = FX16_ONE / 16, y0 = u * 3;
++    int n = 1 + (int)((anim >> 4) % 3);
++    G3_TexImageParam(GX_TEXFMT_NONE, GX_TEXGEN_NONE, GX_TEXSIZE_S8, GX_TEXSIZE_T8, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0);
++    for (int pass = 0; pass < 2; pass++) {
++        fx16 e = pass ? 0 : u / 2, z = pass ? FX16_ONE / 8 : FX16_ONE / 16;
++        G3_Color(pass ? GX_RGB(31, 31, 31) : GX_RGB(4, 4, 6));
++        G3_Begin(GX_BEGIN_QUADS);
++        for (int k = 0; k < n; k++) {
++            fx16 x0 = (fx16)((k * 4 - 4) * u - u);
++            G3_Vtx(x0 - e, y0 + u * 2 + e, z);
++            G3_Vtx(x0 - e, y0 - e, z);
++            G3_Vtx(x0 + u * 2 + e, y0 - e, z);
++            G3_Vtx(x0 + u * 2 + e, y0 + u * 2 + e, z);
++        }
++        G3_End();
++    }
++    G3_Color(GX_RGB(31, 31, 31));
++}
++
++// 0301: the walking partner's "!" above its head (0310: or another emote)
+ static void SS3DS_PartnerDraw(FieldSystem *fieldSystem) {
+     if (sSS3DS_PartnerBang <= 0 || !FollowMon_IsVisible(fieldSystem)) {
+         return;
+@@ -4167,7 +4433,27 @@ static void SS3DS_PartnerDraw(FieldSystem *fieldSystem) {
+     G3_Translate(v.x, v.y, v.z);
+     G3_Scale(16 * FX32_ONE, 16 * FX32_ONE, 16 * FX32_ONE);
+     G3_PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 0, 31, GX_POLYGON_ATTR_MISC_FOG);
+-    SS3DS_WildBang(0);
++    u32 anim = ((SS3DSWildState *)P3DS_WildMemV2())->anim;
++    switch (sSS3DS_PartnerKind) { // 0310
++    case 1:
++        SS3DS_PartnerHeart();
++        break;
++    case 2:
++        SS3DS_WildNotes(0, anim);
++        break;
++    case 3:
++        SS3DS_WildQuestion(0);
++        break;
++    case 4:
++        SS3DS_WildZz(0, anim);
++        break;
++    case 5:
++        SS3DS_PartnerDots(anim);
++        break;
++    default:
++        SS3DS_WildBang(0);
++        break;
++    }
+     G3_PopMtx(1);
+ }
+ 
+-- 
+2.43.0
+
