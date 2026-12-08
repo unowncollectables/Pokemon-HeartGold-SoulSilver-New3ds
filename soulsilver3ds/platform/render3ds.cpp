@@ -464,7 +464,12 @@ extern "C" void P3DS_GpuPresent(const u32*,const u32*,int,int,const u32*);
 /* Debug: hold L+R and press X to dump the 3D layer and both composited screens as BMPs to sdmc:/3ds/soulsilver3ds/. */
 /* run 61 debug: stereo_fake=N (1..100) pretends the 3D slider is at N% (emulator tests of the stereo paths; Azahar
    reports 0). Default 0 = the real slider. */
-static float p3dsSlider(){static int v=-1;if(v<0){v=P3DS_CfgInt("stereo_fake",0);if(v<0||v>100)v=0;if(v)PSPNativeMemLog("[STEREO] stereo_fake=%d",v);}return v?v/100.0f:osGet3DSliderState();}
+/* 3D slider deadzone (ported from the Black 2 port, "3D on with the slider down"): the lowest notch can read a few percent on
+   hardware, which switched stereo on. On needs >= 0.08, off at <= 0.03 (hysteresis); in between the strength is re-mapped from the
+   deadzone so the picture does not jump. Slider fully down = exactly flat. */
+static float p3dsSliderDz(float raw){static bool on=false;if(on){if(raw<=0.03f)on=false;}else if(raw>=0.08f){on=true;PSPNativeMemLog("[STEREO] on (slider %.2f)",(double)raw);}
+ if(!on)return 0.0f;float s=(raw-0.03f)/0.97f;return s<0.0f?0.0f:s>1.0f?1.0f:s;}
+static float p3dsSlider(){static int v=-1;if(v<0){v=P3DS_CfgInt("stereo_fake",0);if(v<0||v>100)v=0;if(v)PSPNativeMemLog("[STEREO] stereo_fake=%d",v);}if(v)return v/100.0f;return p3dsSliderDz(osGet3DSliderState());}
 static void dumpBmp(const char*path,const u32*px,bool six){FILE*f=fopen(path,"wb");if(!f)return;
  unsigned char h[54]={'B','M'};unsigned sz=54+256*192*3;memcpy(h+2,&sz,4);h[10]=54;h[14]=40;int w=256,hh=192;memcpy(h+18,&w,4);memcpy(h+22,&hh,4);h[26]=1;h[28]=24;fwrite(h,1,54,f);
  for(int y=191;y>=0;y--)for(int x=0;x<256;x++){u32 c=px[y*256+x];unsigned r=c&(six?63:255),g=(c>>8)&(six?63:255),b=(c>>16)&(six?63:255);if(six){r<<=2;g<<=2;b<<=2;}unsigned char o[3]={(unsigned char)b,(unsigned char)g,(unsigned char)r};fwrite(o,1,3,f);}

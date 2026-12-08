@@ -4,6 +4,8 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
+- 3D slider deadzone (from the Black 2 port): stereo turns on at 0.08 and off at 0.03 of the slider, strength re-mapped from there, so the lowest notch no longer switches 3D on. Platform only, unbuilt; log line `[STEREO] on`.
+
 - Move type hint on the doubles target screen (hook 0306, Settings > Battle "Move type hint"): when a move needs a target in a double battle, each legal target's button now shows the same SUPER / RESIST / NO EFFECT pill as the FIGHT menu, worked out from that target's own types. Read-only; neutral targets show nothing. Log line `[HINT] target menu:`. Unbuilt on hardware.
 
 - Reset logging trimmed (Nathan confirmed ~20 resets with sound): the per-boot thread-count lines, the audio start/exit diagnostics, the "dsp alive" / "first sound grain" / "ndspInit ok" lines and the start-up memory line are no longer written on a healthy boot. Failure lines stay (sound thread could not start, DSP not running, ndspInit retries, not enough memory after a reset, crashes and stalls).
