@@ -26,6 +26,7 @@ static unsigned P3DS_Perf3Worst;extern "C" int P3DS_CurMap;extern "C" void P3DS_
 #include "ribbons.h"
 #include "tracker.h"
 #include "achievements.h"
+#include "tasks.h" /* daily tasks row (kTasksItem): P3DS_TasksMode / P3DS_TasksSetOn; menuGet/menuSet come before ss3ds_pgmap.h includes it (issue #629) */
 #include "ss3ds_mobilepc.h"
 #include "ss3ds_slot2.h"
 #include "celebrate.h"
