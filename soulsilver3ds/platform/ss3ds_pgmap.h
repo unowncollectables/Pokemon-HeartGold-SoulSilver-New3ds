@@ -569,7 +569,10 @@ static void pgFindBanner(uint32_t *b, const SUiText &T, const SPg &p, int X0, in
   { const uint32_t lc = p.findList ? gold : chip; for (int y = Y0 + 3; y < Y0 + 14; y++) for (int x = X1 - 48; x < X1 - 19; x++) suiPx(b, x, y, lc); T.draw(b, X1 - 45, Y0 + 4, p.findList ? "MAP" : "LIST", p.findList ? bar : ink, lc); }
   char t[48]; snprintf(t, sizeof t, "%s", kP3dsSpecies[p.find]); int k = (int)strlen(t); const int room = X1 - 50 - tx; while (k > 3 && T.width(t) > room) t[--k] = 0;
   T.draw(b, tx, Y0 + 4, t, ink, SUI_RGB(14, 120, 90));
-  char cn[32]; snprintf(cn, sizeof cn, n == 1 ? "1 place" : "%d places", n); T.draw(b, tx, Y0 + 16, cn, n ? gold : SUI_RGB(200, 160, 160), SUI_RGB(12, 110, 84));
+  char cn[48]; snprintf(cn, sizeof cn, n == 1 ? "1 place" : "%d places", n);
+  if (P3DS_DexNavCfg() && P3DS_DexNavTarget() == p.find) { /* 0313: while searching, this line tells the search (odds, or the one out there) */
+    P3DS_DexNavCardLine(p.find, cn, sizeof cn); int k2 = (int)strlen(cn); const int room2 = X1 - 68 - tx; while (k2 > 3 && T.width(cn) > room2) cn[--k2] = 0; }
+  T.draw(b, tx, Y0 + 16, cn, n ? gold : SUI_RGB(200, 160, 160), SUI_RGB(12, 110, 84));
   if (P3DS_DexNavCfg()) { /* hook 0313 DexNav search chip: SEARCH, or the live chain while this species is searched (tap again = stop) */
     const bool on = P3DS_DexNavTarget() == p.find; const uint32_t sc = on ? gold : SUI_RGB(196, 72, 60);
     char dn[24]; if (on) snprintf(dn, sizeof dn, "CHAIN %d", P3DS_DexNavChain()); else snprintf(dn, sizeof dn, "SEARCH");

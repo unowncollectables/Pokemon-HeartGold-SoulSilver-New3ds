@@ -561,10 +561,15 @@ sharp_game_text=1  (2026-11-19, Display > Sharp game text, default 1) The game's
   patch 0289). Applies at once. 0 = the old stretched text. Log: [GTEXT].
 dexnav=1  (2026-12-08, Settings > BATTLE > DexNav search, hook 0313 + 0110 block v31 + platform ss3ds_dexnav.h, needs wild_vis=1)
   Pokedex finder card (JOHTO map, tap a name on the wild list): SEARCH starts a search for that Pokemon, tap again (CHAIN n) to stop.
-  While searching, the next visible wild that spawns where it lives right now (time of day, swarm, radio, surf) is that Pokemon,
-  with a toast. Running or cycling within 3 tiles makes it flee and the chain is lost; battle it (win or catch) and the chain goes
-  up by one. Chain bonuses: 1 + chain/2 extra shiny rolls at the Shiny odds setting (max 31), perfect IVs 1/2/3 at chain 5/10/20,
-  egg move chance 10% + 3% per chain (max 70%, first move slot, from the game's egg move list a/2/2/9), +1 level per 10 chain (max +5).
-  Random moment: a "brilliant" one (drawn big, +5 shiny rolls, +1 perfect IV, egg move for sure), 1 in 40 / 20 / 10 by chain.
-  Switching species starts a new chain. Chain and best chains live in sdmc:/3ds/soulsilver3ds/dexnav.txt, never the save.
-  Not in the Safari Zone or the Bug-Catching Contest. 0 = OFF (no SEARCH chip). Log: [DEXNAV]. Reuses the retired bottom_map row (82).
+  While searching, the next visible wild that spawns where it lives right now (time of day, swarm, radio, surf) is that Pokemon.
+  It gives itself away (shaking grass / ripples every 1.5 s). Within 4 tiles its details show (toast + finder card: level,
+  perfect IVs, egg move name, held item). Running or cycling 4-5 tiles away makes it nervous ("!"); at 3 tiles or closer it
+  flees and the chain is lost. Battle it (win or catch): chain +1 and its species' search level +1 (permanent).
+  Shiny rolls at the Shiny odds setting: 1 + chain/2 (max +30) + search level/10 (max +10), +20 on every 50th in a chain,
+  +5 for a brilliant one. Perfect IVs 1/2/3 at chain 5/10/20 (1 from search level 30). Egg move 10% + 3% per chain + level/2
+  (max 75%, first move slot, from the game's egg move list a/2/2/9). Held item (the species' own wild items) 5% + chain +
+  level/2 (max 50%). +1 level per 10 chain (max +5). Random moment: a "brilliant" one (drawn big, +5 shiny rolls, +1 perfect IV,
+  egg move for sure, better item odds), 1 in 40 / 20 / 10 by chain, likelier from search level 20.
+  Switching species starts a new chain. Chains, best chains and search levels live in sdmc:/3ds/soulsilver3ds/dexnav.txt,
+  never the save. Not in the Safari Zone or the Bug-Catching Contest. 0 = OFF (no SEARCH chip). Log: [DEXNAV]. Reuses the
+  retired bottom_map row (82).

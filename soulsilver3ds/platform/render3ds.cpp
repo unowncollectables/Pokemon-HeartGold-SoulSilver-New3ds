@@ -1662,6 +1662,7 @@ static void prettyLab(char*d,const char*s,int n);
 static const char*kAppVer="SoulSilver 3DS " P3DS_VERSION " (" __DATE__ ")";
 #include "ss3ds_settings_ui.h"
 #include "ss3ds_minimap.h"
+#include "p3ds_movenames.h" /* moved up: ss3ds_dexnav.h shows the egg move name */
 #include "ss3ds_dexnav.h"
 #include "ss3ds_pgmap.h"
 #include "ss3ds_pgextra.h"
@@ -1737,7 +1738,6 @@ static unsigned bnAtlasGen;static unsigned blBuildIcons(){u32*A=P3DS_OvAtlasGet(
 static bool blPgDraw(uint32_t*b,const SUiText&T,int X0,int Y0,int X1,int Y1,bool blink){if(!gPg.decoded)return false;
  suiPanel(b,X0,Y0,X1,Y1,kSuiCell,kSuiCellLo,kSuiEdge,false);pgDraw(b,T,gPg,X0+2,Y0+2,X1-2,Y1-2,blink);return true;}
 #include "p3ds_abilnames.h"
-#include "p3ds_movenames.h"
 /* ss3ds 0121 type_hint (Settings > Battle "Move type hint", default off): while the FIGHT menu is open (hook 0121 snapshot
    P3DS_MoveHint, read-only) a rounded badge on each damaging move's touch-screen button: SUPER X2/X4 (green), RESIST X1/2, X1/4 (red), NO EFFECT (grey);
    neutral and status moves show nothing. Gen 4 chart; abilities, items and Foresight are not considered (a hint). */
