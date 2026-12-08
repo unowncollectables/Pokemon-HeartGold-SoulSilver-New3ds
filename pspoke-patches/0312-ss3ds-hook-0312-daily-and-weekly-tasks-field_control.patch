@@ -1,0 +1,99 @@
+From d196516d99297a78ddeb01d42d6b3abbe2fe00d2 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 8 Dec 2026 17:48:25 +0000
+Subject: [PATCH] ss3ds: hook 0312 daily and weekly tasks (field_control.c,
+ reward items)
+
+---
+ scripts/ss3ds_hooks.d/0312_tasks.py | 67 +++++++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0312_tasks.sh |  4 ++
+ 2 files changed, 71 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0312_tasks.py
+ create mode 100755 scripts/ss3ds_hooks.d/0312_tasks.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0312_tasks.py b/scripts/ss3ds_hooks.d/0312_tasks.py
+new file mode 100755
+index 0000000..f467cfa
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0312_tasks.py
+@@ -0,0 +1,67 @@
++#!/usr/bin/env python3
++"""ss3ds 0312: daily and weekly tasks (src/field/field_control.c, after hook 0213). Idempotent ('SS3DS 0312' marker).
++Every time hook 0145/0213 publishes (map change / every 16 steps) the same read-only GameStats counters are handed to the platform
++(tasks.c P3DS_TaskStep) together with the last foe's species and base types (P3DS_CatchInfo[1], set by hook 0030), and a finished task's
++reward item is added to the bag with the game's own Bag_AddItem (the ONLY thing this hook writes to the save; Bag_AddItem refuses when the bag is full
++and the reward then waits). Item order below = platform tasks.c enum R_*."""
++import sys
++p = 'src/field/field_control.c'
++s = open(p).read()
++if 'SS3DS 0312' in s:
++    sys.exit(0)
++if 'SS3DS 0213' not in s:
++    sys.exit('0312_tasks: hook 0213 is not in field_control.c (skipped)')
++def sub1(s, old, new):
++    if s.count(old) != 1:
++        sys.exit('0312_tasks: anchor not found exactly once (skipped): ' + old[:70])
++    return s.replace(old, new)
++helper = r'''/* SS3DS 0312 daily and weekly tasks */
++#include "bag.h"
++#include "constants/items.h"
++extern void P3DS_TaskStep(const unsigned *v, int n, int sp, int t1, int t2);
++extern int P3DS_TaskPending(int *item, int *qty);
++extern void P3DS_TaskGranted(int ok);
++extern volatile int P3DS_CatchInfo[20];
++static int SS3DS_TaskItem(int k) {
++    switch (k) {
++    case 0: return ITEM_HEART_SCALE;
++    case 1: return ITEM_PP_UP;
++    case 2: return ITEM_RARE_CANDY;
++    case 3: return ITEM_SITRUS_BERRY;
++    case 4: return ITEM_LEPPA_BERRY;
++    case 5: return ITEM_LUM_BERRY;
++    case 6: return ITEM_ULTRA_BALL;
++    case 7: return ITEM_NUGGET;
++    case 8: return ITEM_BIG_PEARL;
++    case 9: return ITEM_FIRE_STONE;
++    case 10: return ITEM_WATER_STONE;
++    case 11: return ITEM_THUNDER_STONE;
++    case 12: return ITEM_LEAF_STONE;
++    case 13: return ITEM_MAX_REVIVE;
++    case 14: return ITEM_PP_MAX;
++    case 15: return ITEM_MOON_STONE;
++    default: return ITEM_SUN_STONE;
++    }
++}
++static void SS3DS_TaskTick(FieldSystem *fieldSystem) {
++    static const unsigned short sIdx[] = { 0, 1, 5, 8, 9, 10, 11, 12 };
++    unsigned val[sizeof(sIdx) / sizeof(sIdx[0])];
++    GameStats *gs = Save_GameStats_Get(fieldSystem->saveData);
++    int i, item, qty, sp = 0, t1 = -1, t2 = -1;
++    for (i = 0; i < (int)(sizeof(sIdx) / sizeof(sIdx[0])); i++) val[i] = GameStats_GetCapped(gs, sIdx[i]);
++    if (P3DS_CatchInfo[1] > 0 && P3DS_CatchInfo[1] < 494) {
++        sp = P3DS_CatchInfo[1];
++        t1 = GetMonBaseStat(sp, BASE_TYPE1);
++        t2 = GetMonBaseStat(sp, BASE_TYPE2);
++    }
++    P3DS_TaskStep(val, (int)(sizeof(sIdx) / sizeof(sIdx[0])), sp, t1, t2);
++    if (P3DS_TaskPending(&item, &qty)) {
++        P3DS_TaskGranted(Bag_AddItem(Save_Bag_Get(fieldSystem->saveData), SS3DS_TaskItem(item), qty, HEAP_ID_FIELD1) ? 1 : 0);
++    }
++}
++
++'''
++s = sub1(s, '/* SS3DS 0145 achievements data (read-only) */\nextern void P3DS_AchPublish', helper + '/* SS3DS 0145 achievements data (read-only) */\nextern void P3DS_AchPublish')
++s = sub1(s, '    SS3DS_AchStats(fieldSystem); /* SS3DS 0213 */\n', '    SS3DS_AchStats(fieldSystem); /* SS3DS 0213 */\n    SS3DS_TaskTick(fieldSystem); /* SS3DS 0312 */\n')
++open(p, 'w').write(s)
++print('0312_tasks: field_control.c hooked')
+diff --git a/scripts/ss3ds_hooks.d/0312_tasks.sh b/scripts/ss3ds_hooks.d/0312_tasks.sh
+new file mode 100755
+index 0000000..ec0b774
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0312_tasks.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0312: daily and weekly tasks (field_control.c, after 0213). Optional: without it tasks never progress and pay nothing.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0312_tasks.py" && bash rebuild_game_object.sh src/field/field_control.c field__field_control.o 1); then
++  log "ss3ds 0312 tasks hook skipped (see message above); daily and weekly tasks will not progress"
++fi
+-- 
+2.43.0
+
