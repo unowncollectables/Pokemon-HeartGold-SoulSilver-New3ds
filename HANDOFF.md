@@ -3,6 +3,9 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## DexNav search (2026-12-08, hook 0313 + 0110 block v31, unbuilt)
+Finder card SEARCH chip (`ss3ds_pgmap.h` hit 10) -> `P3DS_DexNavTap` in `platform/ss3ds_dexnav.h` (chain, best chains, `dexnav.txt` sidecar). Field side in the 0110 block: the spawn loop puts the searched species in the next visible spawn (`SS3DS_DexNavPick` in encounter_check.c checks the live land/surf table and picks the level), run/bike within 3 tiles = flee + chain lost, battle end 1/4 = chain +1, 5/6 = gone + chain lost (`P3DS_DexNavBattleEnd`), any other removal only frees the slot (`P3DS_DexNavGone` in `SS3DS_WildKill`). Hook 0313 calls `SS3DS_DexNavBoost` after the forced battle's wild Pokemon is made: chain IVs + egg move (a/2/2/9). Toggle Settings > BATTLE > DexNav search (`dexnav`, default ON, row 82 reused). Logs `[DEXNAV]`. If it breaks: set the row OFF; the 0313 hook is optional and logs "skipped".
+
 ## Collapsible bottom panels (2026-11-25, platform only, unbuilt)
 - Thin handle strip between the map panel and the button column (native pills from `bnGrabPills`, ss3ds_blnative.h). Middle pill: the column slides off to the right (0.18 s) and the panel widens by 56 DS px (`kBlPanX1` is now a macro on `gBlSideHid`). Top pill: the tab row rolls up and the panel moves up (`blTopCut`). Layout snaps once (one overlay repaint); only the native rects move during the slide, so no per-frame cost.
 - State in config.txt `bl_side_hide` / `bl_top_hide`, written on the next battle/door, never on the tap frame. Forced open while the panel hosts a fixed-size game screen (PARTY/BAG panes, native Phone/Radio, panel party). X tile cursor is off while the column is away (X opens the game's menu).

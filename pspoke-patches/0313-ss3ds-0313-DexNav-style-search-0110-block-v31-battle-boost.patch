@@ -1,0 +1,300 @@
+From 409139662a5dbc1df5a1c3dfb90191aa7cf73064 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 8 Dec 2026 17:59:38 +0000
+Subject: [PATCH] ss3ds 0313: DexNav-style search (0110 block v31 + battle
+ boost hook)
+
+Finder SEARCH puts the searched species in the next visible spawn where it lives now (SS3DS_DexNavPick), it flees from running/cycling within 3 tiles, battles build a chain kept by the platform (ss3ds_dexnav.h, dexnav.txt sidecar, never the save). Hook 0313 gives the searched one chain perfect IVs and maybe an egg move. Optional hook; logs skipped on failure. Not compiled or run on device.
+---
+ scripts/ss3ds_hooks.d/0110_wildvis.py | 148 +++++++++++++++++++++++++-
+ scripts/ss3ds_hooks.d/0313_dexnav.py  |  36 +++++++
+ scripts/ss3ds_hooks.d/0313_dexnav.sh  |   5 +
+ 3 files changed, 187 insertions(+), 2 deletions(-)
+ create mode 100755 scripts/ss3ds_hooks.d/0313_dexnav.py
+ create mode 100644 scripts/ss3ds_hooks.d/0313_dexnav.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0110_wildvis.py b/scripts/ss3ds_hooks.d/0110_wildvis.py
+index 1c2f06f..1e3a3e1 100644
+--- a/scripts/ss3ds_hooks.d/0110_wildvis.py
++++ b/scripts/ss3ds_hooks.d/0110_wildvis.py
+@@ -13,7 +13,7 @@ import os
+ import sys
+ 
+ COMMON = r'''
+-/* SS3DS-WILD-BEGIN v30 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309/0310/0311: everything between BEGIN and END is replaced by the hook on every build) */
++/* SS3DS-WILD-BEGIN v31 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309/0310/0311/0313: everything between BEGIN and END is replaced by the hook on every build) */
+ /* SS3DS 0110 visible wild Pokemon. The state lives in the port (P3DS_WildMemV2, platform g3soft.cpp) so it survives the
+    field overlay being unloaded for menus, the bag and battles. Nothing here is saved. Same layout in fieldmap.c and
+    encounter_check.c. */
+@@ -358,6 +358,82 @@ int SS3DS_WildInTable(FieldSystem *fieldSystem, int species) {
+     return 0;
+ }
+ 
++// 0313 DexNav search: is the searched species in this map's land (or surf) table right now (time of day, swarm, radio)?
++// Its level comes from that slot. Never in the Safari Zone, never Unown.
++int SS3DS_DexNavPick(FieldSystem *fieldSystem, int surf, int species, int *level) {
++    EncounterData *encData = MapEvents_GetLoadedEncTable(fieldSystem);
++    EncounterSlot encSlots[NUM_ENCOUNTERS_LAND];
++    int n;
++    if (encData == NULL || species <= 0 || species == SPECIES_UNOWN || SS3DS_WildSafari(fieldSystem)) {
++        return 0;
++    }
++    if (!surf) {
++        if (FieldSystem_GetLandEncounterRate(fieldSystem) == 0) {
++            return 0;
++        }
++        EncSlotArray_Init_Land(encData, encSlots);
++        EncSlots_Update_LandSwarm(fieldSystem, encData, &encSlots[0], &encSlots[1]);
++        EncSlotArray_Update_HoennSinnohSounds(fieldSystem, encData, encSlots);
++        n = NUM_ENCOUNTERS_LAND;
++    } else {
++        if (FieldSystem_GetSurfingEncounterRate(fieldSystem) == 0) {
++            return 0;
++        }
++        for (int i = 0; i < NUM_ENCOUNTERS_SURF; ++i) {
++            encSlots[i].species = encData->surfSlots[i].species;
++            encSlots[i].maxLevel = encData->surfSlots[i].level_max;
++            encSlots[i].minLevel = encData->surfSlots[i].level_min;
++        }
++        EncSlots_Update_SurfingSwarm(fieldSystem, encData, encSlots);
++        n = NUM_ENCOUNTERS_SURF;
++    }
++    for (int i = 0; i < n; i++) {
++        if (encSlots[i].species == species) {
++            int lo = encSlots[i].minLevel, hi = encSlots[i].maxLevel;
++            if (lo < 1 || lo > hi) {
++                lo = hi;
++            }
++            *level = lo + LCRandRange(hi - lo + 1);
++            return *level > 0;
++        }
++    }
++    return 0;
++}
++
++// 0313: the battle with the searched one (called by hook 0313 right after the game made the wild Pokemon): the chain's perfect
++// IVs and maybe one egg move from the game's own egg move list. The shiny was already decided at spawn.
++extern int P3DS_DexNavBattleMon(int sp, int lv);
++extern int P3DS_DexNavIvs(void);
++extern int P3DS_DexNavEggMove(int sp);
++static __attribute__((unused)) void SS3DS_DexNavBoost(BattleSetup *battleSetup, int battler) {
++    if (!sSS3DS_Force || !P3DS_DexNavBattleMon(sSS3DS_ForceSp, sSS3DS_ForceLv)) {
++        return;
++    }
++    Party *party = battleSetup->party[battler];
++    int count = Party_GetCount(party);
++    if (count <= 0) {
++        return;
++    }
++    Pokemon *mon = Party_GetMonByIndex(party, count - 1);
++    int want = P3DS_DexNavIvs(), set = 0;
++    for (int tries = 0; set < want && tries < 24; tries++) {
++        int stat = LCRandRange(6);
++        if (GetMonData(mon, MON_DATA_HP_IV + stat, NULL) != 31) {
++            u32 iv = 31;
++            SetMonData(mon, MON_DATA_HP_IV + stat, &iv);
++            set++;
++        }
++    }
++    if (set) {
++        CalcMonStats(mon);
++    }
++    int move = P3DS_DexNavEggMove(sSS3DS_ForceSp);
++    if (move > 0 && !MonHasMove(mon, (u16)move)) {
++        MonSetMoveInSlot(mon, (u16)move, 0); // first slot, like the DexNav
++    }
++    PSPNativeMemLog("[DEXNAV] battle: species %d lv %d, %d IVs raised to 31 (asked %d), egg move %d", sSS3DS_ForceSp, sSS3DS_ForceLv, set, want, move);
++}
++
+ // An active roamer (Raikou, Entei, ...) on this map: its index, species and level, or -1
+ int SS3DS_WildRoamer(FieldSystem *fieldSystem, int *species, int *level) {
+     RoamerSaveData *saveRoamers = Save_Roamers_Get(fieldSystem->saveData);
+@@ -877,6 +953,18 @@ extern int P3DS_WildLoad(int slot, int spr, int shiny);
+ extern void P3DS_Toast(const char *text);
+ extern int SS3DS_WildLead(FieldSystem *fieldSystem, int *level); /* 0301: encounter_check.c */
+ extern int SS3DS_WildSwarm(FieldSystem *fieldSystem, int surf, int *level); /* 0303: encounter_check.c */
++/* 0313 DexNav search: encounter_check.c picks the level, the platform (ss3ds_dexnav.h) keeps the search, the chain and dexnav.txt */
++extern int SS3DS_DexNavPick(FieldSystem *fieldSystem, int surf, int species, int *level);
++extern int P3DS_DexNavWant(void);
++extern int P3DS_DexNavSlot(void);
++extern void P3DS_DexNavNotHere(int map);
++extern int P3DS_DexNavLevelBonus(void);
++extern int P3DS_DexNavBrilliantRoll(void);
++extern int P3DS_DexNavShinyRoll(int brilliant);
++extern void P3DS_DexNavSpawned(int slot, int sp, int lv, int shiny, int brilliant);
++extern void P3DS_DexNavFled(void);
++extern void P3DS_DexNavGone(int slot, const char *why);
++extern int P3DS_DexNavBattleEnd(int slot, int outcome);
+ extern LocalMapObject *FollowMon_GetMapObject(FieldSystem *fieldSystem);
+ extern BOOL FollowMon_IsVisible(FieldSystem *fieldSystem);
+ extern int FollowMon_GetSpecies(LocalMapObject *mapObject);
+@@ -1477,6 +1565,7 @@ static void SS3DS_WildKill(SS3DSWildState *S, int i, const char *why) {
+         }
+         S->m[i].flags = 0;
+         SS3DS_WildEndPlay(S, i);
++        P3DS_DexNavGone(i + 1, why); // 0313: frees the search slot (the chain stays)
+         P3DS_WildFree(i + 1);
+         PSPNativeMemLog("[WILD] slot %d species %d removed (%s)", i + 1, S->m[i].sp, why);
+     }
+@@ -3104,6 +3193,23 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+     }
+     int moving = (int)S->anim - S->lastStep < 30;
+     int loud = alive && moving && (P3DS_RunLast || PlayerAvatar_GetState(fieldSystem->playerAvatar) == 1 /* PLAYER_STATE_CYCLING */);
++    { // 0313 DexNav: the searched one hears running or cycling within 3 tiles and flees (the chain is lost)
++        int ds = P3DS_DexNavSlot();
++        if (ds > 0 && ds <= SS3DS_WILD_MAX && moving && (P3DS_RunLast || PlayerAvatar_GetState(fieldSystem->playerAvatar) == 1)) {
++            SS3DSWildMon *dm = &S->m[ds - 1];
++            int ddx = dm->x - px, ddz = dm->z - pz;
++            if (dm->on && !dm->battle && (ddx < 0 ? -ddx : ddx) + (ddz < 0 ? -ddz : ddz) <= 3) {
++                if (dm->kind == 2) {
++                    dm->splash = 16;
++                } else if (dm->grass) {
++                    dm->rustle = 20;
++                }
++                PlayCry(dm->sp, 0);
++                P3DS_DexNavFled();
++                SS3DS_WildKill(S, ds - 1, "dexnav: heard the player");
++            }
++        }
++    }
+     S->rng ^= (u32)(px * 31 + pz * 17);
+     if (SS3DS_TownLife(2)) {
+         SS3DS_PartnerTick(fieldSystem, S, env, moving); // 0310
+@@ -3136,6 +3242,15 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+         mx = SS3DS_WildAutoMax(fieldSystem, px, pz, mx);
+     }
+     int near = routine && px >= routine->x - 9 && px <= routine->x + 9 && pz >= routine->z - 8 && pz <= routine->z + 8;
++    int dexWant = !town && !indoors && wildAvailable ? P3DS_DexNavWant() : 0; // 0313: a search is on and its one is not out yet
++    if (dexWant) {
++        if (S->spawnT > 45) {
++            S->spawnT = 45;
++        }
++        if (n >= mx && n < SS3DS_WILD_MAX) {
++            mx = n + 1;
++        }
++    }
+     if (S->spawnT == 0 && n < mx) {
+         S->spawnT = town ? 150 + (int)SS3DS_WildRand(S, 150) : 90 + (int)SS3DS_WildRand(S, 60);
+         int scenic = town && !(env & 2) && SS3DS_WildRand(S, 2) == 0;
+@@ -3168,7 +3283,7 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+                     continue;
+                 }
+             }
+-            int sp = 0, lv = 0, ro = -1, k, wish = 0, swarm = 0; // 0303
++            int sp = 0, lv = 0, ro = -1, k, wish = 0, swarm = 0, dexnav = 0, brill = 0; // 0303, 0313
+             if (!resident && (kind & 3) == 1 && SS3DS_WildRand(S, 4) == 0) {
+                 ro = SS3DS_WildRoamer(fieldSystem, &sp, &lv);
+                 for (i = 0; i < SS3DS_WILD_MAX && ro >= 0; i++) {
+@@ -3246,6 +3361,19 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+                         }
+                     }
+                 }
++                // 0313 DexNav search: the searched species steps out here (only where it lives right now)
++                if (dexWant && !wish) {
++                    int dl = 0;
++                    if (SS3DS_DexNavPick(fieldSystem, (kind & 3) == 2, dexWant, &dl)) {
++                        sp = dexWant;
++                        lv = dl + P3DS_DexNavLevelBonus();
++                        lv = lv > 100 ? 100 : lv;
++                        dexnav = 1;
++                        swarm = 0;
++                    } else if (!SS3DS_DexNavPick(fieldSystem, (kind & 3) != 2, dexWant, &dl)) {
++                        P3DS_DexNavNotHere(map);
++                    }
++                }
+             }
+             for (k = 0; k < SS3DS_WILD_MAX && S->m[k].on; k++) {
+             }
+@@ -3254,6 +3382,10 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+             }
+             SS3DSWildMon *m = &S->m[k];
+             int shiny = regular && ro < 0 && P3DS_WildVisCfg(2) && SS3DS_WildRand(S, 8192) == 0;
++            if (dexnav) { // 0313: the chain's extra shiny rolls, and now and then a brilliant one
++                brill = P3DS_DexNavBrilliantRoll();
++                shiny = shiny || P3DS_DexNavShinyRoll(brill);
++            }
+             int spr = P3DS_FollowerSprite(sp, 0, 0);
+             int w = spr >= 0 ? P3DS_WildLoad(k + 1, spr, shiny) : 0;
+             if (!w) {
+@@ -3375,6 +3507,14 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+                 sSS3DS_LostT = 0;
+                 PSPNativeMemLog("[WILD] slot %d species %d is a lost young one", k + 1, sp);
+             }
++            if (dexnav) { // 0313: the searched one wanders calmly (never charges); a brilliant one is drawn big
++                m->mood = 0;
++                if (brill) {
++                    m->big = 1;
++                    PlayCry(sp, 0);
++                }
++                P3DS_DexNavSpawned(k + 1, sp, m->lv, shiny, brill);
++            }
+             // 0218: sometimes a second one of its kind travels with it (a pair, a pack); 0303: a swarm more often
+             if (regular && alive && !special && n + 1 < mx && ro < 0 && !m->big && SS3DS_WildRand(S, swarm ? 2 : 5) == 0) {
+                 int k2, gx = tx, gz = tz, ok = 0;
+@@ -3459,6 +3599,10 @@ static void SS3DS_WildTick(FieldSystem *fieldSystem) {
+             if (P3DS_WildBattleResult < 0) {
+                 continue;
+             }
++            if (P3DS_DexNavBattleEnd(i + 1, P3DS_WildBattleResult) == 2) { // 0313: the searched one got away: it is gone, chain lost
++                SS3DS_WildKill(S, i, "dexnav: got away");
++                continue;
++            }
+             if ((P3DS_WildBattleResult == 5 || P3DS_WildBattleResult == 6) && m->roamer < 0) { // BATTLE_OUTCOME_PLAYER_FLED / FOE_FLED
+                 m->battle = 0;
+                 m->skip = 1;
+diff --git a/scripts/ss3ds_hooks.d/0313_dexnav.py b/scripts/ss3ds_hooks.d/0313_dexnav.py
+new file mode 100755
+index 0000000..0d78dd7
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0313_dexnav.py
+@@ -0,0 +1,36 @@
++#!/usr/bin/env python3
++"""ss3ds 0313: DexNav-style search, battle side (needs hook 0110 block v31, which spawns the searched species, keeps the chain
++through the platform's ss3ds_dexnav.h and defines SS3DS_DexNavBoost in encounter_check.c).
++  encounter_check.c  right after the game made the wild Pokemon for a forced visible-wild battle (shiny or not), the searched
++                     one gets the chain's perfect IVs and maybe one egg move (SS3DS_DexNavBoost; any other battle is untouched).
++Optional. Idempotent ('SS3DS 0313')."""
++import sys
++
++p = 'src/field/encounter_check.c'
++s = open(p).read()
++if 'SS3DS 0313' in s:
++    sys.exit(0)
++if 'SS3DS_DexNavBoost' not in s:
++    sys.exit('0313_dexnav: hook 0110 block v31 is not in encounter_check.c, skipped')
++# 1) the sparkle decided at spawn (0110's forced shiny path)
++old1 = ('    if (sSS3DS_Force && sSS3DS_ForceShiny) { // SS3DS 0110: the sparkle decided at spawn\n'
++        '        generateWildShinyAndAddToParty(encSlots[slot].species, level, battler, encounterGen->playerId, encounterGen, leadMon, battleSetup);\n'
++        '        return TRUE;\n')
++new1 = ('    if (sSS3DS_Force && sSS3DS_ForceShiny) { // SS3DS 0110: the sparkle decided at spawn\n'
++        '        generateWildShinyAndAddToParty(encSlots[slot].species, level, battler, encounterGen->playerId, encounterGen, leadMon, battleSetup);\n'
++        '        SS3DS_DexNavBoost(battleSetup, battler); // SS3DS 0313\n'
++        '        return TRUE;\n')
++# 2) the plain one (same function: the line just before FieldSystem_GenerateSafariEncounter)
++old2 = ('    generateWildNonShinyAndAddToParty(encSlots[slot].species, level, battler, FALSE, encounterGen, leadMon, battleSetup);\n'
++        '    return TRUE;\n'
++        '}\n\nstatic BOOL FieldSystem_GenerateSafariEncounter(')
++new2 = ('    generateWildNonShinyAndAddToParty(encSlots[slot].species, level, battler, FALSE, encounterGen, leadMon, battleSetup);\n'
++        '    SS3DS_DexNavBoost(battleSetup, battler); // SS3DS 0313: only acts on the searched one\n'
++        '    return TRUE;\n'
++        '}\n\nstatic BOOL FieldSystem_GenerateSafariEncounter(')
++for old in (old1, old2):
++    if s.count(old) != 1:
++        sys.exit('0313_dexnav: generate anchor not found exactly once in %s, skipped: %r' % (p, old[:70]))
++s = s.replace(old1, new1).replace(old2, new2)
++open(p, 'w').write(s)
++print('0313_dexnav: encounter_check.c hooked')
+diff --git a/scripts/ss3ds_hooks.d/0313_dexnav.sh b/scripts/ss3ds_hooks.d/0313_dexnav.sh
+new file mode 100644
+index 0000000..7cc291f
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0313_dexnav.sh
+@@ -0,0 +1,5 @@
++# ss3ds 0313: DexNav-style search, battle side (after 0110 and 0288, same object). Optional: without it the search, the
++# sneaking and the chain still work (field side is in the 0110 block), but the battle gets no chain IVs or egg move.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0313_dexnav.py" && bash rebuild_game_object.sh src/field/encounter_check.c field__encounter_check.o 2); then
++  log "ss3ds 0313 dexnav hook skipped (see message above); DexNav battles get no chain IVs or egg move"
++fi
+-- 
+2.43.0
+

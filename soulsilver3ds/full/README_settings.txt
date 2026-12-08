@@ -559,3 +559,12 @@ sharp_text=1       (2026-11-18, Display > Sharp text, default 1) Bottom menu pan
 sharp_game_text=1  (2026-11-19, Display > Sharp game text, default 1) The game's text windows on both screens (dialogue,
   menus, battle messages, party, bag, summary, battle move names and HP box names...) drawn at the 3DS resolution (game glyphs, 1 font pixel = 1 screen pixel;
   patch 0289). Applies at once. 0 = the old stretched text. Log: [GTEXT].
+dexnav=1  (2026-12-08, Settings > BATTLE > DexNav search, hook 0313 + 0110 block v31 + platform ss3ds_dexnav.h, needs wild_vis=1)
+  Pokedex finder card (JOHTO map, tap a name on the wild list): SEARCH starts a search for that Pokemon, tap again (CHAIN n) to stop.
+  While searching, the next visible wild that spawns where it lives right now (time of day, swarm, radio, surf) is that Pokemon,
+  with a toast. Running or cycling within 3 tiles makes it flee and the chain is lost; battle it (win or catch) and the chain goes
+  up by one. Chain bonuses: 1 + chain/2 extra shiny rolls at the Shiny odds setting (max 31), perfect IVs 1/2/3 at chain 5/10/20,
+  egg move chance 10% + 3% per chain (max 70%, first move slot, from the game's egg move list a/2/2/9), +1 level per 10 chain (max +5).
+  Random moment: a "brilliant" one (drawn big, +5 shiny rolls, +1 perfect IV, egg move for sure), 1 in 40 / 20 / 10 by chain.
+  Switching species starts a new chain. Chain and best chains live in sdmc:/3ds/soulsilver3ds/dexnav.txt, never the save.
+  Not in the Safari Zone or the Bug-Catching Contest. 0 = OFF (no SEARCH chip). Log: [DEXNAV]. Reuses the retired bottom_map row (82).

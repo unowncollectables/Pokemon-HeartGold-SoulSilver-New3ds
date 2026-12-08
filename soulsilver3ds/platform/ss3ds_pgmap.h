@@ -474,10 +474,11 @@ static int pgWildHit(const SPg &p, int x, int y) {
   const int i = col * rows + row; return i < shown ? wl[i] : 0; }
 /* Leave room for the native font's full ink height before painting the next row. */
 enum { kPgFindH = 48, kPgFindTimeY = 31, kPgFindTimeH = 16, kPgFindRowH = 17, kPgFindFooterH = 18 };
-/* finder strip hit: 1 = clear (X), 2..5 = time filter 0..3 */
+/* finder strip hit: 1 = clear (X), 2..5 = time filter 0..3, 6 list, 7/8 list pages, 10 DexNav SEARCH (hook 0313) */
 static int pgFindHit(const SPg &p, int Y0, int x, int y) {
   if (p.find <= 0) return 0; const int X0 = kBlPanX0 + 2, X1 = kBlPanX1 - 2, tx = X0 + 42, cw = (X1 - tx - 2) / 4;
   if (x >= X1 - 17 && x < X1 && y >= Y0 && y < Y0 + 16) return 1;
+  if (P3DS_DexNavCfg() && x >= X1 - 66 && x < X1 && y >= Y0 + 16 && y < Y0 + 29) return 10;
   if (x >= X1 - 49 && x < X1 - 18 && y >= Y0 && y < Y0 + 16) return 6;
   if (p.findList && y >= (kBlPanY1 - 2) - kPgFindFooterH && y < kBlPanY1 - 2) { if (x < X0 + 52) return 7; if (x >= X1 - 52) return 8; }
   if (p.findList && y >= Y0 + kPgFindH) return 9;
@@ -569,6 +570,11 @@ static void pgFindBanner(uint32_t *b, const SUiText &T, const SPg &p, int X0, in
   char t[48]; snprintf(t, sizeof t, "%s", kP3dsSpecies[p.find]); int k = (int)strlen(t); const int room = X1 - 50 - tx; while (k > 3 && T.width(t) > room) t[--k] = 0;
   T.draw(b, tx, Y0 + 4, t, ink, SUI_RGB(14, 120, 90));
   char cn[32]; snprintf(cn, sizeof cn, n == 1 ? "1 place" : "%d places", n); T.draw(b, tx, Y0 + 16, cn, n ? gold : SUI_RGB(200, 160, 160), SUI_RGB(12, 110, 84));
+  if (P3DS_DexNavCfg()) { /* hook 0313 DexNav search chip: SEARCH, or the live chain while this species is searched (tap again = stop) */
+    const bool on = P3DS_DexNavTarget() == p.find; const uint32_t sc = on ? gold : SUI_RGB(196, 72, 60);
+    char dn[24]; if (on) snprintf(dn, sizeof dn, "CHAIN %d", P3DS_DexNavChain()); else snprintf(dn, sizeof dn, "SEARCH");
+    for (int y = Y0 + 17; y < Y0 + 28; y++) for (int x = X1 - 64; x < X1 - 3; x++) suiPx(b, x, y, sc);
+    const int dw = T.width(dn); T.draw(b, X1 - 34 - dw / 2, Y0 + 16, dn, on ? bar : ink, sc); }
   const int now = pgTimeNow(), have = pgTmHave(), cw = (X1 - tx - 2) / 4;
   for (int i = 0; i < 4; i++) { const int x0 = tx + i * cw; const bool on = p.findTm == i, dim = i > 0 && !have;
     for (int y = Y0 + kPgFindTimeY; y < Y0 + kPgFindTimeY + kPgFindTimeH; y++) for (int x = x0; x < x0 + cw - 2; x++) suiPx(b, x, y, on ? gold : chip);

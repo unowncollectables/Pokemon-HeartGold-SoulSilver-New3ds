@@ -203,6 +203,7 @@ extern "C" { volatile unsigned P3DS_SceneGen; int P3DS_LandFast; }
 /* ss3ds run 17: BLINV = bottomCache.valid=false + a generation bump, so the JOHTO/tiles overlay image (blCache) is redrawn only when something it shows changed */
 static unsigned blGen,blLine;static bool blSameFrame;
 #define BLINV (bottomCache.valid=false,blGen++,blLine=__LINE__)
+extern "C" volatile unsigned P3DS_DexNavGen; /* ss3ds_dexnav.h (hook 0313): the finder card redraws when the search or chain changes */
 /* fps_tweaks >= 2 (2026-10-27): the Bottom menu covered the whole bottom screen last frame (it paints all 256x192 of it),
    so engine B's picture would be thrown away: drawEngineB skips the compose and forces a full one on the next shown frame */
 static volatile bool bHideB;static unsigned pfBHid;
@@ -229,6 +230,7 @@ static void drawEngineB(){
 
   if(bSkipCfg<0){bSkipCfg=1;/* run 47: default 1 again (+ bottom_refresh) */FILE*f=fopen("sdmc:/3ds/soulsilver3ds/config.txt","r");char l[64];int x;if(f){while(fgets(l,sizeof l,f))if(sscanf(l,"bottom_skip=%d",&x)==1)bSkipCfg=x!=0;fclose(f);}PSPNativeMemLog("[2D] bottom_skip=%d",bSkipCfg);}
   unsigned pw=bPower;if(pw!=bLastPower){bottomCache.valid=false;bLastPower=pw;}
+  {static unsigned dnG;const unsigned g=P3DS_DexNavGen;if(g!=dnG){dnG=g;BLINV;}} /* DexNav search card (0313) */
   /* run 47: bottom_skip back to 1 (run 46 data: skips off cost +8.1 ms composite in stereo field, 27.4 -> 21.9 fps)
      plus bottom_refresh=N (default 8): after any scene change (ApplicationManager_New: battle start, menus, Poketch
      apps...), a VRAMCNT bank remap or an engine-A DISPCNT change, engine B is fully recomposed for N frames without
@@ -1288,7 +1290,8 @@ static const MItem mItems[]={
  /* 81: g3_smooth (2026-10-26, Lugia thread), 3D tab, default OFF since 2026-11-14 (2x title ran 19-22 fps, Nathan never wanted a hi-res Lugia): title (W-buffer) 3D drawn at 2x and box-downscaled = smooth edges */
  {"SMOOTH TITLE 3D","g3_smooth",2,{"OFF","ON"}},
  /* 82: retired 2026-10-28 (bottom_map: the old INFO/WORLD/LOCAL panels are gone); row kept so the indices stay put; in no tab; config.txt key is ignored */
- {"BOTTOM MAP","bottom_map",3,{"INFO","WORLD","LOCAL"}},
+ /* 82: was BOTTOM MAP (bottom_map, retired, in no tab); 2026-12-08 reused for the DexNav search toggle (hook 0313, ss3ds_dexnav.h) */
+ {"DEXNAV SEARCH","dexnav",2,{"OFF","ON"}},
  /* 83: retired 2026-10-28 (bottom_layout: the 4x2 Bottom menu is deleted, JOHTO is the only layout); row kept so the indices stay put; in no tab; config.txt key is ignored */
  {"BOTTOM LAYOUT","bottom_layout",2,{"4X2","JOHTO"}},
  /* 84: pg_kanto (run 16), JOHTO map: Kanto hidden until you have been to a Kanto place (like the real Pokegear after the S.S. Aqua), or always shown; Controls tab; default GATED */
@@ -1463,6 +1466,7 @@ extern "C"{int P3DS_Fps60Scene(void);int P3DS_Fps60FieldCfg(void);int P3DS_Fps60
 static int gWlDone; /* this frame's top picture and strips came from the wide layout compose (fades already in them) */
 extern "C" {extern const char*P3DS_WideScreenName;extern int P3DS_WideShow[2];int P3DS_WideLayoutsOn(void);void P3DS_SetWideLayouts(int);int P3DS_WideGetParts(int,short*);}
 enum{kGpuBlendItem=72};enum{kSharpItem=117};enum{kAchToastItem=118};enum{kMenuGreyItem=119};enum{kPanelPartyItem=120};enum{kPanelLiveItem=121};enum{kBreedItem=125};enum{kEventAnyItem=129};enum{kContestItem=133};enum{kSteadyItem=130};enum{kEvenItem=131};enum{kBatchCullItem=126};enum{kGcDirectItem=127};enum{kMenuBtnItem=73,kWideBattleItem=74,kWDepthItem=75,kBottomMenuItem=76,kWCpuItem=77,kSelectResetItem=78,kSkipIntroItem=79,kWideScreensItem=80,kSmoothItem=81,kBottomMapItem=82,kBottomLayoutItem=83,kPgKantoItem=84,kVolumeItem=85,kLimiterItem=86,kStallFadeItem=87,kGcNfItem=88,kDirectItem=89,kBottomHdItem=90,kWideDexItem=91,kWidePcItem=92,kWirelessItem=93,kFpsTweakItem=94,kWideBoxItem=95,kDcSkipItem=96,kWildVisItem=97,kWildLastItem=101,kFogHoleItem=102,kHuntItem=103,kRateItem=104,kBattItem=105,kRibbonItem=106,kCelebItem=107,kUnionGuardItem=108,kSaveExportItem=109,kTrackerItem=110,kHintItem=111,kPgExtrasItem=112,kPmItem=113,kAutoRunItem=114,kSprDepthItem=115,kBumpItem=116};enum{kHuntStatsItem=123};enum{kWildAliveItem=128};enum{kPgFindItem=124};enum{kFlyTapItem=132};enum{kMapZoomItem=140};enum{kRoamSprItem=141};static_assert(kBumpItem==116&&kSharpItem==117&&kAchToastItem==118&&kMenuGreyItem==119&&kPanelPartyItem==120&&kPanelLiveItem==121&&kMapZoomItem==140&&kRoamSprItem==141&&kHuntStatsItem==MENU_N-52&&kPgFindItem==MENU_N-51&&kBreedItem==MENU_N-50&&kBatchCullItem==MENU_N-49&&kGcDirectItem==MENU_N-48&&kWildAliveItem==MENU_N-47&&kEventAnyItem==MENU_N-46&&kSteadyItem==MENU_N-45&&kEvenItem==MENU_N-44&&kFlyTapItem==MENU_N-43&&kContestItem==MENU_N-42,"rows moved");static int pmV=-1;extern "C" int P3DS_PmShortcutsCfg(void){if(pmV<0){pmV=P3DS_CfgInt("pm_shortcuts",0)!=0;PSPNativeMemLog("[PMENU] pm_shortcuts=%d",pmV);}return pmV;}extern "C" {int P3DS_FogHoleCfg(void);void P3DS_SetFogHole(int);}
+enum{kDexNavItem=82};static_assert(kDexNavItem==kBottomMapItem,"DexNav reuses the retired BOTTOM MAP row");extern "C" {int P3DS_DexNavCfg(void);void P3DS_DexNavSetCfg(int);void P3DS_DexNavTap(int);} /* ss3ds_dexnav.h (hook 0313) */
 extern "C" {extern volatile int P3DS_AudioGainV,P3DS_AudioLimiterV,P3DS_AudioStallFadeV;void P3DS_SetAudioGain(int);void P3DS_SetAudioLimiter(int);void P3DS_SetAudioStallFade(int);}
 static const int kVolGain[7]={4,5,6,7,8,9,10};
 static int volIdx(){int g=P3DS_AudioGainV;if(g<0)g=P3DS_CfgInt("audio_gain",7);int b=0;for(int k=1;k<7;k++)if(abs(kVolGain[k]-g)<abs(kVolGain[b]-g))b=k;return b;}
@@ -1557,6 +1561,7 @@ extern "C" int P3DS_AmbientWeatherCfg(void) {
     return ambientWeatherV;
 }
 static int menuGet(int i){
+ if(i==kDexNavItem)return P3DS_DexNavCfg();
  if(i==kB2Item)return P3DS_B2Cfg();
  if(i==kSlot2Item)return P3DS_Slot2Cfg();
  if(i==kMobilePcItem)return P3DS_MobilePcCfg();
@@ -1595,6 +1600,7 @@ static int menuGet(int i){
  case 16:return P3DS_FollowerSlotCfg();case 17:return P3DS_FollowerTalkCfg();case 18:return menuAudioCfg();case 19:return gcStereoCfg();case 20:return stereo2dCfg();case 21:return P3DS_WideHazeCfg();case 22:return fastTextIdx(P3DS_FastTextCfg());case 23:return P3DS_ReusableTMsCfg();case 24:return P3DS_CheatNoEncCfg();case 25:return repelPrompt();case 26:return sumIvCfg();}return 0;}
 extern "C" int P3DS_SaveExport(void);
 static void menuSet(int i,int v){
+ if(i==kDexNavItem){P3DS_DexNavSetCfg(v);BLINV;return;}
  if(i==kB2Item){P3DS_B2SetCfg(v);BLINV;return;}
  if(i==kSlot2Item){P3DS_Slot2SetCfg(v);BLINV;return;}
  if(i==kMobilePcItem){P3DS_MobilePcSetCfg(v);BLINV;return;}
@@ -1656,6 +1662,7 @@ static void prettyLab(char*d,const char*s,int n);
 static const char*kAppVer="SoulSilver 3DS " P3DS_VERSION " (" __DATE__ ")";
 #include "ss3ds_settings_ui.h"
 #include "ss3ds_minimap.h"
+#include "ss3ds_dexnav.h"
 #include "ss3ds_pgmap.h"
 #include "ss3ds_pgextra.h"
 #include "ss3ds_blnative.h"
@@ -1825,13 +1832,14 @@ static const SAppTab kTabs[kTotalTabs]={
      {kSeasonalTreesItem,"Seasonal trees","Changes common outdoor tree colors. Applies when the area reloads."},
      {10,"3D strength","How deep the 3D slider looks: 1X is normal, 2X is stronger."},
      {20,"Battle 3D depth","How far battle backgrounds sit behind the screen with the 3D slider up. FOE DEEPER: the foe and its platform sit further back, yours nearer."}}},
- {8,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
+ {9,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
      {78,"SELECT = reset","SELECT soft-resets the game. Handy for shiny hunting."},
      {79,"Skip intro on reset","After a soft reset, skips the logos and title straight to the menu."},
      {104,"Shiny odds","Wild shiny chance: 1/8192 is the real game, lower numbers are easier."},
      {123,"Hunt stats (ZR)","ZR (back trigger) in the overworld opens a read-only hunt page: totals per species, timeline, best streaks. Needs the shiny suite or hunt counter."},
      {100,"Only visible battle","No random encounters while visible Pokemon are on: only walked-into ones."},
      {kFps60AreaItem,"60 fps battles","Extra in-between 3D pictures in battles. Game logic stays at its own speed. Default OFF."},
+     {kDexNavItem,"DexNav search","Pokedex finder card on the JOHTO map: tap SEARCH and that Pokemon steps out where it lives. Sneak up (no running or biking close by), battle or catch it to build a chain: better shiny odds, perfect IVs and egg moves. Chain kept in dexnav.txt, never the save."},
      {kB2Item,"Black 2 sprites","Every Pokemon uses its animated Black 2 / White 2 sprite, in battle and on the summary and other big pictures. Needs b2sprites.bin (builder: tick Black 2 sprites). Battles switch at the next battle. Default OFF."}}},
  {12,{{23,"Reusable TMs","TMs are not used up when you teach a move."},
      {50,"Field moves w/o HM","Field moves like Cut and Surf work without a Pokemon that knows them."},
@@ -2989,7 +2997,7 @@ static int PresentFrame(bool){
        PSPNativeMemLog("[WEATHER] Johto radar %s",gPg.weather?"opened":"closed");
       }
       else if(zh)pgSetZoom(pgMapZoomIdx()+(zh==2?1:-1));
-      else if(fh){if(fh==1){PSPNativeMemLog("[FIND] cleared (%s)",kP3dsSpecies[gPg.find]);gPg.find=0;gPg.findTm=0;gPg.findList=0;gPg.findPage=0;}else if(fh==6){gPg.findList=!gPg.findList;gPg.findPage=0;gPg.sel=-1;gPg.page=0;PSPNativeMemLog("[FIND] where-to-catch list %s for %s (%d rate entries)",gPg.findList?"open":"closed",kP3dsSpecies[gPg.find],P3DS_PsRtN);}else if(fh==7||fh==8){gPg.findPage+=fh==8?1:-1;if(gPg.findPage<0)gPg.findPage=0;}else if(fh==9){}else{gPg.findTm=fh-2;gPg.findPage=0;PSPNativeMemLog("[FIND] %s time filter %s -> %d places",kP3dsSpecies[gPg.find],kPgFindTm[gPg.findTm],pgFindCount(gPg));}BLINV;}
+      else if(fh){if(fh==10){P3DS_DexNavTap(gPg.find);}else if(fh==1){PSPNativeMemLog("[FIND] cleared (%s)",kP3dsSpecies[gPg.find]);gPg.find=0;gPg.findTm=0;gPg.findList=0;gPg.findPage=0;}else if(fh==6){gPg.findList=!gPg.findList;gPg.findPage=0;gPg.sel=-1;gPg.page=0;PSPNativeMemLog("[FIND] where-to-catch list %s for %s (%d rate entries)",gPg.findList?"open":"closed",kP3dsSpecies[gPg.find],P3DS_PsRtN);}else if(fh==7||fh==8){gPg.findPage+=fh==8?1:-1;if(gPg.findPage<0)gPg.findPage=0;}else if(fh==9){}else{gPg.findTm=fh-2;gPg.findPage=0;PSPNativeMemLog("[FIND] %s time filter %s -> %d places",kP3dsSpecies[gPg.find],kPgFindTm[gPg.findTm],pgFindCount(gPg));}BLINV;}
       else if(pgFlyCfg()&&gPg.sel>=0&&!gPg.page&&gPg.flyX1>gPg.flyX0&&tX0>=gPg.flyX0-3&&tX0<gPg.flyX1+3&&tY0>=gPg.flyY0-3&&tY0<gPg.flyY1+3){
         const int fm=sLocationSpecs[gPg.sel].mapId,fst=P3DS_FlyHere;
         if(bmHold||P3DS_StartReq>=0||P3DS_PanelPartyOn||P3DS_FlyReq){P3DS_Toast("NOT NOW");PSPNativeMemLog("[FLY] tap '%s' ignored: a menu or an earlier request is running (menu %u, req %d, panel %d, fly req %d)",P3DS_PgName[gPg.sel],bmHold,P3DS_StartReq,(int)P3DS_PanelPartyOn,P3DS_FlyReq);}
