@@ -512,7 +512,8 @@ void G3G_Begin(u32 nativeClear, unsigned clearDepth16, int stereo) {
       const int fastMono = shCfg && P3DS_CfgInt("g3_sharp", 0) >= 2 && P3DS_CfgInt("g3_sharp", 0) != 4 && (monoRun >= 30 || gvDown);
       if (fastMono != monoLast) { monoLast = fastMono; PSPNativeMemLog("[3DRES] FAST 3D: mono (slider 0) draws at %s", fastMono ? "1x (crisp textures)" : "2x / stereo"); }
       /* fps60: the in-between frame needs the direct 1x path, so Sharp 3D's 2x target rests in the field while 60 fps field is set */
-      const int f60 = P3DS_Fps60Cfg() != 0 && P3DS_InField;
+      extern int P3DS_Fps60Scene(void);
+      const int f60 = P3DS_Fps60Scene();
       const int wantHi = ppKeep ? curHi : ((res3dCfg == 2 || sm || (sh && !fastMono && !f60)) && !res3dFail && !G3G_Async && rbSyncOn() ? 1 : 0);
       if ((want != curW || wantHi != curHi) && ok == 1) {
         /* 2026-10-28: the 2x target only works in VRAM (run 49), and VRAM is full of the scale targets: free them first,

@@ -1406,7 +1406,7 @@ static const MItem mItems[]={
  {"60 FPS HOLD","fps60_hold",2,{"OFF","ON"}},
  {"60 FPS STRIPS","fps60_strips",2,{"OFF","ON"}},
  {"60 FPS VRAM","fps60_vram",2,{"OFF","ON"}},
- {"60 FPS AREA","fps60_area",2,{"OFF","ON"}},
+ {"60 FPS BATTLE","fps60_battle",2,{"OFF","ON"}},
  /* g3_xfcache: reuse clip-space triangles for list-cache draws whose matrix did not change. Same picture. Default OFF. */
  {"3D TRANSFORM CACHE","g3_xfcache",2,{"OFF","ON"}},
  /* g3_prof: whole Begin→Flush window, one averaged [G3PROF] line every 60 3D frames. Default OFF. */
@@ -1456,7 +1456,7 @@ extern "C" {int P3DS_GpuBlendCfg(void);void P3DS_SetGpuBlendCfg(int);}
 enum{kGtsPickerItem=MENU_N-29,kWideLayItem=MENU_N-28,kG3ThrItem=MENU_N-27,kFps60Item=MENU_N-26,kFps60PipeItem=MENU_N-25,kFps60HoldItem=MENU_N-24,kFps60StripsItem=MENU_N-23,kFps60VramItem=MENU_N-22,kFps60AreaItem=MENU_N-21,kG3XfItem=MENU_N-20,kG3ProfItem=MENU_N-19,kG3WakeItem=MENU_N-18,kG3FastXfItem=MENU_N-17,kG3TexFenceItem=MENU_N-16,kG3TexSafeItem=MENU_N-15,kG3StereoShareItem=MENU_N-14,kPresentPaceItem=MENU_N-13,kG3FrontOvItem=MENU_N-12,kG3StereoGpuItem=MENU_N-11,kG3FrontBgItem=MENU_N-10,kGpuTimeItem=MENU_N-9,kFastTabsItem=MENU_N-8,kSharpGameItem=MENU_N-7,kMobilePcItem=MENU_N-6,kMobilePcDevItem=MENU_N-5,kMobilePcPreviewItem=MENU_N-4,kSlot2Item=MENU_N-3,kB2Item=MENU_N-2,kHandlesItem=MENU_N-1};
 extern "C" {int P3DS_G3ThreadCfg(void);void P3DS_SetG3Thread(int);int P3DS_G3XfCacheCfg(void);void P3DS_SetG3XfCache(int);int P3DS_G3ProfCfg(void);void P3DS_SetG3Prof(int);int P3DS_G3WakeCfg(void);void P3DS_SetG3Wake(int);int P3DS_G3ThrCheckCfg(void);void P3DS_SetG3ThrCheck(int);int P3DS_G3FastXformCfg(void);void P3DS_SetG3FastXform(int);int P3DS_G3TexFenceCfg(void);void P3DS_SetG3TexFence(int);int P3DS_G3TexSafeCfg(void);void P3DS_SetG3TexSafe(int);int P3DS_G3StereoShareCfg(void);void P3DS_SetG3StereoShare(int);int P3DS_PresentPaceCfg(void);void P3DS_SetPresentPace(int);int P3DS_G3FrontOvCfg(void);void P3DS_SetG3FrontOv(int);int P3DS_G3StereoGpuCfg(void);void P3DS_SetG3StereoGpu(int);int P3DS_G3FrontBgCfg(void);void P3DS_SetG3FrontBg(int);}
 /* fps60 (g3gpu.c, gpucomp.c, gpuscale.c): in-between pictures for the overworld */
-extern "C"{int P3DS_Fps60Cfg(void);void P3DS_SetFps60(int);int P3DS_Fps60Active(void);void P3DS_Fps60Tick(unsigned,unsigned,unsigned,int,int,unsigned,unsigned);int G3G_MidReady(void);void*G3G_MidTex(int);int G3G_MidStrip(int,u32*);void G3G_SetFps60Pipe(int);void G3G_SetFps60Hold(int);void G3G_SetFps60Strips(int);void P3DS_SetFps60Vram(int);void P3DS_SetFps60Area(int);void P3DS_Fps60Area(unsigned,int);int G3G_FpsHold(void);
+extern "C"{int P3DS_Fps60Scene(void);int P3DS_Fps60FieldCfg(void);int P3DS_Fps60BattleCfg(void);void P3DS_SetFps60Battle(int);int P3DS_Fps60Cfg(void);void P3DS_SetFps60(int);int P3DS_Fps60Active(void);void P3DS_Fps60Tick(unsigned,unsigned,unsigned,int,int,unsigned,unsigned);int G3G_MidReady(void);void*G3G_MidTex(int);int G3G_MidStrip(int,u32*);void G3G_SetFps60Pipe(int);void G3G_SetFps60Hold(int);void G3G_SetFps60Strips(int);void P3DS_SetFps60Vram(int);void P3DS_SetFps60Area(int);void P3DS_Fps60Area(unsigned,int);int G3G_FpsHold(void);
  u32*P3DS_GpuMidStripBuffer(int);int P3DS_GpuPresentMid(void*,void*,const u32*,const u32*,int,int);}
 static int gWlDone; /* this frame's top picture and strips came from the wide layout compose (fades already in them) */
 extern "C" {extern const char*P3DS_WideScreenName;extern int P3DS_WideShow[2];int P3DS_WideLayoutsOn(void);void P3DS_SetWideLayouts(int);int P3DS_WideGetParts(int,short*);}
@@ -1565,12 +1565,12 @@ static int menuGet(int i){
  if(i==kSharpGameItem)return sharpGameCfg()?1:0;
  if(i==kWideLayItem)return P3DS_WideLayoutsOn();
  if(i==kG3ThrItem)return P3DS_G3ThreadCfg();
- if(i==kFps60Item)return P3DS_Fps60Cfg()!=0;
+ if(i==kFps60Item)return P3DS_Fps60FieldCfg()!=0;
  if(i==kFps60PipeItem)return P3DS_CfgInt("fps60_pipe",0)!=0;
  if(i==kFps60HoldItem)return P3DS_CfgInt("fps60_hold",0)!=0;
  if(i==kFps60StripsItem)return P3DS_CfgInt("fps60_strips",0)!=0;
  if(i==kFps60VramItem)return P3DS_CfgInt("fps60_vram",0)!=0;
- if(i==kFps60AreaItem)return P3DS_CfgInt("fps60_area",0)!=0;
+ if(i==kFps60AreaItem)return P3DS_Fps60BattleCfg()!=0;
  if(i==kG3XfItem)return P3DS_G3XfCacheCfg();
  if(i==kG3ProfItem)return P3DS_G3ProfCfg();
  if(i==kG3WakeItem)return P3DS_G3WakeCfg();
@@ -1606,7 +1606,7 @@ static void menuSet(int i,int v){
  if(i==kFps60HoldItem){G3G_SetFps60Hold(v);P3DS_CfgWrite("fps60_hold",v);return;}
  if(i==kFps60StripsItem){G3G_SetFps60Strips(v);P3DS_CfgWrite("fps60_strips",v);return;}
  if(i==kFps60VramItem){P3DS_SetFps60Vram(v);P3DS_CfgWrite("fps60_vram",v);return;}
- if(i==kFps60AreaItem){P3DS_SetFps60Area(v);P3DS_CfgWrite("fps60_area",v);return;}
+ if(i==kFps60AreaItem){P3DS_SetFps60Battle(v);P3DS_CfgWrite("fps60_battle",v);return;}
  if(i==kG3XfItem){P3DS_SetG3XfCache(v);P3DS_CfgWrite("g3_xfcache",v);return;}
  if(i==kG3ProfItem){P3DS_SetG3Prof(v);P3DS_CfgWrite("g3_prof",v);return;}
  if(i==kG3WakeItem){P3DS_SetG3Wake(v);P3DS_CfgWrite("g3_wake",v);return;}
@@ -1820,12 +1820,13 @@ static const SAppTab kTabs[kTotalTabs]={
      {kSeasonalTreesItem,"Seasonal trees","Changes common outdoor tree colors. Applies when the area reloads."},
      {10,"3D strength","How deep the 3D slider looks: 1X is normal, 2X is stronger."},
      {20,"Battle 3D depth","How far battle backgrounds sit behind the screen with the 3D slider up. FOE DEEPER: the foe and its platform sit further back, yours nearer."}}},
- {7,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
+ {8,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
      {78,"SELECT = reset","SELECT soft-resets the game. Handy for shiny hunting."},
      {79,"Skip intro on reset","After a soft reset, skips the logos and title straight to the menu."},
      {104,"Shiny odds","Wild shiny chance: 1/8192 is the real game, lower numbers are easier."},
      {123,"Hunt stats (ZR)","ZR (back trigger) in the overworld opens a read-only hunt page: totals per species, timeline, best streaks. Needs the shiny suite or hunt counter."},
      {100,"Only visible battle","No random encounters while visible Pokemon are on: only walked-into ones."},
+     {kFps60AreaItem,"60 fps battles","Extra in-between 3D pictures in battles. Game logic stays at its own speed. Default OFF."},
      {kB2Item,"Black 2 sprites","Every Pokemon uses its animated Black 2 / White 2 sprite, in battle and on the summary and other big pictures. Needs b2sprites.bin (builder: tick Black 2 sprites). Battles switch at the next battle. Default OFF."}}},
  {11,{{23,"Reusable TMs","TMs are not used up when you teach a move."},
      {50,"Field moves w/o HM","Field moves like Cut and Surf work without a Pokemon that knows them."},
@@ -3321,7 +3322,7 @@ static int PresentFrame(bool){
   static u64 lastIdle;
   const u64 idleNow=P3DS_VblIdleTicks,idleTicks=idleNow-lastIdle;
   lastIdle=idleNow;pfT[PF_IDLE]+=idleTicks;
-  if(P3DS_Fps60Cfg()&&P3DS_InField&&!P3DS_InBattle&&total)
+  if(P3DS_Fps60Scene()&&total)
    P3DS_Fps60Tick(total,(unsigned)(idleTicks/CPU_TICKS_PER_USEC),presentFenceIdleUs,f60Shown,f60Why,f60CompUs,f60StripUs);
   if(P3DS_InField&&!P3DS_InBattle&&total)P3DS_Fps60Area(total,f60Shown);
   secUp+=P3DS_UploadUs;secConv+=G3G_ConvUs;
