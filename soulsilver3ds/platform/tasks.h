@@ -8,7 +8,8 @@ extern "C" {
 #endif
 typedef struct { char title[48]; char reward[28]; unsigned prog, goal; int diff; /* 0 easy, 1 medium, 2 hard */ int state; /* 0 active, 1 done and paid, 2 done, reward waiting (bag full or not in the field yet) */ } P3DS_TaskView;
 int P3DS_TasksOn(void);
-void P3DS_TasksSetOn(int v);
+int P3DS_TasksMode(void);                               /* 0 off, 1 on, 2 TEST */
+void P3DS_TasksSetOn(int v);                            /* 0..2 */
 int P3DS_TaskCount(int scope);                          /* scope 0 = daily, 1 = weekly */
 int P3DS_TaskGet(int scope, int i, P3DS_TaskView *out);
 void P3DS_TaskResets(int scope, char *out, int n);      /* "resets in 5h" */

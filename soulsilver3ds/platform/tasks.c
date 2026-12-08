@@ -94,6 +94,7 @@ static void genOne(Task *t, int n, int i, int weekly) {
   const unsigned short *g = weekly ? kGoalW[kind] : kGoalD[kind]; Task k; memset(&k, 0, sizeof k); k.kind = (unsigned char)kind;
   const unsigned lo = g[0] + (unsigned)(g[1] - g[0]) * (unsigned)diff / 3u, hi = g[0] + (unsigned)(g[1] - g[0]) * (unsigned)(diff + 1) / 3u;
   k.goal = (unsigned short)(lo + rnd() % (hi - lo + 1u));
+  if (onV == 2) k.goal = (unsigned short)(kind == K_STEPS || kind == K_BIKE ? 10 : 1); /* TEST mode */
   if (kind == K_CATCHTYPE) { do k.arg = kTypeOk[rnd() % sizeof kTypeOk]; while (!typeOk(k.arg)); }
   if (kind == K_CATCHROUTE) { int c = 0; for (int r = 29; r <= 46; r++) if (routeKnown(r)) c++; int pick = (int)(rnd() % (unsigned)c); for (int r = 29; r <= 46; r++) if (routeKnown(r) && pick-- == 0) { k.arg = (unsigned char)r; break; } }
   const unsigned char *pool = diff == 0 ? kPoolEasy : diff == 1 ? kPoolMed : kPoolHard; const unsigned pn = diff == 0 ? sizeof kPoolEasy : diff == 1 ? sizeof kPoolMed : sizeof kPoolHard;
@@ -133,8 +134,10 @@ static int rollover(void) {
   if (week != weekNo) { weekNo = week; gen(tw, NW, 1); ch = 1; }
   return ch; }
 
-int P3DS_TasksOn(void) { if (onV < 0) { onV = P3DS_CfgInt("daily_tasks", 1) != 0; PSPNativeMemLog("[TASK] daily_tasks=%d (port-side sidecar tasks.txt, rewards are plain bag items)", onV); } return onV; }
-void P3DS_TasksSetOn(int v) { onV = v != 0; P3DS_CfgWrite("daily_tasks", onV); PSPNativeMemLog("[TASK] daily_tasks=%d from settings", onV); }
+int P3DS_TasksOn(void) { if (onV < 0) { const int c = P3DS_CfgInt("daily_tasks", 1); onV = c < 0 ? 0 : c > 2 ? 2 : c; PSPNativeMemLog("[TASK] daily_tasks=%d (0 off, 1 on, 2 TEST: goals of 1 to 10 so rewards can be checked fast; port-side sidecar tasks.txt, rewards are plain bag items)", onV); } return onV != 0; }
+int P3DS_TasksMode(void) { P3DS_TasksOn(); return onV; }
+void P3DS_TasksSetOn(int v) { v = v < 0 ? 0 : v > 2 ? 2 : v; const int was = onV; onV = v; P3DS_CfgWrite("daily_tasks", onV); PSPNativeMemLog("[TASK] daily_tasks=%d from settings", onV);
+  if (v == 2 && was != 2) { LOCK(); load(); gen(td, ND, 0); gen(tw, NW, 1); haveBase = 0; save(); UNLOCK(); } } /* TEST deals a fresh tiny list at once */
 int P3DS_TaskCount(int scope) { return scope ? NW : ND; }
 static void title(const Task *t, char *o, int n) {
   switch (t->kind) {
