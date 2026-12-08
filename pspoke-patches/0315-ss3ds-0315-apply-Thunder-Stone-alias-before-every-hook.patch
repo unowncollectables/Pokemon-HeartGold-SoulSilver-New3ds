@@ -1,0 +1,29 @@
+From 537955b4eeddd65ab63f0827366e33dfd313ff13 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 8 Dec 2026 19:19:04 +0000
+Subject: [PATCH] ss3ds 0315: apply the 0314 Thunder Stone alias before every
+ other hook (issue #629)
+
+Nathan's staged tree already held hook 0312's ITEM_THUNDER_STONE line from the failed run, so hook 0080 and every later field_control.c rebuild failed, and 0249's FAILED rebuild stopped the build before 0312_0314_taskitem ran. 0002_fix0312item runs the same idempotent script first (like 0001_fix0208names).
+---
+ scripts/ss3ds_hooks.d/0002_fix0312item.sh | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0002_fix0312item.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0002_fix0312item.sh b/scripts/ss3ds_hooks.d/0002_fix0312item.sh
+new file mode 100644
+index 0000000..2c3ede6
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0002_fix0312item.sh
+@@ -0,0 +1,8 @@
++# ss3ds 0315: run the 0314 Thunder Stone alias FIRST (issue #629, builder run after #630). A staged tree that already holds hook 0312's
++# ITEM_THUNDER_STONE line failed every earlier field_control.c rebuild (0080 ... 0249) before 0312_0314_taskitem got its turn.
++# Same script, idempotent ('SS3DS 0314' marker), harmless on a fresh tree.
++if [ -f "$ROOT/scripts/ss3ds_hooks.d/0312_0314_taskitem.py" ]; then
++  if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0312_0314_taskitem.py"); then
++    log "ss3ds 0315 early Thunder Stone alias skipped (see message above)"
++  fi
++fi
+-- 
+2.43.0
+
