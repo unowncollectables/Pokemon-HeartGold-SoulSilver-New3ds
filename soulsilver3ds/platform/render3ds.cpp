@@ -190,12 +190,13 @@ static unsigned reg16(unsigned off){return *(volatile u16*)(PSPNative_GfxRegiste
    (battle intro wipes, the black band under a battle intro, transition effects). The side strips ignored them, so they kept
    showing the scene where the picture's edge was black. Layer mask (bits 0-3 BG, 4 OBJ, 5 effects) the DS uses at the screen edge
    pixel (x 0 or 255) of row y; 0x3F when no window is on. The OBJ window needs sprite pixels and is not followed. */
-static unsigned winEdge(int y,int side){const unsigned dc=*(volatile u32*)PSPNative_GfxRegisters;if(!(dc&0x6000))return 0x3F;const int x=side?255:0;
+static unsigned winAt(int x,int y){const unsigned dc=*(volatile u32*)PSPNative_GfxRegisters;if(!(dc&0x6000))return 0x3F;
  auto in=[](int v,int a,int b){return a<=b?(v>=a&&v<b):(v>=a||v<b);};
  const unsigned h0=reg16(0x40),h1=reg16(0x42),v0=reg16(0x44),v1=reg16(0x46),wi=reg16(0x48),wo=reg16(0x4A);
  if((dc&0x2000)&&in(y,(int)(v0>>8),(int)(v0&255))&&in(x,(int)(h0>>8),(int)(h0&255)))return wi&63;
  if((dc&0x4000)&&in(y,(int)(v1>>8),(int)(v1&255))&&in(x,(int)(h1>>8),(int)(h1&255)))return (wi>>8)&63;
  return wo&63;}
+static unsigned winEdge(int y,int side){return winAt(side?255:0,y);}
 static unsigned winStripN,winStripRows;
 static unsigned reg32(unsigned off){return *(volatile u32*)(PSPNative_GfxRegisters+off);}
 #include "../native-render-opt/bottom_cache.h"
@@ -461,7 +462,7 @@ static void blitScaled(u8 *fb, unsigned fbw, const u32 *src, unsigned W, unsigne
 }
 extern "C" int P3DS_ScaleMode(void);
 extern "C" int P3DS_GpuInit(void);
-extern "C" void P3DS_GpuPresent(const u32*,const u32*,int,int,const u32*);
+extern "C" void P3DS_GpuPresent(const u32*,const u32*,int,int,const u32*,int nativeField=0);
 /* Stereo (slider): the 3D layer (NativeFrame) is shifted per eye before compositing engine A, so the 3D scene
    sits behind the screen while 2D BG/OBJ stay at screen depth. Left eye: 3D content moved left by d. */
 /* Debug: hold L+R and press X to dump the 3D layer and both composited screens as BMPs to sdmc:/3ds/soulsilver3ds/. */
@@ -862,7 +863,19 @@ static void wideHaze(const u32*C,const u32*T){
    this is exactly where the next particle of the field would be). No mirror/blur; gpuscale strips() overlays it. */
 extern "C" { u32 P3DS_WeatherObj[64*192]; int P3DS_WeatherOn; }
 static int wideWeatherCfg(){static int v=-1;if(v<0){v=P3DS_CfgInt("wide_weather",1)!=0;PSPNativeMemLog("[WIDE] wide_weather=%d",v);}return v;}
-static void wideWeather(){
+/* A single transparent overlay shared by the two eyes and both phases.
+   Keep the 3D pass untouched. The y origin includes eight texture padding rows. */
+struct NativeEdges {
+ u32 *tex;
+ bool dirty;
+ void put(int x,int y,u32 rgba){
+  if(!dirty){memset(tex,0,512*256*sizeof(*tex));dirty=true;}
+  unsigned u=x+72,v=255-(y+32);
+  unsigned m=(u&1)|((v&1)<<1)|((u&2)<<1)|((v&2)<<2)|((u&4)<<2)|((v&4)<<3);
+  tex[((v>>3)*64+(u>>3))*64+m]=rgba;
+ }
+};
+static void wideWeather(NativeEdges*edges=nullptr){
  const u8*R=(const u8*)PSPNative_GfxRegisters;const u32 dc=*(const u32*)R;P3DS_WeatherOn=0;if(!(dc&0x1000))return;
  const u16*o=(const u16*)GPU::OAM;const u8*vr=GPU::VRAMFlat_AOBJ;const u16*pal=(const u16*)(GPU::Palette+512);
  static const u8 SW[3][4]={{8,16,32,64},{16,32,32,64},{8,8,16,32}},SH[3][4]={{8,16,32,64},{8,8,16,32},{16,32,32,64}};
@@ -875,15 +888,23 @@ static void wideWeather(){
      is not weather and is never copied */
   {int same=0;for(int j=0;j<128&&same<4;j++){const u16 b0=o[j*4],b2=o[j*4+2];const u16 b1=o[j*4+1];int td=(int)(b2&0x3FF)-(int)(a2&0x3FF);if(!(b0&0x200)&&(b2>>12)==(a2>>12)&&(b0>>14)==(a0>>14)&&(b1>>14)==(a1>>14)&&td<=16&&td>=-16)same++;}if(same<4)continue;}
   for(int pass=0;pass<3;pass++){int sx=x+(pass==1?-256:pass==2?256:0);  /* strip coords: DS x -32..-1 -> 0..31, 256..287 -> 32..63 */
-   if(sx+w<=-32||sx>=288||(sx>=0&&sx+w<=256))continue;
-   for(int py=0;py<h;py++){const int yy=y+py;if(yy<0||yy>=192)continue;const int ty=vf?h-1-py:py;
-    for(int px=0;px<w;px++){const int xx=sx+px;int col;if(xx<0&&xx>=-32)col=xx+32;else if(xx>=256&&xx<288)col=xx-224;else continue;
+   if(!edges&&(sx+w<=-32||sx>=288||(sx>=0&&sx+w<=256)))continue;
+   if(edges&&(sx+w<=-72||sx>=328))continue;
+   for(int dy=edges?-192:0;dy<=(edges?192:0);dy+=192){
+    const int sy=y+dy;
+    if(sy+h<=-24||sy>=216)continue;
+   for(int py=0;py<h;py++){const int yy=sy+py;if(yy<(edges?-24:0)||yy>=(edges?216:192))continue;const int ty=vf?h-1-py:py;
+    for(int px=0;px<w;px++){const int xx=sx+px;int col=0;
+     if(edges){if(xx< -72||xx>=328||(xx>=0&&xx<256&&yy>=0&&yy<192))continue;}
+     else if(xx<0&&xx>=-32)col=xx+32;else if(xx>=256&&xx<288)col=xx-224;else continue;
      const int tx=hf?w-1-px:px;unsigned addr;
      if(oneD)addr=tn*bnd+((ty>>3)*(w>>3)+(tx>>3))*(b8?64:32);else addr=(tn+(ty>>3)*32+(tx>>3)*(b8?2:1))*32;
      unsigned ci;if(b8)ci=vr[(addr+(ty&7)*8+(tx&7))&0x3FFFF];else{const u8 b=vr[(addr+(ty&7)*4+((tx&7)>>1))&0x3FFFF];ci=(tx&1)?b>>4:b&15;}
      if(!ci)continue;const u16 cc=pal[b8?ci:pb*16+ci];const u32 r=cc&31,g=(cc>>5)&31,b=(cc>>10)&31;
-     P3DS_WeatherObj[yy*64+col]=(((r<<3)|(r>>2))<<24)|(((g<<3)|(g>>2))<<16)|(((b<<3)|(b>>2))<<8)|0xFF;any=true;}}}}
- P3DS_WeatherOn=any;}
+     const u32 rgba=(((r<<3)|(r>>2))<<24)|(((g<<3)|(g>>2))<<16)|(((b<<3)|(b>>2))<<8)|0xFF;
+     if(edges)edges->put(xx,yy,rgba);else P3DS_WeatherObj[yy*64+col]=rgba;
+     any=true;}}}}}
+ if(!edges)P3DS_WeatherOn=any;}
 static void wideWeatherRun(){memset(P3DS_WeatherObj,0,sizeof P3DS_WeatherObj);wideWeather();}
 /* run 55 wide_fill=1 (default; only with wideview on, 1.25x mode): every screen WITHOUT real wide 3D strips (battles,
    title, bag/party/Pokedex/summary menus, field screens whose 3D is off) fills the side areas with the centre
@@ -1009,8 +1030,8 @@ static unsigned wnUs,wnN,wnLay[5];
    opaque text-BG pixel in front of BG0 at the picture's edge pixel (x 0 / 255) of row y is black. */
 /* topmost opaque text-BG pixel at the picture's edge (x 0 / 255) of row y among layers with priority < maxPrio (BG0 skipped when it
    is the 3D layer); returns its layer and RGB555 colour, -1 when none */
-static int edgeBgTop(int y,int side,int maxPrio,u16*colOut){
- const u32 dc=*(volatile u32*)PSPNative_GfxRegisters;const unsigned mode=dc&7;if(mode>5)return -1;const unsigned wm=winEdge(y,side);const int x=side?255:0;
+static int bgAt(int x,int y,int maxPrio,u16*colOut){
+ const u32 dc=*(volatile u32*)PSPNative_GfxRegisters;const unsigned mode=dc&7;if(mode>5)return -1;const unsigned wm=winAt(x,y);
  for(int pr=0;pr<maxPrio;pr++)for(int i=0;i<4;i++){if(!(dc&(0x100u<<i))||!((wm>>i)&1)||(i==0&&(dc&8)))continue;const bool text=i<2||mode==0||(i==2&&mode==1);if(!text)continue;
   const unsigned c=reg16(8+i*2);if((int)(c&3)!=pr)continue;
   const bool bpp8=(c&0x80)!=0;const int w=(c>>14)&1?64:32,h=(c>>14)&2?64:32;
@@ -1027,9 +1048,40 @@ static int edgeBgTop(int y,int side,int maxPrio,u16*colOut){
 /* 2026-11-04 (Nathan: wide view must look right all the time): the black blocks of the battle-intro wipe (and other black 2D covers)
    are a BG layer in front of the 3D, so the 3D side strips kept showing the scene next to a black picture edge. True when the topmost
    opaque text-BG pixel in front of BG0 at the picture's edge pixel (x 0 / 255) of row y is black. */
+static int edgeBgTop(int y,int side,int maxPrio,u16*colOut){return bgAt(side?255:0,y,maxPrio,colOut);}
 static bool edgeBgBlack(int y,int side){
  const u32 dc=*(volatile u32*)PSPNative_GfxRegisters;if(!(dc&8))return false;const int p0=(int)(reg16(8)&3);if(!p0)return false;
  u16 col;return edgeBgTop(y,side,p0,&col)>=0&&(col&0x7FFF)==0;}
+/* Extend each covered DS edge pixel outwards, including all four corners.
+   Called once after FrameBegin, when the GPU has released the overlay. */
+extern "C" int P3DS_NativeEdges(u32*tex,int fading){
+ NativeEdges out={tex,false};
+ if(!fading&&wideWeatherCfg())wideWeather(&out);
+ const unsigned dc=reg32(0);
+ const int priority=reg16(8)&3;
+ if((dc&0x6000)||(priority&&(dc&0xe00))){
+  const u16 bp=*(const u16*)GPU::Palette;
+  auto expand=[](unsigned c){c&=31;return (c<<3)|(c>>2);};
+  const u32 backdrop=(expand(bp)<<24)|(expand(bp>>5)<<16)|(expand(bp>>10)<<8)|255;
+  auto cover=[&](int x,int y)->u32{
+   if(!(winAt(x,y)&1))return backdrop;
+   u16 col;
+   if(priority&&bgAt(x,y,priority,&col)>=0&&!(col&0x7fff))return 255;
+   return 0;
+  };
+  for(int side=0;side<2;side++){
+   for(int y=-24;y<216;y++){
+    u32 c=cover(side?255:0,y<0?0:y>=192?191:y);
+    if(c)for(int x=0;x<72;x++)out.put((side?256:-72)+x,y,c);
+   }
+   for(int x=0;x<256;x++){
+    u32 c=cover(x,side?191:0);
+    if(c)for(int y=0;y<24;y++)out.put(x,(side?192:-24)+y,c);
+   }
+  }
+ }
+ return out.dirty;
+}
 static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static unsigned wnRestores;static void wideNative(){const u64 t0=svcGetSystemTick();
  const u8*R=(const u8*)PSPNative_GfxRegisters;const u32 dc=*(const u32*)R;const unsigned mode=dc&7;
  const u8*vram=GPU::VRAMFlat_ABG;const u16*pal=(const u16*)GPU::Palette;const u8*ext=GPU::VRAMFlat_ABGExtPal;
@@ -1175,6 +1227,16 @@ static int stereoShiftF(int mode){ if(!mode)return 0; if(stereoStr<0){stereoStr=
  float s=p3dsSlider()*P3DS_DwDepth(); return (int)(s*6.0f*(stereoStr==2?2.0f:stereoStr==1?1.5f:1.0f)+0.5f); }
 extern "C" u32 *P3DS_G3RightEye(void);
 extern "C" unsigned long long P3DS_TickNow(void){return svcGetSystemTick();}
+extern "C" {
+ int P3DS_NativeWide;
+ extern int G3G_NativeEyes, G3G_FieldHold;
+}
+static int nativeWideCfg(){
+ static bool loaded;
+ if(!loaded){loaded=true;P3DS_NativeWide=P3DS_CfgInt("native_wide",0)!=0;
+  PSPNativeMemLog("[NATIVE] native_wide=%d",P3DS_NativeWide);}
+ return P3DS_NativeWide;
+}
 extern "C" { int P3DS_InField; int P3DS_WideCull; extern int G3G_Wide,G3G_StripValid; extern u32 G3G_Strip[2][64*192]; extern const u32 *P3DS_WideStrip[2]; }
 extern "C" unsigned long long P3DS_SpkRomTicks,P3DS_SpkTexTicks,P3DS_SpkGetTexTicks;extern "C" unsigned P3DS_SpkRomBlocks,P3DS_SpkTexN;
 /* per-vertex parallax amount for g3soft at frame start (DS px per eye); 0 = mono */
@@ -1253,7 +1315,7 @@ static int fastTextV=-1;extern "C" int P3DS_FastTextCfg(void){if(fastTextV<0){fa
 extern "C" int P3DS_TextCharsPerFrame(void){int n=P3DS_FastTextCfg();return n<1?1:n;}
 struct MItem{const char*name;const char*key;int n;const char*lab[7];};
 static const MItem mItems[]={
- {"FPS COUNTER","fps_counter",2,{"OFF","ON"}},{"WIDE VIEW","wideview",2,{"OFF","ON"}},{"SCALE","gpuscale",3,{"1:1","1.25X","FILL"}},
+ {"FPS COUNTER","fps_counter",2,{"OFF","ON"}},{"WIDE VIEW","wideview",2,{"OFF","ON"}},{"NATIVE WIDE","native_wide",2,{"OFF","ON"}},
  {"C-STICK","cstick_mode",2,{"OFF","ON"}},{"ZL RUN TOGGLE","zl_run",2,{"OFF","ON"}},{"ZR = ITEM (Y)","zr_item",2,{"OFF","ON"}},
  {"CIRCLE PAD DPAD","cpad_dpad",2,{"OFF","ON"}},{"WIDE FX (SLOW)","wide_fx",2,{"OFF","ON"}},{"LOG DETAIL","log_level",2,{"SHORT","FULL"}},
  {"CAMERA ZOOM","cam_zoom",5,{"-2","-1","0","+1","+2"}},
@@ -1598,7 +1660,7 @@ static int menuGet(int i){
  if(i==kGpuTimeItem)return G3G_GpuTimeCfg();
  if(i==kSeasonalTreesItem)return P3DS_CfgInt("seasonal_trees",0)!=0;
  if(i==kPokewalkerItem)return P3DS_CfgInt("pokewalker",0)!=0;
- if(i==kAmbientWeatherItem)return P3DS_AmbientWeatherCfg();if(i==kRoamSprItem)return pgRoamSpr()?1:0;if(i==kMapZoomItem)return pgMapZoomIdx();if(i==139)return titleCleanCfg();if(i==138)return P3DS_GcBFadesCfg();if(i==137)return P3DS_GcAffineCfg();if(i==136)return gpuBCfg();if(i==135)return P3DS_FastBoundsCfg();if(i==134)return P3DS_G3PacketCfg();if(i==kContestItem)return P3DS_ContestOn();if(i==kFlyTapItem)return pgFlyCfg()?1:0;if(i==kEvenItem)return evenCfg()?1:0;if(i==kSteadyItem)return steadyCfg()?1:0;if(i==kEventAnyItem)return evtCfg()?1:0;if(i==kGcDirectItem)return gcDirectCfg();if(i==kBatchCullItem)return P3DS_BatchCullCfg();if(i==kBreedItem)return brCfg();if(i==kPgFindItem)return pgFindCfg();if(i==kHuntStatsItem)return P3DS_CfgInt("hunt_stats",0)!=0;if(i==kPanelLiveItem)return panelLiveCfg();if(i==kAchToastItem)return P3DS_AchToastsOn()?1:0;if(i==kSharpItem){int v=P3DS_CfgInt("g3_sharp",0);return v<0?0:v>3?3:v;}if(i==kSprDepthItem)return P3DS_SpriteDepthCfg();if(i==kPmItem)return P3DS_PmShortcutsCfg();if(i==kAutoRunItem)return P3DS_CfgInt("auto_run",0)!=0;if(i==kPgExtrasItem){pxOn();return pxOnV;}if(i==kHintItem)return P3DS_CfgInt("type_hint",0)!=0;if(i==kTrackerItem)return P3DS_TrkOn();if(i==kRibbonItem)return P3DS_RibbonOn();if(i==kCelebItem)return P3DS_CelebOn();if(i==kHuntItem)return P3DS_HuntOn();if(i==kRateItem)return P3DS_HuntRateIdx();if(i==kBattItem)return P3DS_CfgInt("battery_warn",0)!=0;if(i==kFogHoleItem)return P3DS_FogHoleCfg();if((i>=kWildVisItem&&i<=kWildLastItem)||i==kWildAliveItem)return P3DS_WildVisCfg(wvIdx(i));if(i==kDcSkipItem)return P3DS_DcFlushSkipCfg();if(i==kWideBoxItem)return wideBoxCfg();if(i==kFpsTweakItem)return P3DS_FpsTweakRow();if(i==kWirelessItem){int w=P3DS_CfgInt("wireless",1);return w<0?0:w>2?2:w;}if(i==kUnionGuardItem)return P3DS_CfgInt("union_guard",1)!=0;if(i==kPanelPartyItem)return panelPartyCfg();if(i==kMenuGreyItem)return P3DS_MenuGreyUnsupportedCfg();if(i==kBottomHdItem)return sharpTextCfg()?1:0;if(i==kWideDexItem)return wideDexCfg();if(i==kWidePcItem)return widePcCfg();if(i==kDirectItem)return G3G_DirectCfg();if(i==kGcNfItem)return gcStNfCfg();if(i==kVolumeItem)return volIdx();if(i==kLimiterItem){int a=P3DS_AudioLimiterV<0?P3DS_CfgInt("audio_limiter",3):P3DS_AudioLimiterV;return a<0?0:a>3?3:a;}if(i==kStallFadeItem)return P3DS_AudioStallFadeV<0?P3DS_CfgInt("audio_stallfade",0)!=0:P3DS_AudioStallFadeV;if(i==kSelectResetItem||i==kSkipIntroItem)return P3DS_CfgInt(mItems[i].key,0)!=0;if(i==kSmoothItem)return P3DS_CfgInt(mItems[i].key,1)!=0;if(i==kBumpItem)return bumpCfg();if(i==kWideScreensItem)return wideScreensCfg();if(i==kBottomMenuItem)return bmCfg();if(i==kPgKantoItem)return pkCfg();if(i==kWDepthItem||i==kWCpuItem||i==kBottomLayoutItem||i==kBottomMapItem)return 0;/* retired rows, in no tab */if(i==kWideBattleItem)return wideBattleCfg();if(i==kMenuBtnItem)return menuBtnCfg();if(i==kGpuBlendItem)return P3DS_GpuBlendCfg();if(i>=33)return genGet(i-33);if(i>=27)return P3DS_Cheat(i-27);switch(i){case 0:return fpsOn?1:0;case 1:return wideCfg>0?1:0;case 2:return P3DS_ScaleMode();case 3:return P3DS_CstickMode()==2?1:0; /* ss3ds: 0 off, 1 = D-pad (mode 2) */
+ if(i==kAmbientWeatherItem)return P3DS_AmbientWeatherCfg();if(i==kRoamSprItem)return pgRoamSpr()?1:0;if(i==kMapZoomItem)return pgMapZoomIdx();if(i==139)return titleCleanCfg();if(i==138)return P3DS_GcBFadesCfg();if(i==137)return P3DS_GcAffineCfg();if(i==136)return gpuBCfg();if(i==135)return P3DS_FastBoundsCfg();if(i==134)return P3DS_G3PacketCfg();if(i==kContestItem)return P3DS_ContestOn();if(i==kFlyTapItem)return pgFlyCfg()?1:0;if(i==kEvenItem)return evenCfg()?1:0;if(i==kSteadyItem)return steadyCfg()?1:0;if(i==kEventAnyItem)return evtCfg()?1:0;if(i==kGcDirectItem)return gcDirectCfg();if(i==kBatchCullItem)return P3DS_BatchCullCfg();if(i==kBreedItem)return brCfg();if(i==kPgFindItem)return pgFindCfg();if(i==kHuntStatsItem)return P3DS_CfgInt("hunt_stats",0)!=0;if(i==kPanelLiveItem)return panelLiveCfg();if(i==kAchToastItem)return P3DS_AchToastsOn()?1:0;if(i==kSharpItem){int v=P3DS_CfgInt("g3_sharp",0);return v<0?0:v>3?3:v;}if(i==kSprDepthItem)return P3DS_SpriteDepthCfg();if(i==kPmItem)return P3DS_PmShortcutsCfg();if(i==kAutoRunItem)return P3DS_CfgInt("auto_run",0)!=0;if(i==kPgExtrasItem){pxOn();return pxOnV;}if(i==kHintItem)return P3DS_CfgInt("type_hint",0)!=0;if(i==kTrackerItem)return P3DS_TrkOn();if(i==kRibbonItem)return P3DS_RibbonOn();if(i==kCelebItem)return P3DS_CelebOn();if(i==kHuntItem)return P3DS_HuntOn();if(i==kRateItem)return P3DS_HuntRateIdx();if(i==kBattItem)return P3DS_CfgInt("battery_warn",0)!=0;if(i==kFogHoleItem)return P3DS_FogHoleCfg();if((i>=kWildVisItem&&i<=kWildLastItem)||i==kWildAliveItem)return P3DS_WildVisCfg(wvIdx(i));if(i==kDcSkipItem)return P3DS_DcFlushSkipCfg();if(i==kWideBoxItem)return wideBoxCfg();if(i==kFpsTweakItem)return P3DS_FpsTweakRow();if(i==kWirelessItem){int w=P3DS_CfgInt("wireless",1);return w<0?0:w>2?2:w;}if(i==kUnionGuardItem)return P3DS_CfgInt("union_guard",1)!=0;if(i==kPanelPartyItem)return panelPartyCfg();if(i==kMenuGreyItem)return P3DS_MenuGreyUnsupportedCfg();if(i==kBottomHdItem)return sharpTextCfg()?1:0;if(i==kWideDexItem)return wideDexCfg();if(i==kWidePcItem)return widePcCfg();if(i==kDirectItem)return G3G_DirectCfg();if(i==kGcNfItem)return gcStNfCfg();if(i==kVolumeItem)return volIdx();if(i==kLimiterItem){int a=P3DS_AudioLimiterV<0?P3DS_CfgInt("audio_limiter",3):P3DS_AudioLimiterV;return a<0?0:a>3?3:a;}if(i==kStallFadeItem)return P3DS_AudioStallFadeV<0?P3DS_CfgInt("audio_stallfade",0)!=0:P3DS_AudioStallFadeV;if(i==kSelectResetItem||i==kSkipIntroItem)return P3DS_CfgInt(mItems[i].key,0)!=0;if(i==kSmoothItem)return P3DS_CfgInt(mItems[i].key,1)!=0;if(i==kBumpItem)return bumpCfg();if(i==kWideScreensItem)return wideScreensCfg();if(i==kBottomMenuItem)return bmCfg();if(i==kPgKantoItem)return pkCfg();if(i==kWDepthItem||i==kWCpuItem||i==kBottomLayoutItem||i==kBottomMapItem)return 0;/* retired rows, in no tab */if(i==kWideBattleItem)return wideBattleCfg();if(i==kMenuBtnItem)return menuBtnCfg();if(i==kGpuBlendItem)return P3DS_GpuBlendCfg();if(i>=33)return genGet(i-33);if(i>=27)return P3DS_Cheat(i-27);switch(i){case 0:return fpsOn?1:0;case 1:return wideCfg>0?1:0;case 2:return nativeWideCfg();case 3:return P3DS_CstickMode()==2?1:0; /* ss3ds: 0 off, 1 = D-pad (mode 2) */
  case 4:return P3DS_CtlZl>0?1:0;case 5:return P3DS_CtlZr>0?1:0;case 6:return P3DS_CtlCp>0?1:0;case 7:return P3DS_WideFxCfg()?1:0;case 8:return P3DS_LogLevel()>=2?1:0;
  case 9:return P3DS_CamZoom()+2;case 10:return stereoStr<0?0:stereoStr;case 11:return P3DS_GpuSwizzle()?1:0;case 12:return G3G_FastConv()?1:0;case 13:return splitCfg>0?1:0;case 14:return P3DS_FollowerCfg()?1:0;case 15:return P3DS_GpuComposeCfg();
  case 16:return P3DS_FollowerSlotCfg();case 17:return P3DS_FollowerTalkCfg();case 18:return menuAudioCfg();case 19:return gcStereoCfg();case 20:return stereo2dCfg();case 21:return P3DS_WideHazeCfg();case 22:return fastTextIdx(P3DS_FastTextCfg());case 23:return P3DS_ReusableTMsCfg();case 24:return P3DS_CheatNoEncCfg();case 25:return repelPrompt();case 26:return sumIvCfg();}return 0;}
@@ -1646,11 +1708,11 @@ static void menuSet(int i,int v){
  }
  if(i==kBottomHdItem){sharpTextSet(v);return;}if(i==kRoamSprItem){pgSetRoamSpr(v);return;}if(i==kMapZoomItem){pgSetZoom(v);return;}if(i==139){titleCleanV=v;P3DS_CfgWrite("title_clean_sides",v);return;}if(i==138){P3DS_GcBFadesSet(v);P3DS_CfgWrite("gpu_b_fades",v);return;}if(i==137){P3DS_GcAffineSet(v);P3DS_CfgWrite("gpu_obj_affine",v);return;}if(i==136){gpuBV=v;P3DS_CfgWrite("gpu_compose_b",v);PSPNativeMemLog("[GCB] gpu_compose_b=%d from settings",v);return;}if(i==135){P3DS_SetFastBounds(v);P3DS_CfgWrite("g3_fast_bounds",v);return;}if(i==134){P3DS_SetG3Packets(v);P3DS_CfgWrite("g3_packets",v);return;}if(i==kContestItem){P3DS_ContestSetOn(v);BLINV;return;}if(i==kFlyTapItem){pfyV=v!=0;P3DS_CfgWrite(mItems[i].key,v);BLINV;PSPNativeMemLog("[FLY] pg_flytap=%d from settings",v);return;}if(i==kEvenItem){evenV=v!=0;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[AUDIO] audio_even=%d from settings",v);return;}if(i==kSteadyItem){steadyV=v!=0;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[AUDIO] steady_music=%d from settings",v);return;}if(i==kEventAnyItem){evtV=v!=0;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[EVENT] event_any_mon=%d from settings",v);return;}if(i==kGcDirectItem){gcDirectV=v!=0;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[GPUC] gc_direct=%d from settings (live)",v);return;}if(i==kBatchCullItem){P3DS_SetBatchCull(v);P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[G3CULL] g3_batchcull=%d from settings (live)",v);return;}if(i==kBreedItem){brOnV=v!=0;P3DS_CfgWrite(mItems[i].key,v);BLINV;PSPNativeMemLog("[BREED] breed_tab=%d from settings",v);return;}if(i==kPgFindItem){pfOnV=v!=0;P3DS_CfgWrite(mItems[i].key,v);BLINV;PSPNativeMemLog("[FIND] pg_find=%d from settings",v);return;}if(i==kHuntStatsItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[HSTAT] hunt_stats=%d from settings",v);return;}if(i==kPanelLiveItem){plOnV=v!=0;P3DS_CfgWrite(mItems[i].key,v);BLINV;PSPNativeMemLog("[LIVE] panel_live=%d from settings",v);return;}if(i==kAchToastItem){P3DS_AchSetToasts(v);return;}if(i==kSharpItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[3DRES] g3_sharp=%d from settings (live, next 3D frame)",v);return;}if(i==kSprDepthItem){P3DS_SetSpriteDepth(v);P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[SPRDEPTH] sprite_depth=%d from settings (live)",v);return;}if(i==kPmItem){pmV=v!=0;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[PMENU] pm_shortcuts=%d from settings",v);return;}if(i==kAutoRunItem){extern volatile int P3DS_RunToggle;P3DS_RunToggle=v!=0;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[RUN] auto_run=%d from settings (run toggle now %d)",v,P3DS_RunToggle);return;}if(i==kPgExtrasItem){pxOnV=v;BLINV;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[PHONE] pg_extras=%d from settings",v);return;}if(i==kHintItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[HINT] type_hint=%d from settings",v);return;}if(i==kTrackerItem){P3DS_TrkSetOn(v);BLINV;return;}if(i==kSaveExportItem){if(v)P3DS_SaveExport();return;}if(i==kRibbonItem){P3DS_RibbonSetOn(v);return;}if(i==kCelebItem){P3DS_CelebSetOn(v);return;}if(i==kHuntItem){P3DS_HuntSetOn(v);P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[HUNT] shiny_suite=%d from settings",v);return;}if(i==kRateItem){P3DS_HuntSetRate(v);P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[HUNT] shiny_rate=%d (1 in %d) from settings",v,P3DS_HuntRateOdds());return;}if(i==kBattItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[BATTERY] battery_warn=%d from settings",v);return;}if(i==kFogHoleItem){P3DS_SetFogHole(v);P3DS_CfgWrite(mItems[i].key,v);return;}if((i>=kWildVisItem&&i<=kWildLastItem)||i==kWildAliveItem){wildVisV[wvIdx(i)]=v;P3DS_CfgWrite(mItems[i].key,i==kWildVisItem+1?v+1:v);PSPNativeMemLog("[WILD] %s=%d from settings (live)",mItems[i].key,i==kWildVisItem+1?v+1:v);return;}if(i==kDcSkipItem){P3DS_SetDcFlushSkip(v);P3DS_CfgWrite(mItems[i].key,v);return;}if(i==kWideBoxItem){wideBoxV=v!=0;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[WIDE] wide_boxes=%d from settings (applies to the next battle)",v);return;}if(i==kFpsTweakItem){const int lv=v>0?v+1:0;P3DS_SetFpsTweaks(lv);P3DS_CfgWrite(mItems[i].key,lv);BLINV;return;}if(i==kUnionGuardItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[UNION] union_guard=%d from settings",v);return;}if(i==kPanelPartyItem){ppOnV=v!=0;P3DS_CfgWrite(mItems[i].key,v);if(!ppOnV){P3DS_PanelPartyWant=0;P3DS_PanelPartyOn=0;}PSPNativeMemLog("[PANEL] panel_party=%d from settings (Want/On cleared=%d)",v,!ppOnV);return;}if(i==kMenuGreyItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[MENU] menu_grey_unsupported=%d from settings (title menu next open)",v);return;}if(i==kWirelessItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[WIRELESS] wireless=%d from settings (used from the next wireless session)",v);return;}if(i==kBottomHdItem||i==kWideDexItem||i==kWidePcItem){(i==kBottomHdItem?bottomHdV:i==kWideDexItem?wideDexV:widePcV)=v!=0;if(i==kBottomHdItem)BLINV;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[APP] %s=%d from settings",mItems[i].key,v);return;}if(i==kDirectItem){G3G_SetDirect(v);P3DS_CfgWrite(mItems[i].key,v);return;}if(i==kGcNfItem){gcStNfV=v!=0;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[GPUC] gpu_compose_stereo_nf=%d from settings",v);return;}if(i==kVolumeItem){v=v<0?0:v>6?6:v;P3DS_SetAudioGain(kVolGain[v]);P3DS_CfgWrite(mItems[i].key,kVolGain[v]);return;}if(i==kLimiterItem){P3DS_SetAudioLimiter(v);P3DS_CfgWrite(mItems[i].key,v);return;}if(i==kStallFadeItem){P3DS_SetAudioStallFade(v);P3DS_CfgWrite(mItems[i].key,v);return;}if(i==kPgKantoItem){pkV=v;BLINV;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[PGMAP] pg_kanto=%d from settings",v);return;}if(i==kSmoothItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[LUGIA] g3_smooth=%d from settings",v);return;}if(i==kSelectResetItem||i==kSkipIntroItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[BOOT] %s=%d from settings",mItems[i].key,v);return;}if(i==kWideScreensItem){wideScreensV=v;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[APP] wide_menu_screens=%d",v);return;}if(i==kBottomMenuItem){bmV=v;BLINV;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[BMENU] bottom_menu=%d from settings",v);return;}if(i==kBumpItem){bumpV=v;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[BMENU] bottom_bump=%d from settings",v);return;}if(i==kWDepthItem||i==kWCpuItem||i==kBottomLayoutItem||i==kBottomMapItem)return;if(i==kWideBattleItem){wideBattleV=v;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[APP] wide_battle=%d",v);return;}if(i==kMenuBtnItem){menuBtnV=v;BLINV;P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[BTN] menu_button=%d from settings",v);return;}if(i==kGpuBlendItem){P3DS_SetGpuBlendCfg(v);P3DS_CfgWrite(mItems[i].key,v);
   PSPNativeMemLog("[APP] gpu_blend=%d applied live (gpu_compose=%d; blend only takes effect with gpu_compose 2 or 3)",v,P3DS_GpuComposeCfg());return;}
- if(i>=33){genGet(0);genV[i-33]=v;if(i==44){wideMenusV=v!=0;PSPNativeMemLog("[WIDE] wide_menus=%d from settings",v);}static const int kLog[4]={0,512,1024,2048};P3DS_CfgWrite(mItems[i].key,!strcmp(mItems[i].key,"log_max_kb")?kLog[v&3]:v);return;}if(i>=27&&i<33)cheatV[i-27]=v;switch(i){case 0:fpsOn=v!=0;break;case 1:wideCfg=v;break;case 2:P3DS_SetScaleMode(v);break;case 3:P3DS_SetCstickMode(v?2:0);break;
+ if(i>=33){genGet(0);genV[i-33]=v;if(i==44){wideMenusV=v!=0;PSPNativeMemLog("[WIDE] wide_menus=%d from settings",v);}static const int kLog[4]={0,512,1024,2048};P3DS_CfgWrite(mItems[i].key,!strcmp(mItems[i].key,"log_max_kb")?kLog[v&3]:v);return;}if(i>=27&&i<33)cheatV[i-27]=v;switch(i){case 0:fpsOn=v!=0;break;case 1:wideCfg=v;break;case 2:P3DS_NativeWide=v!=0;PSPNativeMemLog("[NATIVE] settings native_wide=%d",v);break;case 3:P3DS_SetCstickMode(v?2:0);break;
   case 4:P3DS_CtlZl=v;if(!v){extern volatile int P3DS_RunToggle;P3DS_RunToggle=0;}break;case 5:P3DS_CtlZr=v;break;case 6:P3DS_CtlCp=v;break;case 7:wideFxV=v;break;case 8:P3DS_SetLogLevel(v?2:1);break;
   case 9:P3DS_SetCamZoom(v-2);break;case 10:stereoStr=v;break;case 11:P3DS_SetGpuSwizzle(v);break;case 12:G3G_SetFastConv(v);break;case 13:splitCfg=v;break;case 14:P3DS_SetFollowerCfg(v);break;case 15:P3DS_SetGpuComposeCfg(v);break;
   case 16:folSlotV=v;break;case 17:folTalkV=v;break;case 18:menuAudioV=v;break;case 19:gcStereoV=v;break;case 20:stereo2dV=v;break;case 21:P3DS_SetWideHazeCfg(v);break;case 22:fastTextV=kFastTextN[v&3];PSPNativeMemLog("[TEXT] fast_text=%d (from settings)",fastTextV);break;case 23:reuseTmV=v;break;case 24:noEncV=v;break;case 25:repPV=v;break;case 26:sumIvV=v;break;}
- if(i!=2)P3DS_CfgWrite(mItems[i].key,i==3?(v?2:0):i==8?(v?2:1):i==9?v-2:i==22?kFastTextN[v&3]:v);}
+ P3DS_CfgWrite(mItems[i].key,i==3?(v?2:0):i==8?(v?2:1):i==9?v-2:i==22?kFastTextN[v&3]:v);}
 static void prettyLab(char*d,const char*s,int n);
 /* ---- ss3ds settings app (settings_app=1, default): L+R+Y, or hold the top-left corner of the touch screen, opens it on
    the bottom screen. The game is paused inside Present (no game state touched), the same
@@ -1832,7 +1894,8 @@ static const char*const kTabNm[kTotalTabs]={"LOOK","BATTLE","PLAY","SYSTEM","DEB
    Tap to Fly ON, Pokedex finder ON, Party in panel ON,
    Visible wild Pokemon ON, Alive wild Pokemon ON + TOWNS, Move type hint ON, Damage check ON, Roamer + breeding tracker ON, IV/EV on summary ON, Special date effects ON. */
 static const SAppTab kTabs[kTotalTabs]={
- {5,{{9,"Camera zoom","Overworld camera distance. 0 is the original; minus is closer, plus is farther."},
+ {6,{{2,"Native wide","Experimental 1x field view. Shows more scenery at 400x240. Smaller sprites. May slow down."},
+     {9,"Camera zoom","Overworld camera distance. 0 is the original; minus is closer, plus is farther."},
      {kAmbientWeatherItem,"Ambient weather","Weekly seasons bring showers, snow and mist. Tap WX on the Johto map for the seasonal forecast."},
      {kSeasonalTreesItem,"Seasonal trees","Changes common outdoor tree colors. Applies when the area reloads."},
      {10,"3D strength","How deep the 3D slider looks: 1X is normal, 2X is stronger."},
@@ -2659,7 +2722,7 @@ static int PresentFrame(bool){
     and cut-off grass on the other); its sides stay dark as Nathan chose on 2026-11-18 */
  const bool namingNow=P3DS_WideScreenName&&!strcmp(P3DS_WideScreenName,"naming");
  if(wlDone){wnReady=true;gWlDone=1;}else
- if(wideCfg>0&&!namingNow&&!P3DS_InIntroMovie&&P3DS_ScaleMode()==1&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&(P3DS_WideMenusCfg()||(P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg()))||(P3DS_InWideMenu&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(G3G_Wide&&G3G_StripValid>=1&&P3DS_InField)&&(power&0x8000)&&engineA.Enabled){wideNative();wnReady=true;if(P3DS_InBattle&&wideBoxCfg())wideBoxOverlay();
+ if(wideCfg>0&&!namingNow&&!P3DS_InIntroMovie&&P3DS_ScaleMode()==1&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&(P3DS_WideMenusCfg()||(P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg()))||(P3DS_InWideMenu&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(G3G_Wide&&(G3G_StripValid>=1||G3G_NativeEyes)&&P3DS_InField)&&(power&0x8000)&&engineA.Enabled){wideNative();wnReady=true;if(P3DS_InBattle&&wideBoxCfg())wideBoxOverlay();
   /* 2026-11-05 (Nathan: the whole game wide): strip pixels no repeating layer reached (title, intro, plain menu screens) were
      backdrop, i.e. black bars; with edge fill on they take the mirrored, softened picture edge instead (wideFill) */
   if(!P3DS_InBattle&&P3DS_InWideKind==0&&wideFillCfg()){int un=0;for(int i=0;i<64*192;i++)un+=wnUnres[i];
@@ -2680,9 +2743,9 @@ static int PresentFrame(bool){
  else if(wideCfg>0&&P3DS_ScaleMode()==1&&P3DS_InWideKind>0&&!P3DS_InBattle&&!P3DS_PanelPartyOn&&((P3DS_InWideKind==1&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(power&0x8000)){
   if(P3DS_InWideKind>=2)wideTile(display[1]);else wideFill(display[1]);/* run 21: kinds 2/3 tiled. engine B is the top screen here (display[0] = engine A = the touch screen) */
   wnReady=true;static int lg;if(lg!=P3DS_InWideKind){lg=P3DS_InWideKind;PSPNativeMemLog("[WIDE] screen kind %d on engine B (top): %s strips",lg,lg>=2?"tiled":"wide_fill mirrored");}}
- else if(!hidePanelTop&&!titleCleanActive&&wideCfg>0&&P3DS_ScaleMode()==1&&wideFillCfg()&&!(G3G_Wide&&G3G_StripValid>=1&&P3DS_InField)){const u32*fc=(power&0x8000)?display[0]:display[1];if(fc==display[0])topTouch();wideFill(fc);fillReady=true; /* 2026-11-05: also when engine B is the top screen (title, intro, Pokedex...) */}
+ else if(!hidePanelTop&&!titleCleanActive&&wideCfg>0&&P3DS_ScaleMode()==1&&wideFillCfg()&&!(G3G_Wide&&(G3G_StripValid>=1||G3G_NativeEyes)&&P3DS_InField)){const u32*fc=(power&0x8000)?display[0]:display[1];if(fc==display[0])topTouch();wideFill(fc);fillReady=true; /* 2026-11-05: also when engine B is the top screen (title, intro, Pokedex...) */}
  P3DS_WeatherOn=0;if(wideWeatherCfg()&&G3G_Wide&&G3G_StripValid>=1&&P3DS_InField&&(power&0x8000))wideWeatherRun();
- {extern int P3DS_HazeOn;P3DS_HazeOn=0;if(P3DS_WideHazeCfg()&&!wideFxCfg()&&G3G_Wide&&G3G_StripValid>=1&&P3DS_InField&&(power&0x8000))wideHaze(display[0],GPU3D::NativeFrame);}
+ {extern int P3DS_HazeOn;P3DS_HazeOn=0;if(P3DS_WideHazeCfg()&&(!wideFxCfg()||G3G_NativeEyes)&&G3G_Wide&&(G3G_StripValid>=1||G3G_NativeEyes)&&P3DS_InField&&(power&0x8000))wideHaze(display[0],GPU3D::NativeFrame);}
  P3DS_WideFxOn=0;if(wideFxCfg()&&G3G_Wide&&G3G_StripValid>=1&&P3DS_InField&&(power&0x8000)){topTouch();u64 tw=svcGetSystemTick();wideFx(display[0],GPU3D::NativeFrame,G3G_StripValid>=2?2:1);P3DS_WideFxOn=G3G_StripValid>=2?2:1;
   {static u64 acc;static unsigned n;acc+=svcGetSystemTick()-tw;if(++n==600){const unsigned us=(unsigned)(acc/600/268);PSPNativeMemLog("[WIDE] wide_fx avg %u us/frame",us);acc=0;n=0;
    /* ss3ds: wide_fx is a CPU pass over both strips per eye; on hardware it measured ~29 ms/frame (log 2026-10-25,
@@ -3165,6 +3228,7 @@ static int PresentFrame(bool){
  drawTypeHint((u32*)bot); /* ss3ds 0121: move type tags on the FIGHT menu buttons (touch screen), idempotent per frame */
  P3DS_Slot2Present((u32*)top,(u32*)bot); /* visual Slot 2: official windows on top, GBA button / list on bottom */
  P3DS_StripOn=0; /* ss3ds: Platinum's run 78 bottom button strip (Menu / Ball shortcuts) is not used */
+ int showNative=0;
  int mode=P3DS_ScaleMode();if(titleCleanActive)mode=1;
  static int gpuOk=-1;if(mode&&gpuOk<0){gpuOk=P3DS_GpuInit();printf("[3DS] GPU scaling init %s\n",gpuOk?"ok":"FAILED (falling back to 1:1)");}
  {/* run 43 wideview (experimental, config wideview=1, default 0; L+R+X toggles): Hor+ side strips of the 3D world in
@@ -3193,7 +3257,8 @@ static int PresentFrame(bool){
   /* run 45 wide_cull=1 (default; only while wideview is active): the game's box test (map props / buildings) uses a
      1.25x wider view so the side strips are populated. 0 = DS culling (edge pop-in). */
   static int wideCull=-1;if(wideCull<0){wideCull=1;FILE*f=fopen("sdmc:/3ds/soulsilver3ds/config.txt","r");char l[64];int x;if(f){while(fgets(l,sizeof l,f))if(sscanf(l,"wide_cull=%d",&x)==1)wideCull=x!=0;fclose(f);}PSPNativeMemLog("[WIDE] wide_cull=%d",wideCull);}
-  P3DS_WideCull=act&&wideCull;
+  P3DS_WideCull=act&&wideCull?(nativeWideCfg()?2:1):0;
+  showNative=act&&nativeWideCfg()&&G3G_NativeEyes>0&&(power&0x8000)&&!P3DS_InBattle;
   /* run 47 land_fastload=1 (default: only while wideview is active; 2 = always, 0 = off): the game's lazy map-block
      loader reads a new block's model in 56 KiB chunks, one per frame, then binds/initialises it on later frames; with
      the wider view the far corners can show a block (grass, ground) popping in during those frames. Fast mode does the
@@ -3288,6 +3353,11 @@ static int PresentFrame(bool){
  {/* sharp game text: the screens whose picture this present is the live engine picture (not a held, black, panel or menu picture) */
   static bool gtBmPrev;const u32*liveTop=(power&0x8000)?display[0]:display[1],*liveBot=(power&0x8000)?display[1]:display[0];
   const bool topOk=mode&&gpuOk==1&&top==liveTop&&(!stereo||(eyeL!=(const u32*)sFieldHold&&eyeL!=nullptr));
+  showNative=showNative&&topOk&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&!P3DS_MenuOpen;
+  if(top==sFieldHold&&sFieldHoldOk&&G3G_FieldHold&&P3DS_NativeWide&&!P3DS_MenuOpen)showNative=2;
+  if(showNative)P3DS_WideStrip[0]=P3DS_WideStrip[1]=nullptr;
+  {static int last=0;if(last!=showNative){last=showNative;
+    PSPNativeMemLog("[NATIVE] %s eyes=%d",last==2?"held field":last?"400x240 field":"standard view",G3G_NativeEyes);}}
   const bool botOk=mode&&gpuOk==1&&!P3DS_ConsoleOnBottom()&&bot==liveBot&&!bmShow&&!gtBmPrev&&!P3DS_MenuOpen&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&!P3DS_Slot2ListOpen();
   gtBmPrev=bmShow;
   const unsigned gtNow=(topOk?1u:0u)|(botOk?2u:0u);
@@ -3296,7 +3366,7 @@ static int PresentFrame(bool){
      tab or menu hid the layer, or doubled it when the layer came back. This decision is synced next frame. */
   if(gtNow!=gtOkPrev){static unsigned n;if(n++<60)PSPNativeMemLog("[GTEXT] screens: top %s, bottom %s",topOk?"live":top!=liveTop?"held/other picture":"not scaled",
    botOk?"live":P3DS_ConsoleOnBottom()?"console":bot!=liveBot?"panel picture":bmShow||gtBmPrev?"Bottom menu":P3DS_MenuOpen?"menu open":(P3DS_PanelPartyOn||P3DS_PanelPartyWant)?"panel party":"not scaled");}
-  P3DS_GtScreensNow=gtOkPrev;if(!(gtOkPrev&1u))P3DS_GtWidePlan=nullptr;
+  P3DS_GtScreensNow=gtOkPrev;if(showNative||!(gtOkPrev&1u))P3DS_GtWidePlan=nullptr;
   gtOkPrev=gtNow;}
  if(mode&&gpuOk==1){extern int P3DS_GpuBotSame;P3DS_GpuBotSame=(P3DS_PanelPartyOn||cyShow)?0:((power&0x8000)&&(P3DS_BottomReused||blSameFrame)&&!btnDirty);btnDirty=false;
   /* fps60: the in-between picture goes out first, top screen only; the present below then waits for the screen to take it, so the two
@@ -3316,7 +3386,7 @@ static int PresentFrame(bool){
   else if(G3G_FpsHold()){const u32*tp0=stereo?eyeL:top;void*rl=P3DS_GcPendTex(display[0]);void*rr=stereo?(void*)P3DS_GcPendTex(rawR):nullptr;
    if(tp0!=display[0]||(stereo&&eyeR!=rawR)||P3DS_MenuOpen||!rl||(stereo&&!rr))f60Why=2;
    else f60Shown=P3DS_GpuPresentMid(rl,rr,P3DS_WideStrip[0],stereo?P3DS_WideStrip[1]:nullptr,mode,stereo?1:0);}
-  {const u64 tp=svcGetSystemTick();P3DS_GpuPresent(stereo?eyeL:top,bot,mode,!P3DS_ConsoleOnBottom(),stereo?eyeR:nullptr);P3DS_GtScreensNow=0;pfT[PF_PRESENT]+=svcGetSystemTick()-tp;pfU[PU_PB]+=P3DS_GpBeginUs;pfU[PU_PT]+=P3DS_GpTearUs;presentFenceIdleUs=P3DS_GpFenceIdleUs;pfU[PU_PE]+=P3DS_GpEndUs;pfU[PU_UP]+=P3DS_GpUpUs;pfU[PU_DR]+=P3DS_GpDrawUs;pfU[PU_ST]+=P3DS_GpStripUs;}}
+  {const u64 tp=svcGetSystemTick();P3DS_GpuPresent(stereo?eyeL:top,bot,mode,!P3DS_ConsoleOnBottom(),stereo?eyeR:nullptr,showNative);P3DS_GtScreensNow=0;pfT[PF_PRESENT]+=svcGetSystemTick()-tp;pfU[PU_PB]+=P3DS_GpBeginUs;pfU[PU_PT]+=P3DS_GpTearUs;presentFenceIdleUs=P3DS_GpFenceIdleUs;pfU[PU_PE]+=P3DS_GpEndUs;pfU[PU_UP]+=P3DS_GpUpUs;pfU[PU_DR]+=P3DS_GpDrawUs;pfU[PU_ST]+=P3DS_GpStripUs;}}
  else{P3DS_PresentDeferSettle();topTouch();present(GFX_TOP,400,top,0);if(!P3DS_ConsoleOnBottom())present(GFX_BOTTOM,320,bot,0);gfxFlushBuffers();gfxSwapBuffers();}
  P3DS_GameFramePresented();
  u64 tEnd=svcGetSystemTick();last2DUs=(unsigned)((tEnd-t0)/CPU_TICKS_PER_USEC);frames++;

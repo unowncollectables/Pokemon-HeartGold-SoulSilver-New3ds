@@ -15,14 +15,13 @@ Anything not in the file uses its default. Delete a line to go back to the defau
 If something looks or sounds wrong after a change, delete that line (or the whole config.txt).
 
 HOTKEYS (hold L and R, then press the button; the game never sees these presses)
-  L+R+SELECT  cycle screen scale: 1:1 / 1.25x / fill (remembered) - happens when you let go of SELECT
   L+R+X       (does nothing: wide view is always on since 2026-11-19)
   L+R+A       (does nothing: sharp 3D is disabled)
   L+R+START   FPS counter on/off - happens when you let go of START
   L+R+START+SELECT  soft reset, like the original game (the scale/FPS toggles do not fire with it)
   L+R+X+Y     save debug screenshots (BMP files) to the SD card
   L+R+Y       SETTINGS MENU (the game pauses). Up/down = choose, left/right or A = change, B or START = close.
-              Changes: FPS counter, wide view, scale, C-stick mode, ZL run, ZR item, circle pad as D-pad,
+              Changes: FPS counter, Native wide, C-stick mode, ZL run, ZR item, circle pad as D-pad,
               wide view effects, log detail, camera zoom, 3D strength, and the speed options below
               (fast upload, fast 3D convert, split top). The list scrolls (10 rows shown). They apply when you
               close the menu and are saved to config.txt.
@@ -57,7 +56,10 @@ PICTURE
                     also makes fog areas look foggier. Default 0. (Menu: CAMERA ZOOM, applies at once)
   stereo_strength=0 3D slider depth: 0 = normal, 1 = 1.5x, 2 = 2x deeper (whole 3D world incl. people/Pokemon in the
                     overworld; battle backgrounds follow). Default 0. (Menu: 3D STRENGTH)
-  gpuscale=1        screen scale at start: 0 = 1:1, 1 = 1.25x, 2 = fill. Default 1.
+  native_wide=0     Experimental. L+R+Y > LOOK > Native wide. Requires wideview=1.
+                    1 shows the live overworld at 400x240 with the DS centre at 1:1.
+                    Sprites are smaller. Some 2D effects may still end at the DS edges.
+                    0 restores the usual 1.25x view. Battles and the touch screen stay the same.
   wideview=1        1 = wide view: the top screen uses its full 400 px width (more world at the sides in the
                     overworld, continued backgrounds on the title, menus and battles). 0 = DS 4:3 picture. Default 1.
   wide_cull=1       with wide view: also draw buildings/objects in the side areas. 0 = off. Default 1.

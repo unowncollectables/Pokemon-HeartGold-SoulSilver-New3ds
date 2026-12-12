@@ -77,11 +77,28 @@ static int midAlloc(int n) {
 extern int G3G_FlipY, G3G_ZInv;
 static const float kIdent[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 static int wideFrame, hiFrame;
+int G3G_NativeFrame, G3G_NativeEyes;
+extern int P3DS_NativeWide;
+static int nativeFail;
+static C3D_Tex fieldTex[2][2]; /* real / interpolated, left / right */
+/* Keep the left eye paired with render3ds' held DS picture. Rotate the
+   texture handles at frame start so no extra GPU copy is needed. */
+static C3D_Tex heldField;
+int G3G_FieldHold; /* 1 = latest live eye, 2 = protected from the next draw */
+C3D_Tex *G3G_FieldTexture(int mid, int eye) {
+    if (mid < 0) return G3G_FieldHold == 2 ? &heldField : &fieldTex[0][0];
+    return &fieldTex[mid && midValid][eye];
+}
+static float viewX(void) { return G3G_NativeFrame ? 0.64f : wideFrame ? 0.8f : 1.0f; }
+static float viewY(float y, float w) {
+    float v = hiFrame ? y : 0.75f * y + (G3G_NativeFrame ? 0.0f : 0.25f * w);
+    return G3G_FlipY ? v : -v;
+}
 /* K (clip space, column-major, NULL = identity) -> A * K * inverse(A), A = what G3G_TriClip does to a clip coordinate on its way into vb[] */
 static void krStart(const float *K) {
     float k[16]; int id = !K;
     if (id) memcpy(k, kIdent, sizeof k);
-    else { const float ws = wideFrame ? 0.8f : 1.0f, sy = hiFrame ? (G3G_FlipY ? 1.0f : -1.0f) : (G3G_FlipY ? 0.75f : -0.75f), ty = hiFrame ? 0.0f : (G3G_FlipY ? 0.25f : -0.25f), sz = G3G_ZInv ? 0.5f : -0.5f;
+    else { const float ws = viewX(), sy = hiFrame ? (G3G_FlipY ? 1.0f : -1.0f) : (G3G_FlipY ? 0.75f : -0.75f), ty = (hiFrame || G3G_NativeFrame) ? 0.0f : (G3G_FlipY ? 0.25f : -0.25f), sz = G3G_ZInv ? 0.5f : -0.5f;
         float t[16];   /* t = K * inverse(A): columns of K combined */
         for (int r = 0; r < 4; r++) { t[r] = K[r] / ws; t[4 + r] = K[4 + r] / sy; t[8 + r] = K[8 + r] / sz; t[12 + r] = K[12 + r] - K[4 + r] * ty / sy + K[8 + r] * 0.5f / sz; }
         for (int c = 0; c < 4; c++) { const float x = t[4 * c], y = t[4 * c + 1], z = t[4 * c + 2], w = t[4 * c + 3];   /* A * t: rows */
@@ -146,7 +163,7 @@ void G3G_SetDirect(int v) { dirCfg = v != 0; PSPNativeMemLog("[GPU3D] gpu_direct
 static void dirSync(void) { if (dirOut) { dirOut = 0; C3D_FrameBegin(0); C3D_FrameEnd(GX_CMDLIST_FLUSH); } }
 void G3G_DirectSynced(void) { dirOut = 0; }
 int G3G_DirectPending(void) { return dirPend; }
-void G3G_DirectInvalidate(void) { dirValid = dirPend = 0; }
+void G3G_DirectInvalidate(void) { G3G_NativeEyes = 0; dirValid = dirPend = 0; }
 C3D_Tex *G3G_DirectTex(const u32 *f) {
     if (!dirValid || !f) return NULL;
     for (int e = 0; e < dirEyes; e++) if (dirKey[e] == f) { dirUsed++; return dirWide ? &dirTex[e] : &rt[e]; }
@@ -274,7 +291,7 @@ static void applyFog(int e) {
     const int fr = (int)((fc & 31) * 255 / 31), fg = (int)(((fc >> 5) & 31) * 255 / 31), fb = (int)(((fc >> 10) & 31) * 255 / 31), fa = (int)(((fc >> 16) & 31) * 255 / 31);
     const unsigned st = rtStride(); u32 *c = rb[e]; const u32 *d = drb[e];
     P3DS_DcInval(drb[e], st * 256 * 4);
-    for (unsigned i = 0; i < st * 192; i++) { const u32 dv = d[i]; if (!(dv >> 24)) continue;
+    for (unsigned i = 0; i < st * (curW == 400 ? 256 : 192); i++) { const u32 dv = d[i]; if (!(dv >> 24)) continue;
         u32 z = dv & 0xFFFFFF; unsigned id, fr17;
         if (z < off) { id = 0; fr17 = 0; } else { z -= off; z = (z >> 2) << shift; id = z >> 17; if (id >= 32) { id = 32; fr17 = 0; } else fr17 = z & 0x1FFFF; }
         const int f = (int)((tab[id] * (0x20000 - fr17) + tab[id + 1] * fr17) >> 17); if (!f) continue;
@@ -316,10 +333,27 @@ static void rbConvRows(void *ctx, unsigned k) {
             o[x] = ((c >> 26) & 63) | (((c >> 18) & 63) << 8) | (((c >> 10) & 63) << 16) | (a << 24); } }
 }
 static void rbConvert(int e, u32 *out) {
-    if (fogFrame == 2 && drb[e]) applyFog(e);
-    if (!out) return; const unsigned cw = rtStride(), st = rbStride(e), ox = cw == 320 ? 32 : 0;
+    const unsigned cw = rtStride(), st = rbStride(e), ox = cw == 400 ? 72 : cw == 320 ? 32 : 0;
+    if (!out && !(cw == 400 && fogFrame == 2)) return;
     P3DS_DcInval(rb[e], st * rbRows(e) * 4);
-    RbJob job = { rb[e], out, st, ox, fastConv() };
+    if (fogFrame == 2 && drb[e]) {
+        applyFog(e);
+        /* CPU stencil fog is applied after the draw. Retile its result so
+           the surrounding field uses the same darkness as the centre. */
+        if (cw == 400) {
+            u32 *dst = fieldTex[0][e].data;
+            for (unsigned y = 8; y < 248; y++) {
+                unsigned my = 255-y;
+                for (unsigned x = 0; x < 400; x++) {
+                    unsigned m = (x&1) | ((my&1)<<1) | ((x&2)<<1) | ((my&2)<<2) | ((x&4)<<2) | ((my&4)<<3);
+                    dst[(my/8*64 + x/8)*64 + m] = rb[e][y*st+x];
+                }
+            }
+            C3D_TexFlush(&fieldTex[0][e]);
+        }
+    }
+    if (!out) return;
+    RbJob job = { rb[e] + (cw == 400 ? 32 * st : 0), out, st, ox, fastConv() };
     P3DS_ParFor(rbConvRows, &job, 8);
     if (cw == 320) stripConvert(e);
 }
@@ -336,8 +370,17 @@ static int sharedTgt;
    in linear FCRAM (GPU-addressable; cleared by a full-screen quad because the memory-fill engine is VRAM-only).
    Order: VRAM depth24 -> linear depth24 (res3d_lindepth=1, default) -> VRAM depth16 (correct 16-bit clear) -> 1x. */
 static void *linDepth; static int depthLin, depth16, linDepthCfg = -1; static V *qv;
-static void freeTargets(void) { dirSync(); dirValid = dirPend = ruRt = dirWide = dirStrip = dirRb = slimFrame = 0; if (dirTexOk) { for (int e = 0; e < 2; e++) C3D_TexDelete(&dirTex[e]); memset(dirTex, 0, sizeof dirTex); dirTexOk = 0; } if (tgt[1] == tgt[0]) tgt[1] = NULL; sharedTgt = 0; if (linDepth) linearFree(linDepth); linDepth = NULL; depthLin = depth16 = 0; if (rbT) linearFree(rbT); rbT = NULL; r1xHalf = -1; for (int e = 0; e < 2; e++) { if (tgt[e]) C3D_RenderTargetDelete(tgt[e]); tgt[e] = NULL; if (rt[e].data) C3D_TexDelete(&rt[e]); memset(&rt[e], 0, sizeof rt[e]); if (rb[e]) linearFree(rb[e]); rb[e] = NULL; } }
-/* (re)create the eye targets: w = 256 | 320 compositor width, hi = 2x. GPU idle: called at frame begin, sync path. */
+static void freeTargets(void) {
+    dirSync();
+    G3G_FieldHold = 0;
+    if (heldField.data) C3D_TexDelete(&heldField);
+    memset(&heldField, 0, sizeof heldField);
+    G3G_NativeEyes = 0;
+    for (int m = 0; m < 2; m++) for (int e = 0; e < 2; e++)
+        if (fieldTex[m][e].data) C3D_TexDelete(&fieldTex[m][e]);
+    memset(fieldTex, 0, sizeof fieldTex);
+    dirValid = dirPend = ruRt = dirWide = dirStrip = dirRb = slimFrame = 0; if (dirTexOk) { for (int e = 0; e < 2; e++) C3D_TexDelete(&dirTex[e]); memset(dirTex, 0, sizeof dirTex); dirTexOk = 0; } if (tgt[1] == tgt[0]) tgt[1] = NULL; sharedTgt = 0; if (linDepth) linearFree(linDepth); linDepth = NULL; depthLin = depth16 = 0; if (rbT) linearFree(rbT); rbT = NULL; r1xHalf = -1; for (int e = 0; e < 2; e++) { if (tgt[e]) C3D_RenderTargetDelete(tgt[e]); tgt[e] = NULL; if (rt[e].data) C3D_TexDelete(&rt[e]); memset(&rt[e], 0, sizeof rt[e]); if (rb[e]) linearFree(rb[e]); rb[e] = NULL; } }
+/* (re)create the eye targets: w = 256 | 320 | 400 compositor width, hi = 2x. GPU idle: called at frame begin, sync path. */
 static int setTargets(int w, int hi) {
     if (w == curW && hi == curHi) return 1;
     C3D_FrameBegin(0); C3D_FrameEnd(GX_CMDLIST_FLUSH);   /* nothing may still reference the old targets */
@@ -386,11 +429,24 @@ static int setTargets(int w, int hi) {
             if (okW && pass == 2) depth16 = 1;
         }
     }
+    if (w == 400 && okW) {
+        for (int m = 0; m < 2 && okW; m++) for (int e = 0; e < 2; e++) {
+            C3D_Tex *t = &fieldTex[m][e];
+            if (!C3D_TexInit(t, 512, 256, GPU_RGBA8)) { okW = 0; break; }
+            C3D_TexSetFilter(t, GPU_NEAREST, GPU_NEAREST);
+            C3D_TexSetWrap(t, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+        }
+    }
     if (!okW) {
         PSPNativeMemLog("[3DRES] %dx%s targets FAILED (VRAM free before %lu, linear free %lu)", hi ? 2 * w : w, hi ? "384" : "256", vf, (unsigned long)linearSpaceFree());
         freeTargets(); curW = 0; curHi = -1;
         { extern int P3DS_Fps60VramRelease(void); if (P3DS_Fps60VramRelease()) return setTargets(w, hi); }
         if (hi) { extern void P3DS_Toast(const char *); res3dFail = 1; P3DS_Toast("SHARP 3D: NO VRAM"); return setTargets(w, 0) ? 0 : 0; }
+        if (w == 400) {
+            nativeFail = 1;
+            PSPNativeMemLog("[NATIVE] allocation failed, reverting to 320 wide");
+            return setTargets(320, 0);
+        }
         if (w != 256) { wideFail = 1; return setTargets(256, 0) ? 0 : 0; }
         PSPNativeMemLog("[3DRES] restoring 256 targets FAILED: 3D off"); ok = 0; return 0;
     }
@@ -461,7 +517,9 @@ void G3G_Begin(u32 nativeClear, unsigned clearDepth16, int stereo) {
       if (P3DS_PanelPartyWant || P3DS_PanelPartyOn) { ppHold = 1; ppBack = 0; }
       else if (ppHold && P3DS_InField && (G3G_Wide || ++ppBack >= 90)) ppHold = 0;
       const int ppKeep = ppHold && ok == 1 && curW > 0 && curHi >= 0;
-      const int want = ppKeep ? curW : (G3G_Wide && !wideFail && !G3G_Async && rbSyncOn() ? 320 : 256);
+      if (!P3DS_NativeWide) nativeFail = 0;
+      const int native = P3DS_NativeWide && !nativeFail && P3DS_InField;
+      const int want = ppKeep ? curW : (G3G_Wide && !wideFail && !G3G_Async && rbSyncOn() ? (native ? 400 : 320) : 256);
       if (res3dCfg < 0) { res3dCfg = 0; PSPNativeMemLog("[3DRES] res3d disabled (run 52: broken on hardware; config res3d ignored)"); }
       /* 2026-10-26 g3_smooth (default 1, Settings > 3D > Smooth title 3D): the title Lugia (DS W-buffer frames; on the BOTTOM screen via the POWCNT
          swap, so never stereo: P3DS_StereoShiftNow is 0 there) uses the res3d 2x target + hardware 2x2 box downscale, i.e. 4x supersampled edges. At 1x Nathan found the title
@@ -514,7 +572,7 @@ void G3G_Begin(u32 nativeClear, unsigned clearDepth16, int stereo) {
       /* fps60: the in-between frame needs the direct 1x path, so Sharp 3D's 2x target rests in the field while 60 fps field is set */
       extern int P3DS_Fps60Scene(void);
       const int f60 = P3DS_Fps60Scene();
-      const int wantHi = ppKeep ? curHi : ((res3dCfg == 2 || sm || (sh && !fastMono && !f60)) && !res3dFail && !G3G_Async && rbSyncOn() ? 1 : 0);
+      const int wantHi = want == 400 ? 0 : ppKeep ? curHi : ((res3dCfg == 2 || sm || (sh && !fastMono && !f60)) && !res3dFail && !G3G_Async && rbSyncOn() ? 1 : 0);
       if ((want != curW || wantHi != curHi) && ok == 1) {
         /* 2026-10-28: the 2x target only works in VRAM (run 49), and VRAM is full of the scale targets: free them first,
            make the 2x target, then get the scale targets back at 16 bits (gpuscale.c P3DS_UpAlloc). Back at 1x: RGBA8 again. */
@@ -524,13 +582,14 @@ void G3G_Begin(u32 nativeClear, unsigned clearDepth16, int stereo) {
            target is involved (old or new), the scale targets are freed first and allocated last, and P3DS_UpAlloc falls back to
            the other format rather than leaving none. */
         const int hiDance = wantHi || curHi == 1;
-        const int dance = hiDance || (f60 && want == 320 && curW != want);
+        const int dance = hiDance || curW == 400 || want == 400 || (f60 && want == 320 && curW != want);
         if (dance) P3DS_UpFree();
         setTargets(want, wantHi);
         if (dance && !P3DS_UpAlloc(curHi == 1)) {
           PSPNativeMemLog("[3DRES] scale targets did not fit next to the %s target, back to 1x", curHi == 1 ? "2x" : "1x");
           if (curHi == 1) { extern void P3DS_Toast(const char *); res3dFail = 1; P3DS_Toast("SHARP 3D: NO VRAM"); }
-          P3DS_UpFree(); setTargets(want, 0); P3DS_UpAlloc(0); }
+          if (want == 400) nativeFail = 1;
+          P3DS_UpFree(); setTargets(nativeFail && want == 400 ? 320 : want, 0); P3DS_UpAlloc(0); }
         if (f60 && dance) {
           extern void P3DS_GcRetryRightTarget(void);
           P3DS_GcRetryRightTarget();
@@ -539,6 +598,20 @@ void G3G_Begin(u32 nativeClear, unsigned clearDepth16, int stereo) {
            session ("my wide screen is not loading anymore"). After every 2x change the VRAM layout is new: try wide again. */
         if (hiDance && wideFail) { wideFail = 0; PSPNativeMemLog("[3DRES] wide view retried after the VRAM change"); } }
       if (sh && curHi == 1 && depth16 && !sm) { res3dFail = 1; PSPNativeMemLog("[3DRES] sharp 3D: only 16-bit depth fitted (the run 48 stripes), back to 1x"); { extern void P3DS_Toast(const char *); P3DS_Toast("SHARP 3D: NO MEMORY"); } setTargets(want, 0); { extern int P3DS_UpAlloc(int); P3DS_UpAlloc(0); } }
+      if (G3G_FieldHold == 1 && curW == 400) {
+          if (!heldField.data && C3D_TexInit(&heldField, 512, 256, GPU_RGBA8)) {
+              C3D_TexSetFilter(&heldField, GPU_NEAREST, GPU_NEAREST);
+              C3D_TexSetWrap(&heldField, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+          }
+          if (heldField.data) {
+              C3D_Tex tmp = heldField;
+              heldField = fieldTex[0][0];
+              fieldTex[0][0] = tmp;
+              G3G_FieldHold = 2;
+          } else G3G_FieldHold = 0;
+      }
+      G3G_NativeFrame = curW == 400;
+      G3G_NativeEyes = 0;
       wideFrame = curW == 320; hiFrame = curHi == 1; }
     if (P3DS_Fps60Active() && !P3DS_Fps60Skip && ok == 1 && curHi == 0 && !G3G_Async && G3G_WDepthOn() != 2 && midAlloc(eyes)) { G3G_MidRec = 1; krStart(NULL); }
 }
@@ -572,8 +645,8 @@ void G3G_TriClip(int eye, const float *c, const float *su, const float *sv, cons
     const float *L = lut255();
     for (int k = 0; k < 3; k++) {
         V *o = &vb[eye][vn[eye]++]; float x = c[4 * k], y = c[4 * k + 1], z = c[4 * k + 2], w = c[4 * k + 3];
-        o->x = x + (shiftPx ? shiftPx[k] / 128.0f * w : 0); if (wideFrame) o->x *= 0.8f;
-        o->y = hiFrame ? (G3G_FlipY ? y : -y) : G3G_FlipY ? (0.25f * w + 0.75f * y) : (-0.25f * w - 0.75f * y);  /* res3d: full-height 384 target */
+        o->x = x + (shiftPx ? shiftPx[k] / 128.0f * w : 0); o->x *= viewX();
+        o->y = viewY(y, w);  /* res3d: full-height 384 target */
         o->z = G3G_ZInv ? 0.5f * z - 0.5f * w : -0.5f * z - 0.5f * w; o->w = w;
         if (G3G_WDepth == 2 && w > 1e-6f) o->z /= w;   /* g3_wdepth: W-buffer mode wants the undivided depth (-d) */
         o->s = su[k]; o->t = G3G_TexFlip ? sv[k] : 1.0f - sv[k];
@@ -671,7 +744,7 @@ void G3G_StereoExpand(void) {
     G3T_VbLock();
     if (!__atomic_load_n(&stereoPending, __ATOMIC_ACQUIRE) || vn[0] > MAXV || bn[0] > MAXB) { G3T_VbUnlock(); return; }
     const u64 t0 = svcGetSystemTick();
-    const float scale = wideFrame ? 0.8f : 1.0f;
+    const float scale = viewX();
     const unsigned v0 = vn[1], b0 = bn[1];
     if (vn[0] > vn[1]) {
         memcpy(vb[1] + v0, vb[0] + v0, (vn[0] - v0) * sizeof(V));
@@ -708,8 +781,8 @@ void G3G_TriClip2(const float *c, const float *su, const float *sv, const u32 *c
             const float *L = lut255();
             for (int k = 0; k < 3; k++) {
                 V *o = &vb[0][vn[0]]; float x = c[4 * k], y = c[4 * k + 1], z = c[4 * k + 2], w = c[4 * k + 3];
-                o->x = x + shL[k] / 128.0f * w; if (wideFrame) o->x *= 0.8f;
-                o->y = hiFrame ? (G3G_FlipY ? y : -y) : G3G_FlipY ? (0.25f * w + 0.75f * y) : (-0.25f * w - 0.75f * y);
+                o->x = x + shL[k] / 128.0f * w; o->x *= viewX();
+                o->y = viewY(y, w);
                 o->z = G3G_ZInv ? 0.5f * z - 0.5f * w : -0.5f * z - 0.5f * w; o->w = w;
                 if (G3G_WDepth == 2 && w > 1e-6f) o->z /= w;
                 o->s = su[k]; o->t = G3G_TexFlip ? sv[k] : 1.0f - sv[k];
@@ -732,8 +805,8 @@ void G3G_TriClip2(const float *c, const float *su, const float *sv, const u32 *c
     const float *L = lut255();
     for (int k = 0; k < 3; k++) {
         V *o = &vb[0][vn[0]++], *q = &vb[1][vn[1]++]; float x = c[4 * k], y = c[4 * k + 1], z = c[4 * k + 2], w = c[4 * k + 3];
-        o->x = x + shL[k] / 128.0f * w; q->x = x + shR[k] / 128.0f * w; if (wideFrame) { o->x *= 0.8f; q->x *= 0.8f; }
-        o->y = hiFrame ? (G3G_FlipY ? y : -y) : G3G_FlipY ? (0.25f * w + 0.75f * y) : (-0.25f * w - 0.75f * y);
+        o->x = x + shL[k] / 128.0f * w; q->x = x + shR[k] / 128.0f * w; o->x *= viewX(); q->x *= viewX();
+        o->y = viewY(y, w);
         o->z = G3G_ZInv ? 0.5f * z - 0.5f * w : -0.5f * z - 0.5f * w; o->w = w;
         if (G3G_WDepth == 2 && w > 1e-6f) o->z /= w;
         o->s = su[k]; o->t = G3G_TexFlip ? sv[k] : 1.0f - sv[k];
@@ -764,8 +837,8 @@ void G3G_TriScreenShare(const float *sxL, const float *sy, const float *sz, cons
     float itw = tw ? 1.0f / tw : 0, ith = th ? 1.0f / th : 0; const float *L = lut255();
     for (int k = 0; k < 3; k++) {
         V *o = &vb[0][vn[0]]; float z = sz[k] / 65535.0f; if (z < 0) z = 0; if (z > 1) z = 1;
-        o->x = wideFrame ? (sxL[k] + 32.0f) / 160.0f - 1.0f : sxL[k] / 128.0f - 1.0f;
-        o->y = (G3G_FlipY ? 192.0f - sy[k] : sy[k]) / (hiFrame ? 96.0f : 128.0f) - 1.0f;
+        o->x = G3G_NativeFrame ? (sxL[k] + 72.0f) / 200.0f - 1.0f : wideFrame ? (sxL[k] + 32.0f) / 160.0f - 1.0f : sxL[k] / 128.0f - 1.0f;
+        o->y = ((G3G_FlipY ? 192.0f - sy[k] : sy[k]) + (G3G_NativeFrame ? 32.0f : 0.0f)) / (hiFrame ? 96.0f : 128.0f) - 1.0f;
         o->z = G3G_ZInv ? z - 1.0f : -z; o->w = 1.0f;
         o->s = su[k] * itw; o->t = G3G_TexFlip ? sv[k] * ith : 1.0f - sv[k] * ith;
         u32 c = col[k]; o->r = L[c & 255]; o->g = L[(c >> 8) & 255]; o->b = L[(c >> 16) & 255]; o->a = L[c >> 24];
@@ -786,7 +859,7 @@ void G3G_Tri(int eye, const float *sx, const float *sy, const float *sz, const f
     float itw = tw ? 1.0f / tw : 0, ith = th ? 1.0f / th : 0; const float *L = lut255();
     for (int k = 0; k < 3; k++) {
         V *o = &vb[eye][vn[eye]++]; float z = sz[k] / 65535.0f; if (z < 0) z = 0; if (z > 1) z = 1;
-        o->x = wideFrame ? (sx[k] + 32.0f) / 160.0f - 1.0f : sx[k] / 128.0f - 1.0f; o->y = (G3G_FlipY ? 192.0f - sy[k] : sy[k]) / (hiFrame ? 96.0f : 128.0f) - 1.0f; o->z = G3G_ZInv ? z - 1.0f : -z; o->w = 1.0f;
+        o->x = G3G_NativeFrame ? (sx[k] + 72.0f) / 200.0f - 1.0f : wideFrame ? (sx[k] + 32.0f) / 160.0f - 1.0f : sx[k] / 128.0f - 1.0f; o->y = ((G3G_FlipY ? 192.0f - sy[k] : sy[k]) + (G3G_NativeFrame ? 32.0f : 0.0f)) / (hiFrame ? 96.0f : 128.0f) - 1.0f; o->z = G3G_ZInv ? z - 1.0f : -z; o->w = 1.0f;
         o->s = su[k] * itw; o->t = G3G_TexFlip ? sv[k] * ith : 1.0f - sv[k] * ith;  /* run 17: billboards were upside down with 1-v */
         u32 c = col[k]; o->r = L[c & 255]; o->g = L[(c >> 8) & 255]; o->b = L[(c >> 16) & 255]; o->a = L[c >> 24];
     }
@@ -1046,6 +1119,18 @@ static void stripIssueTo(const void *color, u32 *tiles, u32 *out, int slim, int 
 }
 static void midStripIssue(const void *color, int eye, int sync) { stripIssueTo(color, midStripTiles, rbM[eye], fps60Strips(), sync); }
 static void midStripQueue(const void *color, int eye) { midStripIssue(color, eye, 1); }
+/* Native field. Each tiled row spans eight scanlines. The full eye is
+   centred in 400x256, so the visible rows are 8..247. Copy the DS centre
+   from memory rows 32..223 to 64..255 (gpucomp samples 255-y). */
+static void nativeCopy(int e, int mid, C3D_Tex *centre) {
+    u32 *src = tgt[e]->frameBuf.colorBuf;
+    const unsigned pitch = 400 * 8 * 4;
+    issueTexCopy(src, GX_BUFFER_DIM(pitch/16, 0), fieldTex[mid][e].data,
+                 GX_BUFFER_DIM(pitch/16, 112*2), pitch*32, GX_TRANSFER_RAW_COPY(1), 1);
+    if (centre) issueTexCopy(src + 32*400 + 72*8, GX_BUFFER_DIM(256*2, 144*2),
+                 (u32 *)centre->data + 64*256, GX_BUFFER_DIM(256*2, 0),
+                 256*192*4, GX_TRANSFER_RAW_COPY(1), 0);
+}
 /* Centre 256 columns of a 320-wide tiled target, into a 256x256 tiled texture. Same offsets as the old Sync call.
    (2026-11-17 run 920 A/B: skipping the 64 hidden rows saved nothing measurable, so the full copy stays.) */
 static void centreCopy(const void *color, void *dest, int sync) {
@@ -1174,10 +1259,10 @@ void G3G_End(u32 *outL, u32 *outR) {
             static unsigned nk; if (nk++ % 1800 == 0) PSPNativeMemLog("[GPU3D] fog_hole: coloured fog (rain/haze) with a translucent no-fog batch stays on the GPU fog unit (%u frames)", nk); }
         else if (fm == 1 && rs && !G3G_Async && !curHi && !depth16 && P3DS_FogHoleCfg() && fogHoleFrame()) { fm = 2;
             if (fogHoleN++ % 600 == 0) PSPNativeMemLog("[GPU3D] fog_hole: fog frame with a translucent no-fog batch (Dark Cave / Flash light) -> exact stencil fog (%u frames)", fogHoleN); }
-        if (fm == 2 && !drb[0]) { for (int e = 0; e < 2; e++) drb[e] = linearAlloc(320 * 256 * 4);
+        if (fm == 2 && !drb[0]) { for (int e = 0; e < 2; e++) drb[e] = linearAlloc(400 * 256 * 4);
             if (!drb[0] || !drb[1]) { for (int e = 0; e < 2; e++) { if (drb[e]) linearFree(drb[e]); drb[e] = NULL; }
                 if (fogCfg == 2) { PSPNativeMemLog("[GPU3D] fog3d: no linear memory, fog off"); fogCfg = 0; fm = 0; }
-                else { PSPNativeMemLog("[GPU3D] fog_hole: no linear memory (640 KiB), cave light fix off"); fogHoleV = 0; fm = 1; } } }
+                else { PSPNativeMemLog("[GPU3D] fog_hole: no linear memory (800 KiB), cave light fix off"); fogHoleV = 0; fm = 1; } } }
         /* 2026-11-05 (Nathan: Flash in a dark cave turned the whole screen black): Flash weather fogs the 3D black (FOG_COLOR 0,
            table all 127) while a 2D darkness layer with a lit hole covers the DS picture. After Flash (weather 12, FLASH_2) the game
            removes that layer and stops drawing the light sphere, but the fog registers stay the same, and here the fog then painted the
@@ -1194,7 +1279,7 @@ void G3G_End(u32 *outL, u32 *outR) {
     if (G3G_DirectCfg()) {
         if (!rs || !outL) dirWhy[0]++;
         else if (fogFrame == 2) dirWhy[1]++;
-        else if (G3G_Async || curHi != 0 || depthLin || (curW != 256 && !(curW == 320 && wideFrame))) dirWhy[2]++;
+        else if (G3G_Async || curHi != 0 || depthLin || (curW != 256 && !wideFrame && !G3G_NativeFrame)) dirWhy[2]++;
         else if (P3DS_GpuComposeCfg() != 2) dirWhy[3]++;
         else if (ruVerify) dirWhy[4]++;
         else if (wideFrame && !sharedTgt && P3DS_InField && fps60Pipe() && P3DS_Gc3DBlendRejects(PSPNative_GfxRegisters)) {
@@ -1207,7 +1292,7 @@ void G3G_End(u32 *outL, u32 *outR) {
                 PSPNativeMemLog("[GPU3D] wide CPU blend: skip centre texture copies; queue the eye readbacks together");
             }
         }
-        else if (wideFrame && !dirWideOk()) dirWhy[5]++;
+        else if ((wideFrame || G3G_NativeFrame) && !dirWideOk()) dirWhy[5]++;
         else direct = 1;
     }
     if (!direct) { if (dirValid) dirSync(); dirValid = dirPend = 0; }
@@ -1319,12 +1404,12 @@ void G3G_End(u32 *outL, u32 *outR) {
     slimFrame = direct && wideFrame && curHi == 0 && !r1xFrame && !sharedTgt && slimAlloc();   /* falls back to the full readback without memory */
     const int gtS = G3G_GpuTimeCfg() && direct && ++gtCnt % 30 == 0;
     const int scOn = 1;   /* state cache: always on since run 910's A/B (End -0.15..0.37 ms, same picture) */
-    const int sciC = G3G_ScissorCfg();
+    const int sciC = G3G_NativeFrame ? 0 : G3G_ScissorCfg();
     static unsigned sciWait;
     if (sciC && scisMode < 0 && direct && curHi == 0 && !r1xFrame && !sharedTgt && ++sciWait > 300) scisCalibrate(gpuRight);   /* not during boot */   /* run 911: !gpuRight kept it from ever running (stereo GPU right eye is on every frame) */
     const int scisOn = (sciC == 1 || (sciC == 2 && ((abFrames / 600) & 1))) && (scisMode == 0 || scisMode == 1) && direct && curHi == 0 && !r1xFrame && !sharedTgt;
     int gtFirst = 1; unsigned gtCur[6] = { 0 };
-    const float stereoScale = wideFrame ? 0.8f : 1.0f;
+    const float stereoScale = viewX();
     for (int ph = mid ? 0 : 1; ph < 2; ph++) {   /* fps60: ph 0 = the in-between frame (same vertices through the K shader), copied out before ph 1 draws the real one over it */
     for (int e = 0; e < eyes; e++) {
         if (gpuRight) {
@@ -1385,7 +1470,8 @@ void G3G_End(u32 *outL, u32 *outR) {
         if (fogFrame == 1) C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
         if (!ph) {   /* in-between frame: out of the target before the real frame clears it (same copies as the direct path below) */
             if (!pipe) {
-            if (wideFrame) { centreCopy(tgt[e]->frameBuf.colorBuf, midTex[e].data, 1);
+            if (G3G_NativeFrame) nativeCopy(e, 1, &midTex[e]);
+            else if (wideFrame) { centreCopy(tgt[e]->frameBuf.colorBuf, midTex[e].data, 1);
                 midStripQueue(tgt[e]->frameBuf.colorBuf, e); }
             else C3D_SyncTextureCopy((u32 *)rt[e].data, GX_BUFFER_DIM(8192 >> 4, 0), (u32 *)midTex[e].data, GX_BUFFER_DIM(8192 >> 4, 0), 256 * 256 * 4, GX_TRANSFER_RAW_COPY(1));
             }
@@ -1401,6 +1487,10 @@ void G3G_End(u32 *outL, u32 *outR) {
         for (int e = 0; e < eyes; e++) { centreCopy(tgt[e]->frameBuf.colorBuf, midTex[e].data, 0); midStripIssue(tgt[e]->frameBuf.colorBuf, e, 0); }
     }
     if (gtS && ph == 0) gtMark(gtCur, 2, &gtFirst);
+    }
+    if (G3G_NativeFrame) {
+        if (fogFrame != 2) for (int e = 0; e < eyes; e++) nativeCopy(e, 0, direct ? &dirTex[e] : NULL);
+        G3G_NativeEyes = eyes;
     }
     if (wideCpuBlend) {
         C3D_FrameSplit(0);
@@ -1465,7 +1555,7 @@ void G3G_End(u32 *outL, u32 *outR) {
     else if (direct) {   /* no wait, no readback: the compositor samples rt[e]. Textures this frame used stay alive until the next frame's FrameBegin has waited */
         pendRB = 0; for (unsigned i = 0; i < pendN && oldN < 512; i++) oldFree[oldN++] = pendFree[i]; pendN = 0;
         dirValid = dirPend = 1; dirEyes = eyes; dirKey[0] = outL; dirKey[1] = outR; dirOut = 1; dirDirect++;
-        dirWide = dirStrip = wideFrame; dirRb = wideFrame && !slimFrame; if (wideFrame) dirWideN++;   /* slim strips: no full readback queued, resolve queues its own */
+        dirWide = wideFrame || G3G_NativeFrame; dirStrip = wideFrame; dirRb = wideFrame && !slimFrame; if (wideFrame) dirWideN++;   /* slim strips: no full readback queued, resolve queues its own */
         abLast = scisOn; frN[abLast]++;
         if (mid) { midValid = 1; midEyes = eyes; midWide = wideFrame; }
         G3G_StripValid = wideFrame ? eyes : 0;   /* wide: G3G_DirectStrips() fills G3G_Strip before present */

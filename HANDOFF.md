@@ -3,6 +3,14 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Native wide experiment (2026-12-12, Azahar tested)
+
+L+R+Y > LOOK > Native wide (native_wide=1, default off). The live field uses a 400x256 target with eight hidden rows at each end. The 256x192 centre goes through DS composition at (72,24). Surrounding scenery comes from the matching 3D eye and frame. Patch 0316 expands both game box tests, so run bootstrap and the game step before linking. Allocation failure falls back to standard wide. The party and bag panels hold the previous left eye with the DS snapshot. Window masks, black wipes, fades, haze and grouped weather sprites extend outside the centre. OBJ windows and arbitrary DS overlays are not expanded.
+
+Checked the full game build and build guard. Azahar 2127.1 with a copied save reached Mahogany Town in mono, simulated stereo (stereo_fake=75) and CPU readback (gpu_direct3d=0). The final panel fix was retested in mono with party, bag, return, settings off/on and Route 42. The console DSP firmware was absent. Run python3 tools/test_native_wide.py for host coverage. Look for [NATIVE] and [3DRES] in log.txt. RGB565 is a valid fallback when RGBA8 does not fit.
+
+Still check on a New 3DS with the physical slider. Test battle entry/exit, interiors, edge scenery, cave lighting, rain, special wipes and performance. Keep the setting optional until tested.
+
 ## DexNav search (2026-12-08, hook 0313 + 0110 block v31, unbuilt)
 Finder card DEXNAV button (`ss3ds_pgmap.h` hit 10) toggles `gPg.dnOpen`; the slide-over panel is `pgDexNavPanel` (slide tick next to blGrabFrame in render3ds.cpp, taps via `pgDexNavHit`, data from `P3DS_DexNavInfo`), its START/STOP calls `P3DS_DexNavTap` in `platform/ss3ds_dexnav.h` (chain, best chains, `dexnav.txt` sidecar). Field side in the 0110 block: the spawn loop puts the searched species in the next visible spawn (`SS3DS_DexNavPick` in encounter_check.c checks the live land/surf table and picks the level), run/bike within 3 tiles = flee + chain lost, battle end 1/4 = chain +1, 5/6 = gone + chain lost (`P3DS_DexNavBattleEnd`), any other removal only frees the slot (`P3DS_DexNavGone` in `SS3DS_WildKill`). Details (IVs, egg move, held item slot) are decided at spawn in `P3DS_DexNavSpawned` and revealed within 4 tiles (`P3DS_DexNavNear`); hook 0313 calls `SS3DS_DexNavBoost` after the forced battle's wild Pokemon is made and applies exactly those. Per-species search level in dexnav.txt. Toasts must stay at most 23 characters (toastText[24]). Toggle Settings > BATTLE > DexNav search (`dexnav`, default ON, row 82 reused). Logs `[DEXNAV]`. Layout check: tools/dexnav_preview.cpp. If it breaks: set the row OFF; the 0313 hook is optional and logs "skipped".
 

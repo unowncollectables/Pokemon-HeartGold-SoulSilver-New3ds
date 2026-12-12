@@ -129,7 +129,7 @@ extern "C" {int G3G_Init(void);void*G3G_TexCreate(const u32*,unsigned,unsigned);
  void G3G_Tri(int,const float*,const float*,const float*,const float*,const float*,const u32*,void*,unsigned,unsigned,int,int,int,int,int,int,int);
  void G3G_TriScreenShare(const float*,const float*,const float*,const float*,const float*,const u32*,const float*,void*,unsigned,unsigned,int,int,int,int,int,int,int);
  int G3G_StereoGpuLeftOnly(void);
- void G3G_End(u32*,u32*);void G3G_DirectResolve(void);void G3G_DirectResolveWhy(int);void G3G_DirectInvalidate(void);void G3G_TexUpdate(void*,const u32*,unsigned,unsigned);int G3G_RbSyncOn(void);void G3G_TriClip(int,const float*,const float*,const float*,const u32*,void*,int,int,int,int,int,int,int,const float*);void G3G_TriClip2(const float*,const float*,const float*,const u32*,void*,int,int,int,int,int,int,int,const float*,const float*);void G3G_SetStereoShare(int);void G3G_StereoExpand(void);void G3G_StereoShareStats(unsigned*,unsigned*,unsigned*,unsigned*);void G3G_StereoPathStats(unsigned*,unsigned*);void G3G_StereoPathWhy(unsigned*,unsigned);void G3G_SetStereoGpu(int);int G3G_StereoGpuOn(void);int G3G_StereoPending(void);unsigned G3G_LastUs(void);unsigned G3G_LastExpandUs(void);extern int G3G_TexFlip,G3G_FlipY,G3G_ZInv,G3G_Async,G3G_Wide,G3G_CurFog,G3G_FogNoW;}
+ void G3G_End(u32*,u32*);void G3G_DirectResolve(void);void G3G_DirectResolveWhy(int);void G3G_DirectInvalidate(void);void G3G_TexUpdate(void*,const u32*,unsigned,unsigned);int G3G_RbSyncOn(void);void G3G_TriClip(int,const float*,const float*,const float*,const u32*,void*,int,int,int,int,int,int,int,const float*);void G3G_TriClip2(const float*,const float*,const float*,const u32*,void*,int,int,int,int,int,int,int,const float*,const float*);void G3G_SetStereoShare(int);void G3G_StereoExpand(void);void G3G_StereoShareStats(unsigned*,unsigned*,unsigned*,unsigned*);void G3G_StereoPathStats(unsigned*,unsigned*);void G3G_StereoPathWhy(unsigned*,unsigned);void G3G_SetStereoGpu(int);int G3G_StereoGpuOn(void);int G3G_StereoPending(void);unsigned G3G_LastUs(void);unsigned G3G_LastExpandUs(void);extern int G3G_TexFlip,G3G_FlipY,G3G_ZInv,G3G_Async,G3G_Wide,G3G_NativeFrame,G3G_CurFog,G3G_FogNoW;}
 /* g3_thr_texfence: refcount GPU tex pointers held by in-flight ring jobs. GetTexture must not free a pinned gt
    (that was the deep-queue white-water / ghost-billboard bug: LRU/re-decode freed a gt the worker still used). */
 enum{GT_PIN_N=128};
@@ -451,13 +451,13 @@ static void Tri(const GuVertex&a,const GuVertex&b,const GuVertex&c,Tex*tex,const
  /* stereo_gpu left-only: one screen write + dsh (right_sx-left_sx) so End stays on gpuRight — dual G3G_Tri
     would Expand and fill eye 1 (hw e8900f9 path flip after hard-clip / translucent). */
  if(gpuOn==1&&G3G_StereoGpuLeftOnly()){
-  const bool wide=gtCur?gtCur->wide:(G3G_Wide!=0);const float xl=wide?-32.0f:0.0f,xr=wide?288.0f:256.0f;
+  const bool wide=gtCur?gtCur->wide:(G3G_Wide!=0);const float xl=G3G_NativeFrame?-72.0f:wide?-32.0f:0.0f,xr=256-xl,yt=G3G_NativeFrame?-24.0f:0.0f;
   const GuVertex*o[3]={&a,&b,&c};float XL[3],XR[3],Y[3],Z[3],U[3],W[3],dsh[3];u32 C[3];
   for(int k=0;k<3;k++){float par=parOf(o[k]->z*(1.0f/65535.0f));float shL=parL?lockSh(0,sd,parL):-sd*par,shR=parL?lockSh(1,sd,parL):sd*par;
    XL[k]=o[k]->x+shL;XR[k]=o[k]->x+shR;dsh[k]=XR[k]-XL[k];Y[k]=o[k]->y;Z[k]=o[k]->z;U[k]=o[k]->u;W[k]=o[k]->v;C[k]=o[k]->color;}
   if(fmaxf(XL[0],fmaxf(XL[1],XL[2]))<xl&&fmaxf(XR[0],fmaxf(XR[1],XR[2]))<xl)return;
   if(fminf(XL[0],fminf(XL[1],XL[2]))>xr&&fminf(XR[0],fminf(XR[1],XR[2]))>xr)return;
-  if(fmaxf(Y[0],fmaxf(Y[1],Y[2]))<0||fminf(Y[0],fminf(Y[1],Y[2]))>192)return;
+  if(fmaxf(Y[0],fmaxf(Y[1],Y[2]))<yt||fminf(Y[0],fminf(Y[1],Y[2]))>192-yt)return;
   drawnTris++;
   void*gt=nullptr;unsigned tw=0,th=0;
   if(gtCur&&gtCur->hasTex){gt=gtCur->gt;tw=gtCur->tw;th=gtCur->th;}
@@ -468,7 +468,7 @@ static void Tri(const GuVertex&a,const GuVertex&b,const GuVertex&c,Tex*tex,const
   TriEye(v[0],v[1],v[2],tex,tp,blend,dwrite,dtest,eye<0?GPU3D::NativeFrame:frameR,eye<0?depth:depthR);}
 }
 static void TriEye(const GuVertex&a,const GuVertex&b,const GuVertex&c,Tex*tex,const G3SIM_TexImageParam_t&tp,bool blend,bool dwrite,unsigned dtest,u32*fb,u16*depth){
- if(gpuOn==1){const bool wide=gtCur?gtCur->wide:(G3G_Wide!=0);const float xl=wide?-32.0f:0.0f,xr=wide?288.0f:256.0f;if(fmaxf(a.x,fmaxf(b.x,c.x))<xl||fminf(a.x,fminf(b.x,c.x))>xr||fmaxf(a.y,fmaxf(b.y,c.y))<0||fminf(a.y,fminf(b.y,c.y))>192)return;drawnTris++;
+ if(gpuOn==1){const bool wide=gtCur?gtCur->wide:(G3G_Wide!=0);const float xl=G3G_NativeFrame?-72.0f:wide?-32.0f:0.0f,xr=256-xl,yt=G3G_NativeFrame?-24.0f:0.0f;if(fmaxf(a.x,fmaxf(b.x,c.x))<xl||fminf(a.x,fminf(b.x,c.x))>xr||fmaxf(a.y,fmaxf(b.y,c.y))<yt||fminf(a.y,fminf(b.y,c.y))>192-yt)return;drawnTris++;
   void*gt=nullptr;unsigned tw=0,th=0;
   if(gtCur&&gtCur->hasTex){gt=gtCur->gt;tw=gtCur->tw;th=gtCur->th;}
   else if(tex){if(!tex->gt&&!gtInWorker)tex->gt=G3G_TexCreate(tex->px,tex->w,tex->h);gt=tex->gt;tw=tex->w;th=tex->h;}
@@ -749,12 +749,16 @@ static unsigned BoxOut(const float*B,const float*M,float qwK,bool zp){
 #endif
  return fastBox(B,M,qwK,zp);
 }
+// G3G_Begin latches the target size after draining the previous frame's jobs.
+static float fieldYLimit(bool mid){
+ return (G3G_NativeFrame?1.25f:1.0f)*(mid?kMidEdge:1.0f);
+}
 static float qwKOf(const GJob&J){
- return ((J.wide?1.25f:1.0f)+(J.edgeFix&&J.sd?J.sd*(1.0f/128.0f):0.0f))*(J.mid?kMidEdge:1.0f);}
+ return ((G3G_NativeFrame?1.5625f:J.wide?1.25f:1.0f)+(J.edgeFix&&J.sd?J.sd*(1.0f/128.0f):0.0f))*(J.mid?kMidEdge:1.0f);}
 /* batch-level off-screen reject (g3_batchcull). Returns 1 if the whole batch is outside one clip plane. Fills chunkOff / chunked for the per-chunk skip. */
 static int CullBatch(const GJob&J,bool&chunked){
  const GuVertex*v=J.v;const unsigned n=J.n;const float *matrix=J.M;const float qwK=qwKOf(J);chunked=false;
- float mcM[16];if(J.mid){memcpy(mcM,J.M,sizeof mcM);for(int k=0;k<4;k++)mcM[4*k+1]*=1.0f/kMidEdge;matrix=mcM;}   /* fps60: clip y shrunk = the same rim top and bottom as qwK gives left and right */
+ float mcM[16];if(J.mid||G3G_NativeFrame){memcpy(mcM,J.M,sizeof mcM);for(int k=0;k<4;k++)mcM[4*k+1]*=1.0f/fieldYLimit(J.mid);matrix=mcM;}   /* fps60: clip y shrunk = the same rim top and bottom as qwK gives left and right */
  if(n>=(J.replay?9u:24u)&&P3DS_BatchCullCfg()){float(*cb)[6]=BoxesFor(v,n,J.replay && (!J.xfKey || J.xfKey==v));const bool zp=!J.wbuf;bcTested++;fastBatchOn=P3DS_FastBoundsCfg()!=0;if(fastBatchOn)fastPlanes.prepare(matrix,qwK,zp);
   const unsigned m=BoxOut(cb[0],matrix,qwK,zp);if(m){bcSkipB++;bcSkipT+=n/3;rejOut+=n/3;rejMask|=m;return 1;}
   if(n>kChunkV){const unsigned nc=(n+kChunkV-1)/kChunkV;for(unsigned c=0;c<nc;c++){const unsigned mc=BoxOut(cb[1+c],matrix,qwK,zp);chunkOff[c]=mc!=0;rejMask|=mc;}chunked=true;}}
@@ -767,7 +771,7 @@ struct XfTri{float c[12];u32 col[3];float su[3],sv[3];};
 struct XfSlot{const void*key;unsigned n,nTri,base,gen,cullFace;float M[16];};
 static XfSlot xfTab[XF_SLOTS];static XfTri xfArena[XF_TRIS];static unsigned xfArenaN,xfHits,xfMiss,xfStore,xfSkipHard;
 static inline unsigned xfHash(const void*p){return (unsigned)(((uintptr_t)p>>4)*2654435761u)>>24;}
-static inline unsigned xfGenOf(int sd,bool mid,bool wide,int cull){return ((unsigned)(sd&255))|((mid?1u:0u)<<8)|((wide?1u:0u)<<9)|((unsigned)(cull&3)<<10);}
+static inline unsigned xfGenOf(int sd,bool mid,bool wide,int cull){return ((unsigned)(sd&255))|((mid?1u:0u)<<8)|((wide?1u:0u)<<9)|((unsigned)(cull&3)<<10)|(G3G_NativeFrame?1u<<12:0u);}
 static inline unsigned xfGenNow(void){return xfGenOf(stereoSd,G3G_MidRec!=0,G3G_Wide!=0,cullFace);}
 static void xfClear(void){xfArenaN=0;for(unsigned i=0;i<XF_SLOTS;i++)xfTab[i].key=nullptr;}
 extern "C" void P3DS_SetG3XfCache(int v){g3XfCfg=v!=0;if(!g3XfCfg)xfClear();PSPNativeMemLog("[G3XF] g3_xfcache=%d from settings",g3XfCfg);}
@@ -821,7 +825,7 @@ static void GpuRawJ(const GJob&J0){
  const bool chunked=J.chunked;const u8*cmask=J.cmask;
  if(doProf){t1=svcGetSystemTick();prCull+=t1-t0;t0=t1;}
  /* Midpoint K is computed on the game thread at submit (gtFinishMid). Worker must not touch md* tables. */
- if(mid)G3G_MidK(J.hasK?J.K:nullptr);const float yK=mid?kMidEdge:1.0f;
+ if(mid)G3G_MidK(J.hasK?J.K:nullptr);const float yK=fieldYLimit(mid);
  if(doProf){t1=svcGetSystemTick();prPair+=t1-t0;t0=t1;}
  G3G_CurFog=J.fog;const int cullMode3d=J.cull3d;const G3SIM_TexImageParam_t tp=J.tp;
  bool translucent=(v[0].color>>24)<250||(J.hasTex&&(tp.textureFormat==1||tp.textureFormat==6));
