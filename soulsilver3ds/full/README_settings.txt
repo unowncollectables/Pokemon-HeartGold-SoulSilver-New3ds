@@ -62,6 +62,8 @@ PICTURE
                     ALL (2) adds 1:1 battles, menus, movies and DS touch screens.
                     Fixed pictures keep their 256x192 centre and any wide layout strips.
                     Margins use edge colours where available. Some screens have black borders.
+                    In ALL, battle buttons and HP boxes stay at 1:1. The extra border around
+                    Run and Cancel is decorative. Taps still use the original button area.
                     Only the 3D field shows extra scenery. Some effects end at the DS edges.
                     JOHTO panels, port settings and the catch overlay keep full-size controls.
                     Existing FIELD users can select ALL in LOOK and close settings with B.

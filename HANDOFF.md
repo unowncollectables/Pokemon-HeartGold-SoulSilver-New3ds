@@ -3,6 +3,14 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Native wide battle borders and field square (2026-12-13)
+
+On Route 42 the weather pass wrapped unused OAM entries (three 0x00c0 attributes) into an 8x8 tile at screen (8,152). Ignore those entries for both drawing and particle counts. The original tile could be black or colored depending on sprite memory.
+
+Native wide ALL keeps both battle screens at 1:1. The outer HP panel margins take their color from the clean ends of the strips. Command and move panels use the background rails and finish the Run and Cancel outlines below the last DS row. The extra four pixels are decorative. Touch mapping is unchanged.
+
+Verified with tools/test_native_wide.py and isolated Azahar using a copied save. Walked west from Mahogany to the Route 42 cave, checked the former square in 2D and stereo, entered a wild battle, tapped Fight, Cancel and Run and returned to the field. Hardware retest pending.
+
 ## Walking stutter in Mahogany Gym (2026-12-13)
 
 The hardware log on 7722d4c shows repeated 286–315 ms frames on map 396, spaced four frames running and eight walking, before festival 7 appeared in town. Both device logs had an active walking goal. Hook 0312 calls P3DS_TaskStep on each step. The old game thread rewrote tasks.txt for each progress change.

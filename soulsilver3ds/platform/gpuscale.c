@@ -434,7 +434,8 @@ void P3DS_SetWideHazeCfg(int v) { hazeCfg = v != 0; }
    pixels (including both 32px wide-layout strips) and continue background
    colours only. Never read a stale CPU centre on a direct GPU frame. */
 static C3D_Tex margins[5]; /* real L/bottom/R, then midpoint L/R */
-static int marginReady[5];
+extern int P3DS_InBattle;
+static int marginReady[5], marginCap[5];
 static u32 edgeColour(const u32 *p, int count, int step, int strip) {
     // A majority wins over a stray glyph or sprite. Average textured edges.
     u32 c = 0, r = 0, g = 0, b = 0;
@@ -455,18 +456,76 @@ static void marginLine(u32 *dst, int row, int x, u32 c) {
     dst[(x/8)*64 + (x&1) + (x&2)*2 + (x&4)*4 +
         (y&1)*2 + (y&2)*4 + (y&4)*8] = c;
 }
-static void marginPixels(u32 *dst, const u32 *centre, const u32 *strip) {
+/* Match the bottom screen's prescale target when VRAM forced RGB565.
+   Otherwise even a flat background has a faint seam along the DS edge. */
+static u32 panelColour(u32 src) {
+    u32 c = __builtin_bswap32(src);
+    if (upFmt16 == 1) {
+        c &= 0xf8fcf800u;
+        c |= ((c >> 5) & 0x07000700u) | ((c >> 6) & 0x00030000u);
+    }
+    return c | 255u;
+}
+/* The battle command and move panels leave a narrow background rail at
+   x=0 and 255. The selection cursor can cover either rail. Use the clean
+   ends of the middle band and keep the original top/bottom gradients. */
+static int battlePanel(const u32 *src) {
+    const u32 rim = src[0], body = src[20*256];
+    if (rim == body) return 0;
+    for (int x = 0; x <= 255; x += 255) {
+        if (src[x] != rim || src[191*256+x] != rim ||
+            src[20*256+x] != body || src[171*256+x] != body) return 0;
+    }
+    return 1;
+}
+/* RUN and CANCEL end at the last DS row. Finish just the outline in the
+   margin using the button's own four edge colours. No new touch area. */
+static int battleCap(u32 *dst, const u32 *line) {
+    int left = 0;
+    while (left < 128 && line[left] == line[0]) ++left;
+    if (left < 4 || left > 120 || line[left] != line[left+1] ||
+        line[left+2] == line[left] || line[left+3] == line[left+2]) return 0;
+    for (int x = 0; x < 128; ++x) {
+        if (line[x] != line[255-x] || (x > left+3 && line[x] != line[left+3])) return 0;
+    }
+    static const int inset[] = {0, 1, 2, 4};
+    for (int y = 0; y < 4; ++y) for (int x = 0; x < 128; ++x) {
+        int d = x - left - inset[y];
+        if (d > 3-y) d = 3-y;
+        u32 c = panelColour(line[d < 0 ? 0 : left+d]);
+        marginLine(dst, 4+y, x, c);
+        marginLine(dst, 4+y, 255-x, c);
+    }
+    return 1;
+}
+static int marginPixels(u32 *dst, const u32 *centre, const u32 *strip, int battle, int bottom) {
+    if (battle && bottom && centre && battlePanel(centre)) {
+        for (int y = 0; y < 192; ++y) {
+            int row = y >= 20 && y < 172 ? 20 : y;
+            u32 c = panelColour(centre[row*256]);
+            marginLine(dst, 0, y, c);
+            marginLine(dst, 1, y, c);
+        }
+        marginLine(dst, 2, 0, panelColour(centre[0]));
+        marginLine(dst, 3, 0, panelColour(centre[191*256]));
+        return battleCap(dst, centre + 191*256);
+    }
     for (int side = 0; side < 2; ++side) {
         for (int y = 0; y < 192; ++y) {
             const u32 *p = strip ? strip + y*64 + (side ? 48 : 0)
                                  : centre + y*256 + (side ? 240 : 0);
-            marginLine(dst, side, y, edgeColour(p, 16, 1, strip != NULL));
+            // Only two clear pixels separate a wide HP box name from the edge.
+            int outer = side ? 15 : 0;
+            u32 c = battle && strip && p[outer] == p[outer ^ 1]
+                  ? (p[outer] | 255u) : edgeColour(p, 16, 1, strip != NULL);
+            marginLine(dst, side, y, c);
         }
         int y = side ? 191 : 0;
         u32 c = centre ? edgeColour(centre + y*256, 64, 4, 0)
                        : edgeColour(strip + y*64, 64, 1, 1);
         marginLine(dst, 2+side, 0, c);
     }
+    return 0;
 }
 static void marginQuad(int x0, int y0, int x1, int y1, int row) {
     const float v = (row + 0.5f) / 8, a = row < 2 ? 0 : 0.5f/256;
@@ -489,7 +548,7 @@ static void drawMargins(int i, const u32 *centre, const u32 *strip, int fresh) {
             C3D_TexSetFilter(texEdge, GPU_NEAREST, GPU_NEAREST);
             C3D_TexSetWrap(texEdge, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
         }
-        marginPixels(texEdge->data, centre, strip);
+        marginCap[index] = marginPixels(texEdge->data, centre, strip, P3DS_InBattle, i == 1);
         C3D_TexFlush(texEdge);
         marginReady[index] = 1;
     }
@@ -500,6 +559,15 @@ static void drawMargins(int i, const u32 *centre, const u32 *strip, int fresh) {
     marginQuad(w-gutter,24,w,216,1);
     marginQuad(0,0,w,24,2);
     marginQuad(0,216,w,240,3);
+    if (marginCap[index]) {
+        // Rows 4..7 of the margin texture are already in screen order.
+        C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
+        C3D_ImmSendAttrib(32,216,0,0);  C3D_ImmSendAttrib(0,0.5f,0,0);
+        C3D_ImmSendAttrib(32,220,0,0);  C3D_ImmSendAttrib(0,1,0,0);
+        C3D_ImmSendAttrib(288,216,0,0); C3D_ImmSendAttrib(1,0.5f,0,0);
+        C3D_ImmSendAttrib(288,220,0,0); C3D_ImmSendAttrib(1,1,0,0);
+        C3D_ImmDrawEnd();
+    }
 }
 static void drawStrips(C3D_RenderTarget *t, int eye, int native, const u32 *centre) {
     const u32 *src = P3DS_WideStrip[eye]; if (!src) return;
@@ -790,7 +858,7 @@ static void topTxDraw(C3D_RenderTarget *t, float fx, float fy, float fw, float f
    shows an in-between picture one V-blank before the real one. Only in the overworld, only when the tick's picture stays on the GPU
    (GPU 3D direct + direct screen); any other tick is presented exactly as before. If ticks keep taking longer than two V-blanks with it
    on, it rests for a while by itself (longer each time) and says so in the log. ---- */
-extern int P3DS_InField, P3DS_InBattle; extern unsigned G3G_MidWhy[6];
+extern int P3DS_InField; extern unsigned G3G_MidWhy[6];
 static int f60Cfg = -1, f60Did; static unsigned f60Phase, f60Pause, f60Ov = 6000, f60MidUs;
 static unsigned f60FlipLate, f60FlipN, f60FlipUs, f60LateTotal, f60DownTotal;
 static int gZoomSet; static float gFill[4];

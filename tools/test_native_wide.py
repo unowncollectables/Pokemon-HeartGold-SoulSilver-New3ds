@@ -134,6 +134,17 @@ int main(){
  assert(!P3DS_NativeEdges(tex,1));
  wideWeather();
  assert(P3DS_WeatherOn && P3DS_WeatherObj[24] && P3DS_WeatherObj[32]);
+ // Field OAM clear pattern, with a nonempty tile and a black palette.
+ // These entries used to wrap into the left margin at x=8, y=152.
+ for(int i=0;i<128;i++)o[4*i]=o[4*i+1]=o[4*i+2]=0xc0;
+ memset(GPU::VRAMFlat_AOBJ+192*32,0x22,32);
+ assert(!P3DS_NativeEdges(tex,0));
+ // Three nearby sprites cannot borrow a fourth from parked entries.
+ for(int i=0;i<3;i++)o[4*i]=i*8;
+ assert(!P3DS_NativeEdges(tex,0));
+ o[12]=24;
+ assert(P3DS_NativeEdges(tex,0));
+ assert(pixel(8,24)==0x000000ffu && !pixel(8,152));
  // A window hiding BG0 at the top left extends over the corner only.
  reg16(0)=0x2000;reg16(0x40)=20;reg16(0x44)=16;
  reg16(0x48)=0;reg16(0x4a)=63;
@@ -233,11 +244,12 @@ fixed = r"""
 #include <stdint.h>
 #include <stddef.h>
 typedef uint32_t u32;
-static int P3DS_NativeBottom, mode = 1;
+static int P3DS_NativeBottom, upFmt16, mode = 1;
 static int P3DS_ScaleMode(void) { return mode; }
 """ + function(main, 'int P3DS_MapTouch(') + '\n' + '\n'.join(
     function(scale, sig) for sig in ('static u32 edgeColour(', 'static void marginLine(',
-                                     'static void marginPixels(', 'static unsigned cadenceSample(')
+                                     'static u32 panelColour(', 'static int battlePanel(', 'static int battleCap(',
+                                     'static int marginPixels(', 'static unsigned cadenceSample(')
 ) + r"""
 static u32 readTile(const u32 *p, int x, int row) {
     unsigned y = 7-row, n = 64*(x/8);
@@ -269,17 +281,52 @@ int main(void) {
         for (int i=0;i<64;i++) strips[j*64+i]=((u32)j<<24) | (i<32 ? 0x1122ff : 0x3344ff);
         strips[j*64]=0xffffffff;
     }
-    marginPixels(out+1,src,NULL);
+    marginPixels(out+1,src,NULL,0,0);
     for (int j=0;j<192;j++) for(int side=0;side<2;side++)
         assert(readTile(out+1,j,side)==0x112233ff);
-    marginPixels(out+1,src,strips);
+    marginPixels(out+1,src,strips,0,0);
     for (int j=0;j<192;j++) {
         assert(readTile(out+1,j,0)==strips[j*64+1]);
         assert(readTile(out+1,j,1)==strips[j*64+63]);
     }
     assert(readTile(out+1,0,2)==0x112233ff && readTile(out+1,0,3)==0x112233ff);
-    marginPixels(out+1,NULL,strips);
+    marginPixels(out+1,NULL,strips,0,0);
     assert((readTile(out+1,0,3)>>24)==(191*63+255)/64);
+    // Text must not bleed past the two clean pixels on either HP panel.
+    for (int j=0;j<64;j++) strips[j]=0x494949ff;
+    strips[0]=strips[1]=0xe3e3e3ff;
+    strips[62]=strips[63]=0xbababaff;
+    assert(!marginPixels(out+1,NULL,strips,1,0));
+    assert(readTile(out+1,0,0)==0xe3e3e3ff && readTile(out+1,0,1)==0xbababaff);
+    upFmt16=1;
+    assert(panelColour(0xd3fbeb)==0xeffbd6ff);
+    assert(panelColour(0x715941)==0x425973ff);
+    upFmt16=0;
+    assert(panelColour(0xd3fbeb)==0xebfbd3ff);
+    // Both battle tabs, with a cursor over one side and buttons near both.
+    for (int left=9;left<=89;left+=80) {
+        for (int j=0;j<192;j++) {
+            u32 c=j<16 || j>=176 ? 0x84db84 : j<20 || j>=172 ? 0xa5ebad : 0xd6fbef;
+            src[256*j]=src[256*j+255]=c;
+        }
+        src[30*256]=0xff;
+        u32 *last=src+256*191;
+        for (int j=0;j<128;j++) last[j]=last[255-j]=
+            j<left ? 0x84db84 : j<left+2 ? 0x424142 : j==left+2 ? 0xffffff : 0x735942;
+        assert(marginPixels(out+1,src,NULL,1,1));
+        for (int j=0;j<2;j++) {
+            assert(readTile(out+1,30,j)==0xeffbd6ff);
+            assert(readTile(out+1,17,j)==0xadeba5ff);
+            assert(readTile(out+1,0,2+j)==0x84db84ff);
+        }
+        assert(readTile(out+1,128,4)==0x425973ff);
+        assert(readTile(out+1,128,5)==0xffffffff);
+        assert(readTile(out+1,128,7)==0x424142ff);
+        assert(readTile(out+1,left,7)==0x84db84ff);
+        last[128]=0;
+        assert(!marginPixels(out+1,src,NULL,1,1));
+        assert(!marginPixels(out+1,src,NULL,0,1));
+    }
     assert(out[0]==0xdeadbeef && out[256*8+1]==0xdeadbeef);
     assert(cadenceSample(300000,0)==100000);
     assert(cadenceSample(36000,1)==36000);
