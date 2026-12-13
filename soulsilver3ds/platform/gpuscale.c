@@ -679,7 +679,7 @@ static void ovDraw(C3D_RenderTarget *t, int nativeBot) {
     C3D_TexBind(0, &ovTex);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
     for (int i = 0; i < n && i < 96; i++) { const P3DS_OvRect *r = &P3DS_OvRects[i];
-        // In ALL the standalone Mobile PC chip follows its party footer.
+        // At 1:1 the standalone Mobile PC chip follows its party footer.
         // Port panels keep the atlas at its original 320x240 coordinates.
         float x0 = r->dx, y0 = r->dy, x1 = x0 + r->w, y1 = y0 + r->h;
         if (nativeBot) {

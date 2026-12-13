@@ -1242,6 +1242,21 @@ static int nativeWideCfg(){
   PSPNativeMemLog("[NATIVE] native_wide=%d",P3DS_NativeWide);}
  return P3DS_NativeWide;
 }
+static int bottom1xV=-1;
+static int bottom1xCfg(){
+ if(bottom1xV<0){
+  bottom1xV=P3DS_CfgInt("bottom_1x",0)==1;
+  PSPNativeMemLog("[NATIVE] bottom_1x=%d",bottom1xV);
+ }
+ return bottom1xV;
+}
+// Bit 0 selects the fixed 1x top. Bit 1 selects the centred DS touch
+// surface. Port panels already render their controls at 320x240.
+static int nativeScreenMask(int topMode,int wide,int scale,int field,int bottom1x,int panel){
+ const int top=topMode==2&&wide>0&&scale==1&&!field;
+ const int bottom=bottom1x&&scale!=0&&!panel;
+ return top|(bottom<<1);
+}
 extern "C" { int P3DS_InField; int P3DS_WideCull; extern int G3G_Wide,G3G_StripValid; extern u32 G3G_Strip[2][64*192]; extern const u32 *P3DS_WideStrip[2]; }
 extern "C" unsigned long long P3DS_SpkRomTicks,P3DS_SpkTexTicks,P3DS_SpkGetTexTicks;extern "C" unsigned P3DS_SpkRomBlocks,P3DS_SpkTexN;
 /* per-vertex parallax amount for g3soft at frame start (DS px per eye); 0 = mono */
@@ -1523,19 +1538,20 @@ static const MItem mItems[]={
  {"TOWN LIFE","town_life",5,{"OFF","ALL","SHOPS","PARTNER","FESTIVALS"}},
  /* 2026-12-08 daily and weekly tasks (hook 0312, tasks.c): rotating goals shown on the achievements list, paid in bag items. Default ON. */
  {"DAILY TASKS","daily_tasks",4,{"OFF","ON","TEST","SYNC"}},
+ {"BOTTOM SIZE","bottom_1x",2,{"FULL","1:1"}},
 };
 #define MENU_N ((int)(sizeof mItems/sizeof mItems[0]))
 extern "C" {int P3DS_B2Cfg(void);void P3DS_B2SetCfg(int);}
 extern "C" {void P3DS_PresentDeferSettle(void);int G3G_GpuTimeCfg(void);void G3G_SetGpuTime(int);void G3G_AbComposeWait(unsigned);}
 extern "C" {int P3DS_GpuBlendCfg(void);void P3DS_SetGpuBlendCfg(int);}
-enum{kGtsPickerItem=MENU_N-31,kWideLayItem=MENU_N-30,kG3ThrItem=MENU_N-29,kFps60Item=MENU_N-28,kFps60PipeItem=MENU_N-27,kFps60HoldItem=MENU_N-26,kFps60StripsItem=MENU_N-25,kFps60VramItem=MENU_N-24,kFps60AreaItem=MENU_N-23,kG3XfItem=MENU_N-22,kG3ProfItem=MENU_N-21,kG3WakeItem=MENU_N-20,kG3FastXfItem=MENU_N-19,kG3TexFenceItem=MENU_N-18,kG3TexSafeItem=MENU_N-17,kG3StereoShareItem=MENU_N-16,kPresentPaceItem=MENU_N-15,kG3FrontOvItem=MENU_N-14,kG3StereoGpuItem=MENU_N-13,kG3FrontBgItem=MENU_N-12,kGpuTimeItem=MENU_N-11,kFastTabsItem=MENU_N-10,kSharpGameItem=MENU_N-9,kMobilePcItem=MENU_N-8,kMobilePcDevItem=MENU_N-7,kMobilePcPreviewItem=MENU_N-6,kSlot2Item=MENU_N-5,kB2Item=MENU_N-4,kHandlesItem=MENU_N-3,kTownLifeItem=MENU_N-2,kTasksItem=MENU_N-1};
+enum{kGtsPickerItem=MENU_N-32,kWideLayItem=MENU_N-31,kG3ThrItem=MENU_N-30,kFps60Item=MENU_N-29,kFps60PipeItem=MENU_N-28,kFps60HoldItem=MENU_N-27,kFps60StripsItem=MENU_N-26,kFps60VramItem=MENU_N-25,kFps60AreaItem=MENU_N-24,kG3XfItem=MENU_N-23,kG3ProfItem=MENU_N-22,kG3WakeItem=MENU_N-21,kG3FastXfItem=MENU_N-20,kG3TexFenceItem=MENU_N-19,kG3TexSafeItem=MENU_N-18,kG3StereoShareItem=MENU_N-17,kPresentPaceItem=MENU_N-16,kG3FrontOvItem=MENU_N-15,kG3StereoGpuItem=MENU_N-14,kG3FrontBgItem=MENU_N-13,kGpuTimeItem=MENU_N-12,kFastTabsItem=MENU_N-11,kSharpGameItem=MENU_N-10,kMobilePcItem=MENU_N-9,kMobilePcDevItem=MENU_N-8,kMobilePcPreviewItem=MENU_N-7,kSlot2Item=MENU_N-6,kB2Item=MENU_N-5,kHandlesItem=MENU_N-4,kTownLifeItem=MENU_N-3,kTasksItem=MENU_N-2,kBottomSizeItem=MENU_N-1};
 extern "C" {int P3DS_G3ThreadCfg(void);void P3DS_SetG3Thread(int);int P3DS_G3XfCacheCfg(void);void P3DS_SetG3XfCache(int);int P3DS_G3ProfCfg(void);void P3DS_SetG3Prof(int);int P3DS_G3WakeCfg(void);void P3DS_SetG3Wake(int);int P3DS_G3ThrCheckCfg(void);void P3DS_SetG3ThrCheck(int);int P3DS_G3FastXformCfg(void);void P3DS_SetG3FastXform(int);int P3DS_G3TexFenceCfg(void);void P3DS_SetG3TexFence(int);int P3DS_G3TexSafeCfg(void);void P3DS_SetG3TexSafe(int);int P3DS_G3StereoShareCfg(void);void P3DS_SetG3StereoShare(int);int P3DS_PresentPaceCfg(void);void P3DS_SetPresentPace(int);int P3DS_G3FrontOvCfg(void);void P3DS_SetG3FrontOv(int);int P3DS_G3StereoGpuCfg(void);void P3DS_SetG3StereoGpu(int);int P3DS_G3FrontBgCfg(void);void P3DS_SetG3FrontBg(int);}
 /* fps60 (g3gpu.c, gpucomp.c, gpuscale.c): in-between pictures for the overworld */
 extern "C"{int P3DS_Fps60Scene(void);int P3DS_Fps60FieldCfg(void);int P3DS_Fps60BattleCfg(void);void P3DS_SetFps60Battle(int);int P3DS_Fps60Cfg(void);void P3DS_SetFps60(int);int P3DS_Fps60Active(void);void P3DS_Fps60Tick(unsigned,unsigned,unsigned,int,int,unsigned,unsigned);int G3G_MidReady(void);void*G3G_MidTex(int);int G3G_MidStrip(int,u32*);void G3G_SetFps60Pipe(int);void G3G_SetFps60Hold(int);void G3G_SetFps60Strips(int);void P3DS_SetFps60Vram(int);void P3DS_SetFps60Area(int);void P3DS_Fps60Area(unsigned,int);int G3G_FpsHold(void);
  u32*P3DS_GpuMidStripBuffer(int);int P3DS_GpuPresentMid(void*,void*,const u32*,const u32*,int,int);}
 static int gWlDone; /* this frame's top picture and strips came from the wide layout compose (fades already in them) */
 extern "C" {extern const char*P3DS_WideScreenName;extern int P3DS_WideShow[2];int P3DS_WideLayoutsOn(void);void P3DS_SetWideLayouts(int);int P3DS_WideGetParts(int,short*);}
-enum{kGpuBlendItem=72};enum{kSharpItem=117};enum{kAchToastItem=118};enum{kMenuGreyItem=119};enum{kPanelPartyItem=120};enum{kPanelLiveItem=121};enum{kBreedItem=125};enum{kEventAnyItem=129};enum{kContestItem=133};enum{kSteadyItem=130};enum{kEvenItem=131};enum{kBatchCullItem=126};enum{kGcDirectItem=127};enum{kMenuBtnItem=73,kWideBattleItem=74,kWDepthItem=75,kBottomMenuItem=76,kWCpuItem=77,kSelectResetItem=78,kSkipIntroItem=79,kWideScreensItem=80,kSmoothItem=81,kBottomMapItem=82,kBottomLayoutItem=83,kPgKantoItem=84,kVolumeItem=85,kLimiterItem=86,kStallFadeItem=87,kGcNfItem=88,kDirectItem=89,kBottomHdItem=90,kWideDexItem=91,kWidePcItem=92,kWirelessItem=93,kFpsTweakItem=94,kWideBoxItem=95,kDcSkipItem=96,kWildVisItem=97,kWildLastItem=101,kFogHoleItem=102,kHuntItem=103,kRateItem=104,kBattItem=105,kRibbonItem=106,kCelebItem=107,kUnionGuardItem=108,kSaveExportItem=109,kTrackerItem=110,kHintItem=111,kPgExtrasItem=112,kPmItem=113,kAutoRunItem=114,kSprDepthItem=115,kBumpItem=116};enum{kHuntStatsItem=123};enum{kWildAliveItem=128};enum{kPgFindItem=124};enum{kFlyTapItem=132};enum{kMapZoomItem=140};enum{kRoamSprItem=141};static_assert(kBumpItem==116&&kSharpItem==117&&kAchToastItem==118&&kMenuGreyItem==119&&kPanelPartyItem==120&&kPanelLiveItem==121&&kMapZoomItem==140&&kRoamSprItem==141&&kHuntStatsItem==MENU_N-53&&kPgFindItem==MENU_N-52&&kBreedItem==MENU_N-51&&kBatchCullItem==MENU_N-50&&kGcDirectItem==MENU_N-49&&kWildAliveItem==MENU_N-48&&kEventAnyItem==MENU_N-47&&kSteadyItem==MENU_N-46&&kEvenItem==MENU_N-45&&kFlyTapItem==MENU_N-44&&kContestItem==MENU_N-43,"rows moved");static int pmV=-1;extern "C" int P3DS_PmShortcutsCfg(void){if(pmV<0){pmV=P3DS_CfgInt("pm_shortcuts",0)!=0;PSPNativeMemLog("[PMENU] pm_shortcuts=%d",pmV);}return pmV;}extern "C" {int P3DS_FogHoleCfg(void);void P3DS_SetFogHole(int);}
+enum{kGpuBlendItem=72};enum{kSharpItem=117};enum{kAchToastItem=118};enum{kMenuGreyItem=119};enum{kPanelPartyItem=120};enum{kPanelLiveItem=121};enum{kBreedItem=125};enum{kEventAnyItem=129};enum{kContestItem=133};enum{kSteadyItem=130};enum{kEvenItem=131};enum{kBatchCullItem=126};enum{kGcDirectItem=127};enum{kMenuBtnItem=73,kWideBattleItem=74,kWDepthItem=75,kBottomMenuItem=76,kWCpuItem=77,kSelectResetItem=78,kSkipIntroItem=79,kWideScreensItem=80,kSmoothItem=81,kBottomMapItem=82,kBottomLayoutItem=83,kPgKantoItem=84,kVolumeItem=85,kLimiterItem=86,kStallFadeItem=87,kGcNfItem=88,kDirectItem=89,kBottomHdItem=90,kWideDexItem=91,kWidePcItem=92,kWirelessItem=93,kFpsTweakItem=94,kWideBoxItem=95,kDcSkipItem=96,kWildVisItem=97,kWildLastItem=101,kFogHoleItem=102,kHuntItem=103,kRateItem=104,kBattItem=105,kRibbonItem=106,kCelebItem=107,kUnionGuardItem=108,kSaveExportItem=109,kTrackerItem=110,kHintItem=111,kPgExtrasItem=112,kPmItem=113,kAutoRunItem=114,kSprDepthItem=115,kBumpItem=116};enum{kHuntStatsItem=123};enum{kWildAliveItem=128};enum{kPgFindItem=124};enum{kFlyTapItem=132};enum{kMapZoomItem=140};enum{kRoamSprItem=141};static_assert(kBumpItem==116&&kSharpItem==117&&kAchToastItem==118&&kMenuGreyItem==119&&kPanelPartyItem==120&&kPanelLiveItem==121&&kMapZoomItem==140&&kRoamSprItem==141&&kHuntStatsItem==MENU_N-54&&kPgFindItem==MENU_N-53&&kBreedItem==MENU_N-52&&kBatchCullItem==MENU_N-51&&kGcDirectItem==MENU_N-50&&kWildAliveItem==MENU_N-49&&kEventAnyItem==MENU_N-48&&kSteadyItem==MENU_N-47&&kEvenItem==MENU_N-46&&kFlyTapItem==MENU_N-45&&kContestItem==MENU_N-44,"rows moved");static int pmV=-1;extern "C" int P3DS_PmShortcutsCfg(void){if(pmV<0){pmV=P3DS_CfgInt("pm_shortcuts",0)!=0;PSPNativeMemLog("[PMENU] pm_shortcuts=%d",pmV);}return pmV;}extern "C" {int P3DS_FogHoleCfg(void);void P3DS_SetFogHole(int);}
 enum{kDexNavItem=82};static_assert(kDexNavItem==kBottomMapItem,"DexNav reuses the retired BOTTOM MAP row");extern "C" {int P3DS_DexNavCfg(void);void P3DS_DexNavSetCfg(int);void P3DS_DexNavTap(int);} /* ss3ds_dexnav.h (hook 0313) */
 extern "C" {extern volatile int P3DS_AudioGainV,P3DS_AudioLimiterV,P3DS_AudioStallFadeV;void P3DS_SetAudioGain(int);void P3DS_SetAudioLimiter(int);void P3DS_SetAudioStallFade(int);}
 static const int kVolGain[7]={4,5,6,7,8,9,10};
@@ -1631,6 +1647,7 @@ extern "C" int P3DS_AmbientWeatherCfg(void) {
     return ambientWeatherV;
 }
 static int menuGet(int i){
+ if(i==kBottomSizeItem)return bottom1xCfg();
  if(i==kDexNavItem)return P3DS_DexNavCfg();
  if(i==kB2Item)return P3DS_B2Cfg();
  if(i==kSlot2Item)return P3DS_Slot2Cfg();
@@ -1671,6 +1688,13 @@ static int menuGet(int i){
  case 16:return P3DS_FollowerSlotCfg();case 17:return P3DS_FollowerTalkCfg();case 18:return menuAudioCfg();case 19:return gcStereoCfg();case 20:return stereo2dCfg();case 21:return P3DS_WideHazeCfg();case 22:return fastTextIdx(P3DS_FastTextCfg());case 23:return P3DS_ReusableTMsCfg();case 24:return P3DS_CheatNoEncCfg();case 25:return repelPrompt();case 26:return sumIvCfg();}return 0;}
 extern "C" int P3DS_SaveExport(void);
 static void menuSet(int i,int v){
+ if(i==kBottomSizeItem){
+  bottom1xV=v==1;
+  P3DS_CfgWrite(mItems[i].key,bottom1xV);
+  BLINV;
+  PSPNativeMemLog("[NATIVE] settings bottom_1x=%d",bottom1xV);
+  return;
+ }
  if(i==kDexNavItem){P3DS_DexNavSetCfg(v);BLINV;return;}
  if(i==kB2Item){P3DS_B2SetCfg(v);BLINV;return;}
  if(i==kSlot2Item){P3DS_Slot2SetCfg(v);BLINV;return;}
@@ -1899,7 +1923,8 @@ static const char*const kTabNm[kTotalTabs]={"LOOK","BATTLE","PLAY","SYSTEM","DEB
    Tap to Fly ON, Pokedex finder ON, Party in panel ON,
    Visible wild Pokemon ON, Alive wild Pokemon ON + TOWNS, Move type hint ON, Damage check ON, Roamer + breeding tracker ON, IV/EV on summary ON, Special date effects ON. */
 static const SAppTab kTabs[kTotalTabs]={
- {6,{{2,"Native wide","FIELD shows more scenery at 1x. ALL adds battles, menus and DS touch screens."},
+ {7,{{2,"Native wide","Top screen only. FIELD shows more scenery at 1x. ALL adds battles and menus."},
+     {kBottomSizeItem,"Bottom size","FULL fills the touch screen with sharp scaling. 1:1 centers the original DS pixels. Johto panels stay full size."},
      {9,"Camera zoom","Overworld camera distance. 0 is the original; minus is closer, plus is farther."},
      {kAmbientWeatherItem,"Ambient weather","Weekly seasons bring showers, snow and mist. Tap WX on the Johto map for the seasonal forecast."},
      {kSeasonalTreesItem,"Seasonal trees","Changes common outdoor tree colors. Applies when the area reloads."},
@@ -2259,7 +2284,7 @@ static void cyTick(u32 kh){if(cy.release&&!cy.open){const u32 m=KEY_A|KEY_B|KEY_
    move button. Same data and chart as before (hintMult); only the drawing changed. Falls back to the old 3x5 badge when the sharp text layer is off. */
 static SBtxList*hintTx;static unsigned hintLogN;
 // The move labels must use the same DS pixels as their buttons in ALL.
-static bool hintSharpBegin(u32*img){if((nativeWideCfg()==2&&wideCfg>0&&P3DS_ScaleMode()==1)||!btxMode())return false;if(!hintTx)hintTx=(SBtxList*)calloc(1,sizeof(SBtxList));if(!hintTx)return false;btxBegin(*gBtx,img);return true;}
+static bool hintSharpBegin(u32*img){if(bottom1xCfg()||!btxMode())return false;if(!hintTx)hintTx=(SBtxList*)calloc(1,sizeof(SBtxList));if(!hintTx)return false;btxBegin(*gBtx,img);return true;}
 static bool hintSharpDraw(u32*img,int x0,int y0,int m){
  const char*t=m==0?"No effect":m==1?"Resist x1/4":m==2?"Resist x1/2":m==8?"Super x2":"Super x4";
  const u32 c=m==0?SUI_RGB(110,116,132):m<4?SUI_RGB(208,86,62):m==8?SUI_RGB(48,168,84):SUI_RGB(30,192,70);
@@ -3399,10 +3424,9 @@ static int PresentFrame(bool){
    else f60Shown=P3DS_GpuPresentMid(rl,rr,P3DS_WideStrip[0],stereo?P3DS_WideStrip[1]:nullptr,mode,stereo?1:0);}
   // The port draws its own panels and touch controls on a 320x240 canvas.
   // Include the one held frame when engine B was hidden under a closing panel.
-  const bool all=nativeMode==2&&wideCfg>0&&mode==1;
   const bool portBottom=bmShow||heldMenu||cyShow||P3DS_PanelPartyOn||P3DS_PanelPartyWant||
       P3DS_MenuOpen||P3DS_TxOn||P3DS_PnOn;
-  const int fixedScreens=all?((showNative?0:1)|(portBottom?0:2)):0;
+  const int fixedScreens=nativeScreenMask(nativeMode,wideCfg,mode,showNative,bottom1xCfg(),portBottom);
   {const u64 tp=svcGetSystemTick();P3DS_GpuPresent(stereo?eyeL:top,bot,mode,!P3DS_ConsoleOnBottom(),stereo?eyeR:nullptr,showNative,fixedScreens);P3DS_GtScreensNow=0;pfT[PF_PRESENT]+=svcGetSystemTick()-tp;pfU[PU_PB]+=P3DS_GpBeginUs;pfU[PU_PT]+=P3DS_GpTearUs;presentFenceIdleUs=P3DS_GpFenceIdleUs;pfU[PU_PE]+=P3DS_GpEndUs;pfU[PU_UP]+=P3DS_GpUpUs;pfU[PU_DR]+=P3DS_GpDrawUs;pfU[PU_ST]+=P3DS_GpStripUs;}}
  else{P3DS_PresentDeferSettle();topTouch();present(GFX_TOP,400,top,0);if(!P3DS_ConsoleOnBottom())present(GFX_BOTTOM,320,bot,0);gfxFlushBuffers();gfxSwapBuffers();}
  P3DS_GameFramePresented();

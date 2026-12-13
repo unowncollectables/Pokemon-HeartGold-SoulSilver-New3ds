@@ -3,11 +3,17 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Independent touch screen size (2026-12-13)
+
+L+R+Y > LOOK > Bottom size now controls the DS touch screen independently of Native wide. FULL (bottom_1x=0, default even for existing ALL users) restores 320x240 sharp scaling, including the sharp battle hints when enabled. Choose 1:1 (bottom_1x=1) for the centered 256x192 picture. JOHTO panels, settings and the catch overlay keep their full-size controls. Press B to save.
+
+The host test covers both choices with all top settings and every touch pixel. In isolated Azahar with a copied save, switched FULL to 1:1 and back during battle with Native wide ALL, checked the saved config, tapped Fight, Cancel and Run and returned to the 400x240 field. Also saved OFF with 1:1. Hardware retest pending.
+
 ## Native wide battle borders and field square (2026-12-13)
 
 On Route 42 the weather pass wrapped unused OAM entries (three 0x00c0 attributes) into an 8x8 tile at screen (8,152). Ignore those entries for both drawing and particle counts. The original tile could be black or colored depending on sprite memory.
 
-Native wide ALL keeps both battle screens at 1:1. The outer HP panel margins take their color from the clean ends of the strips. Command and move panels use the background rails and finish the Run and Cancel outlines below the last DS row. The extra four pixels are decorative. Touch mapping is unchanged.
+Native wide ALL keeps the battle top screen at 1:1. The outer HP panel margins take their color from the clean ends of the strips. At Bottom size 1:1, command and move panels use the background rails and finish the Run and Cancel outlines below the last DS row. The extra four pixels are decorative. Touch mapping is unchanged.
 
 Verified with tools/test_native_wide.py and isolated Azahar using a copied save. Walked west from Mahogany to the Route 42 cave, checked the former square in 2D and stereo, entered a wild battle, tapped Fight, Cancel and Run and returned to the field. Hardware retest pending.
 
@@ -19,9 +25,9 @@ Keep Daily tasks ON (1). The existing log writer now saves walking and cycling p
 
 Azahar with copied save and tasks.txt, same 36 steps in room 2, counted 36 file replacements before and four after. Progress went from 138 to 174 with byte-identical final task files. A host test with a simulated 270 ms write delay stalled 28/28 calls before and 0/28 after. Run cc -std=c11 -pthread tools/task_write_test.c -o /tmp/tasks && /tmp/tasks for concurrency, retry and reward checks. Still verify on New 3DS.
 
-## Native wide on both screens (2026-12-12, experimental)
+## Native wide on the top screen (2026-12-12, experimental)
 
-L+R+Y > LOOK > Native wide has OFF (0, default), FIELD (1, existing users) and ALL (2). Keep wideview=1. ALL uses the fixed DS picture at (72,24) on top and (32,24) below, with the existing 32px layout strips on each side where available. The remaining space uses edge colours or a black clear when the GPU has no accessible background. Only the field expands the 3D camera. JOHTO panels, settings and catch/hunt overlays keep their own full-size layout. Touch follows the displayed bottom picture. Battle hints use the pixel badges in ALL.
+L+R+Y > LOOK > Native wide has OFF (0, default), FIELD (1, existing users) and ALL (2). Keep wideview=1. ALL uses the fixed DS picture at (72,24) on top, with the existing 32px layout strips on each side where available. The remaining space uses edge colours or a black clear when the GPU has no accessible background. Only the field expands the 3D camera. JOHTO panels, settings and catch/hunt overlays keep their own full-size layout. Touch follows the displayed bottom picture. Battle hints use pixel badges at Bottom size 1:1.
 
 Run 1088 on the original FIELD build repeatedly spent about 290–310 ms per frame, mostly before composition with zero ROM misses. Some separate transition spikes include ROM reads. Native top frames now skip the 2x intermediate. A long hitch counts as 40 ms towards the native field cadence decision and still counts as a busy frame. Raw times remain in the logs. Check [HITCH] for the longest gap between main-thread events. The gap names bracket a delay and do not identify the cause by themselves.
 

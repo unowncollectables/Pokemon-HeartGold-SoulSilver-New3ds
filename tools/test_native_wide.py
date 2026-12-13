@@ -246,7 +246,7 @@ fixed = r"""
 typedef uint32_t u32;
 static int P3DS_NativeBottom, upFmt16, mode = 1;
 static int P3DS_ScaleMode(void) { return mode; }
-""" + function(main, 'int P3DS_MapTouch(') + '\n' + '\n'.join(
+""" + function(render, 'static int nativeScreenMask(') + '\n' + function(main, 'int P3DS_MapTouch(') + '\n' + '\n'.join(
     function(scale, sig) for sig in ('static u32 edgeColour(', 'static void marginLine(',
                                      'static u32 panelColour(', 'static int battlePanel(', 'static int battleCap(',
                                      'static int marginPixels(', 'static unsigned cadenceSample(')
@@ -259,8 +259,17 @@ static u32 readTile(const u32 *p, int x, int row) {
 }
 int main(void) {
     int x,y;
+    // Both bottom choices work with every top setting. Held field frames
+    // use the camera and port-owned panels keep full-screen touch.
+    for (int top=0;top<3;top++) for (int wide=0;wide<2;wide++)
+    for (int scale=0;scale<3;scale++) for (int field=0;field<3;field++)
+    for (int bottom=0;bottom<2;bottom++) for (int panel=0;panel<2;panel++) {
+        int mask=nativeScreenMask(top,wide,scale,field,bottom,panel);
+        assert((mask & 1)==(top==2 && wide && scale==1 && !field));
+        assert((mask >> 1)==(bottom && scale && !panel));
+    }
     for (int n=0;n<2;n++) {
-        P3DS_NativeBottom = n;
+        P3DS_NativeBottom = nativeScreenMask(2,1,mode,0,n,0) >> 1;
         int hits = 0;
         for (int j=0;j<240;j++) for (int i=0;i<320;i++) {
             int ok = P3DS_MapTouch(i,j,&x,&y);
@@ -340,4 +349,4 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-x', 'c', '-', '-o', exe],
                    input=fixed, text=True, check=True)
     subprocess.run([exe], check=True)
-print('Touch mapping, background margins, direct frames and native cadence passed.')
+print('Independent screen settings, touch mapping, background margins, direct frames and native cadence passed.')

@@ -59,14 +59,17 @@ PICTURE
   native_wide=0     Experimental. L+R+Y > LOOK > Native wide. Requires wideview=1.
                     OFF (0) keeps the usual 1.25x presentation.
                     FIELD (1) shows the 400x240 overworld at 1:1. Sprites look smaller.
-                    ALL (2) adds 1:1 battles, menus, movies and DS touch screens.
+                    ALL (2) adds 1:1 battles, menus and movies on the top screen.
                     Fixed pictures keep their 256x192 centre and any wide layout strips.
                     Margins use edge colours where available. Some screens have black borders.
-                    In ALL, battle buttons and HP boxes stay at 1:1. The extra border around
-                    Run and Cancel is decorative. Taps still use the original button area.
                     Only the 3D field shows extra scenery. Some effects end at the DS edges.
+                    Use Bottom size separately for the touch screen.
+  bottom_1x=0       L+R+Y > LOOK > Bottom size. Press B to save.
+                    FULL (0, default) fills 320x240 with sharp scaling. Sharp text and
+                    Sharp game text draw supported labels at screen resolution when enabled.
+                    1:1 (1) centers 256x192 DS pixels and ignores taps in the margins.
                     JOHTO panels, port settings and the catch overlay keep full-size controls.
-                    Existing FIELD users can select ALL in LOOK and close settings with B.
+                    Independent of Native wide. Choose 1:1 to restore the old ALL bottom layout.
   wideview=1        1 = wide view: the top screen uses its full 400 px width (more world at the sides in the
                     overworld, continued backgrounds on the title, menus and battles). 0 = DS 4:3 picture. Default 1.
   wide_cull=1       with wide view: also draw buildings/objects in the side areas. 0 = off. Default 1.
