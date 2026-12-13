@@ -478,14 +478,7 @@ static void drawList(unsigned int *bot)
     P3DS_GameFontDraw34(bot, 256, 256, 192, x + (w - tw) / 2, y + h - 18, "A: INSERT   B: CLOSE", kFg, 1);
 }
 
-static int touchToDS(int px, int py, int *x, int *y)
-{
-    int dx, dy;
-    if (P3DS_ScaleMode() == 0) { dx = px - 32; dy = py - 24; }
-    else { dx = px * 256 / 320; dy = py * 192 / 240; }
-    if (dx < 0 || dx > 255 || dy < 0 || dy > 191) return 0;
-    *x = dx; *y = dy; return 1;
-}
+extern int P3DS_MapTouch(int, int, int *, int *);
 
 static void listInput(void)
 {
@@ -509,7 +502,7 @@ static void listInput(void)
         touchPosition tp;
         int x, y;
         hidTouchRead(&tp);
-        if (touchToDS(tp.px, tp.py, &x, &y)) {
+        if (P3DS_MapTouch(tp.px, tp.py, &x, &y)) {
             const int x0 = 16, y0 = 48, w = 224;
             if (x >= x0 && x < x0 + w && y >= y0 && y < y0 + rows * 16) {
                 int row = (y - y0) / 16;

@@ -502,9 +502,12 @@ static void texFill(C3D_Tex *t, const u32 *px, unsigned w, unsigned h) {
     C3D_TexFlush(t);
 }
 void G3G_TexFree(void *t) { if (!t) return; if (pendN < 512) pendFree[pendN++] = t; else { C3D_TexDelete(t); free(t); } }
+extern void P3DS_Crumb(const char *tag, void *caller);
 void G3G_Begin(u32 nativeClear, unsigned clearDepth16, int stereo) {
     lastExpandUs = 0;
+    P3DS_Crumb("g3-sync", 0);
     dirSync();   /* gpu_direct3d: the previous frame's draw may still be running; the vertex buffers and textures are about to change */
+    P3DS_Crumb("g3-targets", 0);
     unsigned r = nativeClear & 63, g = (nativeClear >> 8) & 63, b = (nativeClear >> 16) & 63, a = (nativeClear >> 24) & 31;
     clearRGBA = ((r << 2 | r >> 4) << 24) | ((g << 2 | g >> 4) << 16) | ((b << 2 | b >> 4) << 8) | (a * 255 / 31);
     clearD = clearDepth16 / 65535.0f; eyes = stereo ? 2 : 1; vn[0] = vn[1] = bn[0] = bn[1] = 0; __atomic_store_n(&stereoPending, 0, __ATOMIC_RELEASE);
@@ -614,6 +617,7 @@ void G3G_Begin(u32 nativeClear, unsigned clearDepth16, int stereo) {
       G3G_NativeEyes = 0;
       wideFrame = curW == 320; hiFrame = curHi == 1; }
     if (P3DS_Fps60Active() && !P3DS_Fps60Skip && ok == 1 && curHi == 0 && !G3G_Async && G3G_WDepthOn() != 2 && midAlloc(eyes)) { G3G_MidRec = 1; krStart(NULL); }
+    P3DS_Crumb("g3-ready", 0);
 }
 static int wrapMode(int rep, int flip) { return !rep ? GPU_CLAMP_TO_EDGE : flip ? GPU_MIRRORED_REPEAT : GPU_REPEAT; }
 static B *batchFor(int eye, void *tex, int repS, int repT, int flipS, int flipT, int blend, int dwrite, int dtest, int late) {
@@ -911,7 +915,6 @@ static void ruLog(void) {
         (unsigned)(ruSaveUs / 1000));
     ruHit = ruEmpty = ruDraw = ruBig = 0; ruDrawUs = ruHitUs = ruSaveUs = 0;
 }
-extern void P3DS_Crumb(const char *tag, void *caller);
 /* ss3ds fps60_probe=1 (log only, default 0): would a 60 fps field be able to pair this frame's triangles with the
    previous frame's? Pokeplatinum-3ds makes its in-between scene by pairing polygons across two game frames in draw
    order; this counts how many triangles at the same index still have the same texture coords (same kind of polygon) and

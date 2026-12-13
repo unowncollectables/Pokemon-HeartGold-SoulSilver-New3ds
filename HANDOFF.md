@@ -3,7 +3,15 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
-## Native wide experiment (2026-12-12, Azahar tested)
+## Native wide on both screens (2026-12-12, experimental)
+
+L+R+Y > LOOK > Native wide has OFF (0, default), FIELD (1, existing users) and ALL (2). Keep wideview=1. ALL uses the fixed DS picture at (72,24) on top and (32,24) below, with the existing 32px layout strips on each side where available. The remaining space uses edge colours or a black clear when the GPU has no accessible background. Only the field expands the 3D camera. JOHTO panels, settings and catch/hunt overlays keep their own full-size layout. Touch follows the displayed bottom picture. Battle hints use the pixel badges in ALL.
+
+Run 1088 on the original FIELD build repeatedly spent about 290–310 ms per frame, mostly before composition with zero ROM misses. Some separate transition spikes include ROM reads. Native top frames now skip the 2x intermediate. A long hitch counts as 40 ms towards the native field cadence decision and still counts as a busy frame. Raw times remain in the logs. Check [HITCH] for the longest gap between main-thread events. The gap names bracket a delay and do not identify the cause by themselves.
+
+Run python3 tools/test_native_wide.py. The host checks cover both touch layouts, margin colours, tiled copies, masks and cadence. Isolated Azahar testing with a copied save included Mahogany Town, party and bag panels, Route 42, battle entry, Fight, Y overlay and return, simulated stereo, CPU readback and all three setting values. The emulator lacked DSP firmware. Retest on hardware, especially frame pacing, physical stereo, Mobile PC, title and movie margins, touch minigames and menu transitions.
+
+## Original field experiment (2026-12-12, Azahar tested)
 
 L+R+Y > LOOK > Native wide (native_wide=1, default off). The live field uses a 400x256 target with eight hidden rows at each end. The 256x192 centre goes through DS composition at (72,24). Surrounding scenery comes from the matching 3D eye and frame. Patch 0316 expands both game box tests, so run bootstrap and the game step before linking. Allocation failure falls back to standard wide. The party and bag panels hold the previous left eye with the DS snapshot. Window masks, black wipes, fades, haze and grouped weather sprites extend outside the centre. OBJ windows and arbitrary DS overlays are not expanded.
 

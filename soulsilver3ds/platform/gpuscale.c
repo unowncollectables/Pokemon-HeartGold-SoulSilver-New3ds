@@ -240,13 +240,13 @@ static void tevOpaque(void) { C3D_TexEnv *env = C3D_GetTexEnv(0); C3D_TexEnvInit
     C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, 0, 0); C3D_TexEnvFunc(env, C3D_RGB, GPU_REPLACE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, 0, 0); C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE); C3D_TexEnvColor(env, 0xFFFFFFFF);
     for (int k = 1; k < 6; k++) C3D_TexEnvInit(C3D_GetTexEnv(k)); }
-static void textMaskDraw(void) {   /* into upTgt[0] (2x DS pixels, top row y = 0) */
+static void textMaskDraw(float scale, float dx, float dy) {
     for (int pass = 1; pass <= 2; pass++) {
         C3D_TexEnv *env = C3D_GetTexEnv(0); C3D_TexEnvInit(env); C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0); C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
         C3D_TexEnvColor(env, pass == 2 ? 0xFFFFFFFF : 0xFF000000);
         C3D_ImmDrawBegin(GPU_TRIANGLES);
         for (int y = 0; y < 8; y++) for (int x = 0; x < 64; x++) { if (P3DS_GpTextMask[y][x] != pass) continue; int e = x; while (e + 1 < 64 && P3DS_GpTextMask[y][e + 1] == pass) e++;
-            const float x0 = 2.0f * x, x1 = 2.0f * (e + 1), y0 = 2.0f * y, y1 = y0 + 2.0f;
+            const float x0 = dx + scale*x, x1 = dx + scale*(e+1), y0 = dy + scale*y, y1 = y0 + scale;
             const float v[6][2] = { { x0, y0 }, { x1, y0 }, { x0, y1 }, { x1, y0 }, { x1, y1 }, { x0, y1 } };
             for (int k = 0; k < 6; k++) { C3D_ImmSendAttrib(v[k][0], v[k][1], 0, 0); C3D_ImmSendAttrib(0, 0, 0, 0); } x = e; }
         C3D_ImmDrawEnd(); }
@@ -266,7 +266,7 @@ static void prescale(int i) {
     C3D_ImmSendAttrib(0, 512 * t1, 0, 0); C3D_ImmSendAttrib(0, t1, 0, 0);
     C3D_ImmSendAttrib(512, 512 * t1, 0, 0); C3D_ImmSendAttrib(1, t1, 0, 0);
     C3D_ImmDrawEnd();
-    if (dirOf(i)) { tevPlain(); if (P3DS_GpTextOn) textMaskDraw(); }
+    if (dirOf(i)) { tevPlain(); if (P3DS_GpTextOn) textMaskDraw(2,0,0); }
     else if (swz[i]) tevPlain();
 }
 /* Same 24-bit fill as gpucomp.c. 0x000000FF is opaque black on RGBA8 and pure
@@ -274,12 +274,12 @@ static void prescale(int i) {
 static u32 presentClear(const C3D_RenderTarget *t, u32 rgba) {
     return t->frameBuf.colorFmt == GPU_RB_RGB8 ? rgba >> 8 : rgba;
 }
-static void quad(C3D_RenderTarget *t, float sw, int i, float x0, float y0, float x1, float y1) {
+static void quadTexture(C3D_RenderTarget *t, float sw, C3D_Tex *src, float x0, float y0, float x1, float y1) {
     C3D_RenderTargetClear(t, C3D_CLEAR_ALL, presentClear(t, 0x000000FF), 0);
     C3D_FrameDrawOn(t);
     C3D_Mtx proj; Mtx_OrthoTilt(&proj, 0.0f, sw, 240.0f, 0.0f, 1.0f, -1.0f, true);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
-    C3D_TexBind(0, &up[i]);
+    C3D_TexBind(0, src);
     /* Hardware run: the DS image's top row lands at t = 0 and its last row at t = 192/256 (the earlier
        t = 1 .. 0.25 mapping showed the picture upside down and shifted). */
     const float t0 = 0.0f, t1 = 384.0f / 512.0f;
@@ -289,6 +289,22 @@ static void quad(C3D_RenderTarget *t, float sw, int i, float x0, float y0, float
     C3D_ImmSendAttrib(x1, y0, 0, 0); C3D_ImmSendAttrib(1, t0, 0, 0);
     C3D_ImmSendAttrib(x1, y1, 0, 0); C3D_ImmSendAttrib(1, t1, 0, 0);
     C3D_ImmDrawEnd();
+}
+static void quad(C3D_RenderTarget *t, float sw, int i, float x0, float y0, float x1, float y1) {
+    quadTexture(t, sw, &up[i], x0, y0, x1, y1);
+}
+/* Native top pictures can use the 256-square source directly. Its first 192
+   rows have exactly the same UVs as the 2x intermediate. The bottom retains
+   its persistent texture so a reused frame survives a source-buffer flip. */
+static void nativeCentre(C3D_RenderTarget *t, int i) {
+    C3D_Tex *direct = dirOf(i);
+    C3D_Tex *src = direct ? direct : &tex[i];
+    if (direct) tevOpaque();
+    else if (swz[i]) tevSwizzle();
+    C3D_TexSetFilter(src, GPU_NEAREST, GPU_NEAREST);
+    quadTexture(t, 400, src, 72, 24, 328, 216);
+    if (direct || swz[i]) tevPlain();
+    if (direct && P3DS_GpTextOn) textMaskDraw(1,72,24);
 }
 /* run 43 wideview: side strips of the wide 3D pass (g3gpu G3G_Strip, 64x192 RGBA8: left 32 | right 32 DS px), drawn
    at x 0..40 and 360..400 (1.25x, LINEAR) after the centred picture. P3DS_WideStrip[eye] = NULL: not drawn. */
@@ -381,8 +397,7 @@ static void fieldBorder(void) {
 }
 static void nativeField(C3D_RenderTarget *t, int eye, int mid) {
     int i = eye ? 2 : 0;
-    C3D_TexSetFilter(&up[i], GPU_NEAREST, GPU_NEAREST);
-    quad(t, 400, i, 72, 24, 328, 216);
+    nativeCentre(t, i);
     C3D_TexBind(0, G3G_FieldTexture(mid, eye < G3G_NativeEyes ? eye : 0));
     int dir;
     unsigned amt;
@@ -405,7 +420,6 @@ static void nativeField(C3D_RenderTarget *t, int eye, int mid) {
         C3D_AlphaTest(false, GPU_ALWAYS, 0);
     }
     if (amt) tevPlain();
-    C3D_TexSetFilter(&up[i], GPU_LINEAR, GPU_LINEAR);
 }
 
 /* run 61 wide_haze=1 (default; only while wide-view strips are drawn): a 2D haze/fog layer alpha-blended over the 3D
@@ -416,7 +430,78 @@ static void nativeField(C3D_RenderTarget *t, int eye, int mid) {
 static int hazeCfg = -1;
 int P3DS_WideHazeCfg(void) { if (hazeCfg < 0) { hazeCfg = 1; FILE *f = fopen("sdmc:/3ds/soulsilver3ds/config.txt", "r"); char l[64]; int x; if (f) { while (fgets(l, sizeof l, f)) if (sscanf(l, "wide_haze=%d", &x) == 1) hazeCfg = x != 0; fclose(f); } PSPNativeMemLog("[WIDE] wide_haze=%d", hazeCfg); } return hazeCfg; }
 void P3DS_SetWideHazeCfg(int v) { hazeCfg = v != 0; }
-static void strips(C3D_RenderTarget *t, int eye) {
+/* Fixed DS pictures have no camera outside the play area. Keep their actual
+   pixels (including both 32px wide-layout strips) and continue background
+   colours only. Never read a stale CPU centre on a direct GPU frame. */
+static C3D_Tex margins[5]; /* real L/bottom/R, then midpoint L/R */
+static int marginReady[5];
+static u32 edgeColour(const u32 *p, int count, int step, int strip) {
+    // A majority wins over a stray glyph or sprite. Average textured edges.
+    u32 c = 0, r = 0, g = 0, b = 0;
+    int votes = 0;
+    for (int i = 0; i < count; ++i) {
+        u32 v = p[i * step];
+        v = strip ? (v | 255u) : (__builtin_bswap32(v) | 255u);
+        if (!votes) c = v;
+        votes += v == c ? 1 : -1;
+        r += v >> 24; g += v >> 16 & 255; b += v >> 8 & 255;
+    }
+    if (votes > count / 4) return c;
+    return (r/count << 24) | (g/count << 16) | (b/count << 8) | 255u;
+}
+static void marginLine(u32 *dst, int row, int x, u32 c) {
+    // 256x8 PICA tiled texture. The top row is memory row 7.
+    const int y = 7 - row;
+    dst[(x/8)*64 + (x&1) + (x&2)*2 + (x&4)*4 +
+        (y&1)*2 + (y&2)*4 + (y&4)*8] = c;
+}
+static void marginPixels(u32 *dst, const u32 *centre, const u32 *strip) {
+    for (int side = 0; side < 2; ++side) {
+        for (int y = 0; y < 192; ++y) {
+            const u32 *p = strip ? strip + y*64 + (side ? 48 : 0)
+                                 : centre + y*256 + (side ? 240 : 0);
+            marginLine(dst, side, y, edgeColour(p, 16, 1, strip != NULL));
+        }
+        int y = side ? 191 : 0;
+        u32 c = centre ? edgeColour(centre + y*256, 64, 4, 0)
+                       : edgeColour(strip + y*64, 64, 1, 1);
+        marginLine(dst, 2+side, 0, c);
+    }
+}
+static void marginQuad(int x0, int y0, int x1, int y1, int row) {
+    const float v = (row + 0.5f) / 8, a = row < 2 ? 0 : 0.5f/256;
+    const float b = row < 2 ? 192.0f/256 : a;
+    C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
+    C3D_ImmSendAttrib(x0,y0,0,0); C3D_ImmSendAttrib(a,v,0,0);
+    C3D_ImmSendAttrib(x0,y1,0,0); C3D_ImmSendAttrib(b,v,0,0);
+    C3D_ImmSendAttrib(x1,y0,0,0); C3D_ImmSendAttrib(a,v,0,0);
+    C3D_ImmSendAttrib(x1,y1,0,0); C3D_ImmSendAttrib(b,v,0,0);
+    C3D_ImmDrawEnd();
+}
+static void drawMargins(int i, const u32 *centre, const u32 *strip, int fresh) {
+    int index = stripMid ? (i == 2 ? 4 : 3) : i;
+    C3D_Tex *texEdge = &margins[index];
+    if (fresh) {
+        marginReady[index] = 0;
+        if (!centre && !strip) return; // GPU-only movie or transition: keep the clear colour.
+        if (!texEdge->data) {
+            if (!C3D_TexInit(texEdge, 256, 8, GPU_RGBA8)) return;
+            C3D_TexSetFilter(texEdge, GPU_NEAREST, GPU_NEAREST);
+            C3D_TexSetWrap(texEdge, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+        }
+        marginPixels(texEdge->data, centre, strip);
+        C3D_TexFlush(texEdge);
+        marginReady[index] = 1;
+    }
+    if (!marginReady[index]) return;
+    C3D_TexBind(0, texEdge);
+    int w = i == 1 ? 320 : 400, gutter = i == 1 ? 32 : strip ? 40 : 72;
+    marginQuad(0,24,gutter,216,0);
+    marginQuad(w-gutter,24,w,216,1);
+    marginQuad(0,0,w,24,2);
+    marginQuad(0,216,w,240,3);
+}
+static void drawStrips(C3D_RenderTarget *t, int eye, int native, const u32 *centre) {
     const u32 *src = P3DS_WideStrip[eye]; if (!src) return;
     static int hDir; static unsigned hAmt, hLeft; int fDir = 0; unsigned fAmt = 0;
     extern int P3DS_WideFxOn; /* run 54: wide_fx already matched the strips to the centre picture */
@@ -446,18 +531,32 @@ static void strips(C3D_RenderTarget *t, int eye) {
     C3D_FrameDrawOn(t);
     C3D_Mtx proj; Mtx_OrthoTilt(&proj, 0.0f, 400.0f, 240.0f, 0.0f, 1.0f, -1.0f, true);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
+    if (native) drawMargins(eye ? 2 : 0, centre, sLin, 1);
+    C3D_TexSetFilter(sTx, native ? GPU_NEAREST : GPU_LINEAR, native ? GPU_NEAREST : GPU_LINEAR);
     C3D_TexBind(0, sTx);
     const int haze = P3DS_HazeOn && !fAmt;
     if (haze) applyHaze();
-    const float t1 = 192.0f / 256.0f, hx = 0.5f / 64.0f; /* half-texel inset so LINEAR does not bleed across the 32|32 seam */
-    for (int side = 0; side < 2; side++) { float x0 = side ? 360 : 0, x1 = side ? 400 : 40, s0 = side ? 0.5f + hx : 0.0f, s1 = side ? 1.0f : 0.5f - hx;
+    const float t1 = 192.0f / 256.0f, hx = native ? 0 : 0.5f / 64.0f; /* half-texel inset so LINEAR does not bleed across the 32|32 seam */
+    const int border = native ? 40 : 0, width = native ? 32 : 40;
+    const int y0 = native ? 24 : 0, y1 = 240 - y0;
+    for (int side = 0; side < 2; ++side) {
+        float x0 = side ? 400 - border - width : border, x1 = x0 + width;
+        float s0 = side ? 0.5f + hx : 0.0f, s1 = side ? 1.0f : 0.5f - hx;
         C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
-        C3D_ImmSendAttrib(x0, 0, 0, 0); C3D_ImmSendAttrib(s0, 0, 0, 0);
-        C3D_ImmSendAttrib(x0, 240, 0, 0); C3D_ImmSendAttrib(s0, t1, 0, 0);
-        C3D_ImmSendAttrib(x1, 0, 0, 0); C3D_ImmSendAttrib(s1, 0, 0, 0);
-        C3D_ImmSendAttrib(x1, 240, 0, 0); C3D_ImmSendAttrib(s1, t1, 0, 0);
+        C3D_ImmSendAttrib(x0, y0, 0, 0); C3D_ImmSendAttrib(s0, 0, 0, 0);
+        C3D_ImmSendAttrib(x0, y1, 0, 0); C3D_ImmSendAttrib(s0, t1, 0, 0);
+        C3D_ImmSendAttrib(x1, y0, 0, 0); C3D_ImmSendAttrib(s1, 0, 0, 0);
+        C3D_ImmSendAttrib(x1, y1, 0, 0); C3D_ImmSendAttrib(s1, t1, 0, 0);
         C3D_ImmDrawEnd(); }
     if (haze) tevPlain();
+}
+static void strips(C3D_RenderTarget *t, int eye) { drawStrips(t, eye, 0, NULL); }
+static void fixedTop(C3D_RenderTarget *t, int eye, const u32 *src) {
+    int i = eye ? 2 : 0;
+    const u32 *centre = dirOf(i) ? NULL : src;
+    nativeCentre(t, i);
+    if (P3DS_WideStrip[eye]) drawStrips(t, eye, 1, centre);
+    else drawMargins(i, centre, NULL, 1);
 }
 /* run 38: called when leaving the GPU-scaled path (mode 0): wait until citro3d's queue (last transfer + its async
    gfxScreenSwapBuffers) is done, and turn 3D off so the never-written right-eye buffer isn't shown. */
@@ -499,7 +598,7 @@ static void botFadeDraw(C3D_RenderTarget *t) {
     C3D_ImmSendAttrib(320, 0, 0, 0); C3D_ImmSendAttrib(0, 0, 0, 0); C3D_ImmSendAttrib(320, 240, 0, 0); C3D_ImmSendAttrib(0, 0, 0, 0);
     C3D_ImmDrawEnd();
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO); tevPlain(); }
-static void ovDraw(C3D_RenderTarget *t) {
+static void ovDraw(C3D_RenderTarget *t, int nativeBot) {
     const int n = P3DS_OvN; if (n <= 0 || !P3DS_OvAtlas) return;
     if (ovOk < 0) { ovOk = C3D_TexInit(&ovTex, 512, 256, GPU_RGBA8) ? 1 : 0; if (ovOk) { C3D_TexSetFilter(&ovTex, GPU_NEAREST, GPU_NEAREST); C3D_TexSetWrap(&ovTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE); P3DS_OvDirty = 1; }
         PSPNativeMemLog("[ICONS] native overlay texture %s", ovOk ? "ready" : "FAILED (icons stay in the DS picture)"); }
@@ -512,7 +611,14 @@ static void ovDraw(C3D_RenderTarget *t) {
     C3D_TexBind(0, &ovTex);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
     for (int i = 0; i < n && i < 96; i++) { const P3DS_OvRect *r = &P3DS_OvRects[i];
-        const float x0 = r->dx, y0 = r->dy, x1 = r->dx + r->w, y1 = r->dy + r->h, s0 = r->sx / 512.0f, s1 = (r->sx + r->w) / 512.0f, t0 = r->sy / 256.0f, t1 = (r->sy + r->h) / 256.0f;
+        // In ALL the standalone Mobile PC chip follows its party footer.
+        // Port panels keep the atlas at its original 320x240 coordinates.
+        float x0 = r->dx, y0 = r->dy, x1 = x0 + r->w, y1 = y0 + r->h;
+        if (nativeBot) {
+            x0 = 32 + (int)(x0*0.8f + 0.5f); x1 = 32 + (int)(x1*0.8f + 0.5f);
+            y0 = 24 + (int)(y0*0.8f + 0.5f); y1 = 24 + (int)(y1*0.8f + 0.5f);
+        }
+        const float s0 = r->sx / 512.0f, s1 = (r->sx + r->w) / 512.0f, t0 = r->sy / 256.0f, t1 = (r->sy + r->h) / 256.0f;
         C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
         C3D_ImmSendAttrib(x0, y0, 0, 0); C3D_ImmSendAttrib(s0, t0, 0, 0);
         C3D_ImmSendAttrib(x0, y1, 0, 0); C3D_ImmSendAttrib(s0, t1, 0, 0);
@@ -723,6 +829,13 @@ int P3DS_Fps60NoSkipCfg(void) { if (f60NoSkipCfg < 0) { f60NoSkipCfg = 0;   /* f
     PSPNativeMemLog("[FPS60] fps60_noskip=%d (0 skip the in-between after a slow tick, 1 draw it anyway, 2 A/B every 600 ticks)", f60NoSkipCfg); } return f60NoSkipCfg; }
 void P3DS_SetFps60NoSkip(int v) { f60NoSkipCfg = v < 0 || v > 2 ? 0 : v; PSPNativeMemLog("[FPS60] fps60_noskip=%d from settings", f60NoSkipCfg); }
 static int f60NoSkipOn(void) { return 0; }   /* run 916 A/B: DRAW sent the field to 30 fps for 390-570 of 600 ticks (in-between 4-34%) vs SKIP 46-56%: SKIP kept, setting removed */
+/* Limit the weight of a long hitch when deciding whether the extra
+   in-between frame fits. Count it as a slow tick, retain the real timing in
+   the logs and still step down if the slowdown persists. */
+static unsigned cadenceSample(unsigned us, int native) {
+    if (native && us >= 100000) return 40000;
+    return us > 100000 ? 100000 : us;
+}
 void P3DS_Fps60Tick(unsigned frameUs, unsigned idleUs, unsigned fenceIdleUs, int shown, int why, unsigned composeUs, unsigned stripUs) {
     static unsigned n, nShown, nSlow, nWhy[4], nPaused, wN, wSlow, wUs, wFenceIdle, rN, rIdle, sinceOn, downs, ups;
     static u64 sumUs, sumMid, sumComp, sumStrip, idleWindow;
@@ -739,7 +852,7 @@ void P3DS_Fps60Tick(unsigned frameUs, unsigned idleUs, unsigned fenceIdleUs, int
     n++; sumUs += frameUs; if (frameUs > 36000) nSlow++;
     if (shown) { nShown++; sumMid += f60MidUs; sumComp += composeUs; sumStrip += stripUs; }
     else if (f60Pause) nPaused++; else if (act) nWhy[why & 3]++;
-    if (act) { wN++; wFenceIdle += fenceIdleUs; wUs += frameUs > 100000 ? 100000 : frameUs; if (overBudget) wSlow++; sinceOn++;
+    if (act) { wN++; wFenceIdle += fenceIdleUs; wUs += cadenceSample(frameUs, G3G_NativeEyes && P3DS_InField && !P3DS_InBattle); if (overBudget) wSlow++; sinceOn++;
         if (sinceOn == 600 && f60Ov > 4000) f60Ov -= 500;
         if (wN >= 60) { if (wSlow > 30 || wUs / 60 > 34500) { f60Pause = 1; rN = rIdle = 0; downs++;
                 if (sinceOn < 180 && f60Ov < 14000) f60Ov += 1500;
@@ -964,7 +1077,10 @@ void P3DS_Fps60Flush(void) {
     const u64 t0 = svcGetSystemTick(); while (f60Pending() && svcGetSystemTick() - t0 < (u64)(40 * 268111.856)) svcSleepThread(250000);
     f60FlipLate++; f60LateTotal++; f60FlipNow();
 }
-void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, const u32 *topR, int showNative) {
+void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, const u32 *topR, int showNative, int fixedScreens) {
+    extern int P3DS_NativeBottom;
+    const int fixed = (fixedScreens & 1) != 0;
+    const int nativeBot = drawBottom && (fixedScreens & 2);
     P3DS_GpFenceIdleUs = 0;
     P3DS_Crumb("gp-begin", 0); /* run 65: locate the boot stall */
     if (upFmt16 < 0 && !P3DS_UpAlloc(0)) { static unsigned n; if (!n++) PSPNativeMemLog("[3DRES] scale targets missing, frame not presented"); return; }
@@ -987,6 +1103,10 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
           C3D_FrameBegin(vs ? C3D_FRAME_SYNCDRAW : 0);
       }
       P3DS_GpBeginUs = (unsigned)((svcGetSystemTick() - tb) / 268); }
+    if (P3DS_TopOv2On) {
+        if (fixed || showNative) { P3DS_TopOv2X += 72; P3DS_TopOv2Y += 23; }
+        else { P3DS_TopOv2X = 40 + P3DS_TopOv2X*5/4; P3DS_TopOv2Y = 1 + P3DS_TopOv2Y*5/4; }
+    }
     if (showNative == 1) G3G_FieldHold = 1;
     if (showNative != 2) prepareEdges(showNative);
     dirTop = P3DS_GcPendTex(top); dirTopR = topR ? P3DS_GcPendTex(topR) : NULL; P3DS_GcPresented();
@@ -994,10 +1114,11 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
     /* run 25: upload AFTER FrameBegin. Before, the sync transfer raced the previous frame's queued
        render/transfer (PPF event from that job ended our wait early) and the GPU sampled a half-updated texture: tearing on both screens. */
     if (skipBotCfg < 0) { skipBotCfg = 1; /* run 47: default 1 again (safe: only skips when engine B was really reused) */ FILE *f = fopen("sdmc:/3ds/soulsilver3ds/config.txt", "r"); char l[64]; int x; if (f) { while (fgets(l, sizeof l, f)) if (sscanf(l, "present_skipbot=%d", &x) == 1) skipBotCfg = x != 0; fclose(f); } PSPNativeMemLog("[3DS] present_skipbot=%d", skipBotCfg); }
+    if (P3DS_NativeBottom != nativeBot) botValid = 0;
     const int botFresh = !(skipBotCfg && botValid && P3DS_GpuBotSame);
     if (!drawBottom) botValid = 0; else if (!botFresh) botSkips++;
     P3DS_Crumb("gp-upload", 0);
-    upTicks = 0; if (!dirTop) upload(0, top); const int crisp = !topR && !dirTop && crispPrepare(top); crN++; if (drawBottom && botFresh) upload(1, bot); if (st && !dirTopR) upload(2, topR); P3DS_UploadUs = (unsigned)(upTicks / 268); P3DS_GpUpUs = P3DS_UploadUs;
+    upTicks = 0; if (!dirTop) upload(0, top); const int crisp = !fixed && !showNative && !topR && !dirTop && crispPrepare(top); crN++; if (drawBottom && botFresh) upload(1, bot); if (st && !dirTopR) upload(2, topR); P3DS_UploadUs = (unsigned)(upTicks / 268); P3DS_GpUpUs = P3DS_UploadUs;
     C3D_BindProgram(&prog);
     C3D_AttrInfo *ai = C3D_GetAttrInfo(); AttrInfo_Init(ai);
     AttrInfo_AddLoader(ai, 0, GPU_FLOAT, 2); AttrInfo_AddLoader(ai, 1, GPU_FLOAT, 2);
@@ -1010,12 +1131,17 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
     const int f60 = showNative != 2 && f60Arg.on && dirTop && (!st || dirTopR) && st == f60Arg.st && mode == f60Arg.mode && !crisp; f60Arg.on = 0; f60MidUs = 0; f60Did = f60;
     if (f60) { const u64 tm = svcGetSystemTick();
         C3D_Tex *const kt = dirTop, *const ktR = dirTopR; dirTop = f60Arg.l; dirTopR = f60Arg.r;
-        prescale(0); if (st) prescale(2);
+        if (!fixed && !showNative) { prescale(0); if (st) prescale(2); }
         const u32 *k0 = P3DS_WideStrip[0], *k1 = P3DS_WideStrip[1];
         if (k0 && f60Arg.sl) P3DS_WideStrip[0] = f60Arg.sl; if (k1 && f60Arg.sr) P3DS_WideStrip[1] = f60Arg.sr;
         const float gx = gFill[0], gy = gFill[1], gw = gFill[2], gh = gFill[3];
         stripMid = 1;
-        if (showNative) {
+        if (fixed) {
+            fixedTop(tgtTop, 0, top);
+            if (st) fixedTop(tgtTopR, 1, topR);
+            topTxDraw(tgtTop, 72, 24, 256, 192);
+            if (st) topTxDraw(tgtTopR, 72, 24, 256, 192);
+        } else if (showNative) {
             nativeField(tgtTop, 0, 1);
             if (st) nativeField(tgtTopR, 1, 1);
             topTxDraw(tgtTop, 72, 24, 256, 192);
@@ -1033,7 +1159,8 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
         f60MidUs = (unsigned)((svcGetSystemTick() - tm) / 268); }
     C3D_RenderTarget *const tT = f60 ? tgtTopB : tgtTop, *const tTR = f60 ? tgtTopRB : tgtTopR;
     P3DS_Crumb("gp-prescale", 0); const u64 tDr0 = svcGetSystemTick();
-    prescale(0); if (drawBottom && botFresh) { prescale(1); botValid = 1; } if (st) prescale(2);
+    if (!fixed && !showNative) { prescale(0); if (st) prescale(2); }
+    if (drawBottom && botFresh) { prescale(1); botValid = 1; }
     { static unsigned n; if (++n % 600 == 0) { PSPNativeMemLog("[3DS] present_skipbot: skipped bottom upload %u of 600", botSkips); botSkips = 0; } }
     /* run 33: mode 2 (fill) zoom from config gpuscale_zoom (1.25..1.5625, default 1.40625 = 360x270: 20px bars, 15 rows
        cropped top/bottom). Aspect always 4:3; edges snapped to whole pixels. */
@@ -1041,7 +1168,12 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
     float fw = (float)(int)(256 * zoom + 0.5f), fh = (float)(int)(192 * zoom + 0.5f), fx = (float)(int)((400 - fw) / 2), fy = (float)(int)((240 - fh) / 2);
     gFill[0] = fx; gFill[1] = fy; gFill[2] = fw; gFill[3] = fh;
     u64 stT = 0;
-    if (showNative) {
+    if (fixed) {
+        fixedTop(tT, 0, top);
+        if (st) fixedTop(tTR, 1, topR);
+        topTxDraw(tT, 72, 24, 256, 192);
+        if (st) topTxDraw(tTR, 72, 24, 256, 192);
+    } else if (showNative) {
         nativeField(tT, 0, showNative == 2 ? -1 : 0);
         if (st) nativeField(tTR, 1, showNative == 2 ? -1 : 0);
         topTxDraw(tT, 72, 24, 256, 192);
@@ -1052,8 +1184,29 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
         if (mode == 2) { topTxDraw(tT, fx, fy, fw, fh); if (st) topTxDraw(tTR, fx, fy, fw, fh); } else { topTxDraw(tT, 40, 0, 320, 240); if (st) topTxDraw(tTR, 40, 0, 320, 240); }
     }
     if (P3DS_TopOvOn) { P3DS_TopOvOn = 0; topOvDraw(tT); if (st) topOvDraw(tTR); }
-    if (P3DS_TopOv2On) { P3DS_TopOv2On = 0; topOv2Draw(tT); if (st) topOv2Draw(tTR); }
-    if (drawBottom) { quad(tgtBot, 320.0f, 1, 0, 0, 320, 240); gtDraw(1, tgtBot, 0, 0, 320, 240); txDraw(tgtBot); pnDraw(tgtBot); ovDraw(tgtBot); botFadeDraw(tgtBot); } else { P3DS_PnOn = 0; P3DS_TxOn = 0; }
+    if (P3DS_TopOv2On) {
+        P3DS_TopOv2On = 0; topOv2Draw(tT); if (st) topOv2Draw(tTR); }
+    if (drawBottom) {
+        if (nativeBot) {
+            C3D_TexSetFilter(&up[1], GPU_NEAREST, GPU_NEAREST);
+            quad(tgtBot, 320, 1, 32, 24, 288, 216);
+            C3D_TexSetFilter(&up[1], GPU_LINEAR, GPU_LINEAR);
+            drawMargins(1, bot, NULL, botFresh);
+            gtDraw(1, tgtBot, 32, 24, 256, 192);
+        } else {
+            quad(tgtBot, 320, 1, 0, 0, 320, 240);
+            gtDraw(1, tgtBot, 0, 0, 320, 240);
+        }
+        txDraw(tgtBot); pnDraw(tgtBot); ovDraw(tgtBot, nativeBot); botFadeDraw(tgtBot);
+    } else { P3DS_PnOn = 0; P3DS_TxOn = 0; }
+    P3DS_NativeBottom = nativeBot;
+    { static int last;
+      const int visible = fixed | (nativeBot << 1);
+      if (last != visible) {
+          last = visible;
+          PSPNativeMemLog("[NATIVE] 1x fixed top=%d touch=%d stereo=%d", fixed, nativeBot, st);
+      }
+    }
     if (crN >= 600) { if (crOn) PSPNativeMemLog("[CRISP] %u of %u presents drew the 3D at final size, avg plain-3D cover %u%%, avg prep %u us", crOn, crN, (unsigned)(crMask / crOn * 100 / (256 * 192)), (unsigned)(crTicks / crOn / 268)); crN = crOn = 0; crMask = 0; crTicks = 0; }
     P3DS_GpStripUs = (unsigned)(stT / 268); P3DS_GpDrawUs = (unsigned)((svcGetSystemTick() - tDr0 - stT) / 268);
     { /* tearfix: citro3d requests the screen swap at the first vblank after the transfer and GSP latches it one vblank

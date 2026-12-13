@@ -540,7 +540,9 @@ int P3DS_GtRender(int scr, u32 *buf, float fxf, float fyf, float fwf, float fhf,
                 if (sx >= 256 + 64) sx -= (int)g.W; if (sy >= 192 + 64) sy -= (int)g.H;
                 runOk = 1; rx = g2->x; ry = g2->y;
                 if (plan && e == planEng) { const int X = WC_MapColumn(plan, b, sy + g2->y0 < 0 ? 0 : sy + g2->y0 > 191 ? 191 : sy + g2->y0, (bx + g2->x0) & (int)(g.W - 1));
-                    if (X < 0) runOk = 0; else { ox = X * 5 / 4 - g2->x0; oy = (sy * 240 + (sy >= 0 ? 96 : -96)) / 192 + 2; } }
+                    if (X < 0) runOk = 0;
+                    else if (fw == 256) { ox = fx - 32 + X - g2->x0; oy = fy + sy; }
+                    else { ox = X * 5 / 4 - g2->x0; oy = (sy * 240 + (sy >= 0 ? 96 : -96)) / 192 + 2; } }
                 else { ox = fx + (sx * fw + (sx >= 0 ? 128 : -128)) / 256; oy = fy + (sy * fh + (sy >= 0 ? 96 : -96)) / 192 + (fh == 192 ? 0 : 2); } }
             prev = g2;
             if (!runOk) continue;

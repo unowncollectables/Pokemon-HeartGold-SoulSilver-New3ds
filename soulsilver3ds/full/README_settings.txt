@@ -57,9 +57,14 @@ PICTURE
   stereo_strength=0 3D slider depth: 0 = normal, 1 = 1.5x, 2 = 2x deeper (whole 3D world incl. people/Pokemon in the
                     overworld; battle backgrounds follow). Default 0. (Menu: 3D STRENGTH)
   native_wide=0     Experimental. L+R+Y > LOOK > Native wide. Requires wideview=1.
-                    1 shows the live overworld at 400x240 with the DS centre at 1:1.
-                    Sprites are smaller. Some 2D effects may still end at the DS edges.
-                    0 restores the usual 1.25x view. Battles and the touch screen stay the same.
+                    OFF (0) keeps the usual 1.25x presentation.
+                    FIELD (1) shows the 400x240 overworld at 1:1. Sprites look smaller.
+                    ALL (2) adds 1:1 battles, menus, movies and DS touch screens.
+                    Fixed pictures keep their 256x192 centre and any wide layout strips.
+                    Margins use edge colours where available. Some screens have black borders.
+                    Only the 3D field shows extra scenery. Some effects end at the DS edges.
+                    JOHTO panels, port settings and the catch overlay keep full-size controls.
+                    Existing FIELD users can select ALL in LOOK and close settings with B.
   wideview=1        1 = wide view: the top screen uses its full 400 px width (more world at the sides in the
                     overworld, continued backgrounds on the title, menus and battles). 0 = DS 4:3 picture. Default 1.
   wide_cull=1       with wide view: also draw buildings/objects in the side areas. 0 = off. Default 1.

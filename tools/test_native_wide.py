@@ -69,7 +69,7 @@ int main(void) {
 }
 """
 rects = re.findall(r'fieldRect\((\d+),(\d+),(\d+),(\d+)\)', scale)
-assert 'quad(t, 400, i, 72, 24, 328, 216)' in scale
+assert 'quadTexture(t, 400, src, 72, 24, 328, 216)' in scale
 coverage = bytearray(400*240)
 for rect in rects + [(72, 24, 328, 216)]:
     x0, y0, x1, y1 = map(int, rect)
@@ -223,3 +223,74 @@ with tempfile.TemporaryDirectory() as tmp:
                    input=alloc, text=True, check=True)
     subprocess.run([exe], check=True)
 print('Eight single-allocation failures, reserve retry, teardown and total exhaustion passed.')
+
+
+# Run the actual viewport conversion, colour packing, tile indexing and
+# cadence policy on the host, including all 76,800 bottom-screen pixels.
+main = (platform / 'main3ds.c').read_text()
+fixed = r"""
+#include <assert.h>
+#include <stdint.h>
+#include <stddef.h>
+typedef uint32_t u32;
+static int P3DS_NativeBottom, mode = 1;
+static int P3DS_ScaleMode(void) { return mode; }
+""" + function(main, 'int P3DS_MapTouch(') + '\n' + '\n'.join(
+    function(scale, sig) for sig in ('static u32 edgeColour(', 'static void marginLine(',
+                                     'static void marginPixels(', 'static unsigned cadenceSample(')
+) + r"""
+static u32 readTile(const u32 *p, int x, int row) {
+    unsigned y = 7-row, n = 64*(x/8);
+    for (int i=0;i<3;i++)
+        n |= (((x>>i)&1) | ((y>>i)&1)*2) << (2*i);
+    return p[n];
+}
+int main(void) {
+    int x,y;
+    for (int n=0;n<2;n++) {
+        P3DS_NativeBottom = n;
+        int hits = 0;
+        for (int j=0;j<240;j++) for (int i=0;i<320;i++) {
+            int ok = P3DS_MapTouch(i,j,&x,&y);
+            hits += ok;
+            if (n) {
+                assert(ok == (i>=32 && i<288 && j>=24 && j<216));
+                assert(x==i-32 && y==j-24);
+            } else assert(ok && x==i*4/5 && y==j*4/5);
+        }
+        assert(hits == (n ? 256*192 : 320*240));
+    }
+    mode=0; P3DS_NativeBottom=0;
+    assert(P3DS_MapTouch(287,215,&x,&y) && x==255 && y==191);
+    static u32 src[256*192], strips[64*192], out[256*8+2];
+    out[0]=out[256*8+1]=0xdeadbeef;
+    for (int j=0;j<192;j++) {
+        for (int i=0;i<256;i++) src[j*256+i]=0x00332211;
+        for (int i=0;i<64;i++) strips[j*64+i]=((u32)j<<24) | (i<32 ? 0x1122ff : 0x3344ff);
+        strips[j*64]=0xffffffff;
+    }
+    marginPixels(out+1,src,NULL);
+    for (int j=0;j<192;j++) for(int side=0;side<2;side++)
+        assert(readTile(out+1,j,side)==0x112233ff);
+    marginPixels(out+1,src,strips);
+    for (int j=0;j<192;j++) {
+        assert(readTile(out+1,j,0)==strips[j*64+1]);
+        assert(readTile(out+1,j,1)==strips[j*64+63]);
+    }
+    assert(readTile(out+1,0,2)==0x112233ff && readTile(out+1,0,3)==0x112233ff);
+    marginPixels(out+1,NULL,strips);
+    assert((readTile(out+1,0,3)>>24)==(191*63+255)/64);
+    assert(out[0]==0xdeadbeef && out[256*8+1]==0xdeadbeef);
+    assert(cadenceSample(300000,0)==100000);
+    assert(cadenceSample(36000,1)==36000);
+    // Two isolated hitches should not force three seconds at 30 fps.
+    assert((58*33333+2*cadenceSample(300000,1))/60 <= 34500);
+    assert((48*33333+12*cadenceSample(300000,1))/60 > 34500);
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    exe = Path(tmp) / 'fixed'
+    subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-x', 'c', '-', '-o', exe],
+                   input=fixed, text=True, check=True)
+    subprocess.run([exe], check=True)
+print('Touch mapping, background margins, direct frames and native cadence passed.')
