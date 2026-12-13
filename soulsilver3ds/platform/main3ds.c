@@ -1,4 +1,5 @@
 #include "ss3ds_version.h"
+#include "tasks.h"
 #include <unistd.h>
 /* platinum3ds: 3DS entry for the full pspoke game build (replaces native-audio-app/main.c). */
 #include <3ds.h>
@@ -215,6 +216,7 @@ extern void P3DS_LogFinish(int clean);
 static void hardExit(int code) {
     static int once; if (once++) exit(code);
     quitting = 1; PSPNativeMemLog("[3DS] exit: stopping threads");
+    P3DS_TaskFlush(1);
     { extern void P3DS_HuntFlush(void); extern void P3DS_HuntWait(void); extern int P3DS_HuntStopWriter(void); P3DS_HuntFlush(); P3DS_HuntWait(); if (!P3DS_HuntStopWriter()) PSPNativeMemLog("[3DS] exit: hunt writer thread did not stop in 1 s"); } /* shiny_suite: hunt time since the last write */
     /* save first: ShutdownThreads frees the game's partition blocks, which the backup close may still touch */
     extern BOOL PSPNative_CloseBackup(void);
@@ -316,7 +318,7 @@ int __wrap_puts(const char *s) { P3DS_LogLine(s); snprintf(lastMsg, sizeof lastM
 void __wrap_PSPNativeMemLog(const char *fmt, ...) { char line[400]; va_list ap; va_start(ap, fmt); vsnprintf(line, sizeof line, fmt, ap); va_end(ap); P3DS_LogLine(line); if (!strncmp(line, "[SS-MISSING] ", 13)) snprintf(missingName, sizeof missingName, "%.90s", line + 13); }
 static volatile int lidEvt; /* run 64 lid_sound: 1 = closed (sleep), 2 = opened (wake); consumed on the game thread */
 /* HOME / power button / lid: commit the save and the log to the SD card now, in case the app never comes back */
-static void syncOnApt(const char *why) { extern int PSPNative_SyncBackupIdle(const char *); extern void P3DS_LogRequestSync(void); PSPNative_SyncBackupIdle(why); P3DS_LogRequestSync(); }
+static void syncOnApt(const char *why) { extern int PSPNative_SyncBackupIdle(const char *); extern void P3DS_LogRequestSync(void); PSPNative_SyncBackupIdle(why); P3DS_TaskFlush(1); P3DS_LogRequestSync(); }
 static void aptHookCb(APT_HookType t, void *p) { { extern volatile int P3DS_AudioAptPaused; if (t == APTHOOK_ONSUSPEND || t == APTHOOK_ONSLEEP) P3DS_AudioAptPaused = 1; else if (t == APTHOOK_ONRESTORE || t == APTHOOK_ONWAKEUP) P3DS_AudioAptPaused = 0; if (t == APTHOOK_ONRESTORE || t == APTHOOK_ONWAKEUP) { extern volatile int P3DS_AudioWoke, P3DS_AudioWokeDsp; P3DS_AudioWoke = P3DS_AudioWokeDsp = 1; } } /* audio DSP watchdog: no stall while HOME/sleep holds the DSP */
     if (t == APTHOOK_ONSUSPEND) syncOnApt("home/suspend"); else if (t == APTHOOK_ONSLEEP) syncOnApt("sleep");
     if (t == APTHOOK_ONEXIT) { syncOnApt("apt exit"); quitting = 1; } else if (t == APTHOOK_ONSLEEP) lidEvt = 1; else if (t == APTHOOK_ONWAKEUP) lidEvt = 2; }
@@ -590,6 +592,7 @@ void P3DS_ThreadGuard(const char *name) {
 }
 static void __attribute__((constructor(101))) bcCtor(void) { mkdir("sdmc:/3ds", 0777); mkdir("sdmc:/3ds/soulsilver3ds", 0777); remove("sdmc:/3ds/soulsilver3ds/boot.txt"); }
 int main(void) {
+    P3DS_TaskInit();
     P3DS_ThreadGuard("main");
     gfxInitDefault(); consoleInit(GFX_BOTTOM, &con); aptHook(&hookCookie, aptHookCb, NULL); uiInit();
     bool n3ds = false; APT_CheckNew3DS(&n3ds); if (n3ds) osSetSpeedupEnable(true);

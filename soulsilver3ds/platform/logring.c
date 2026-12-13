@@ -2,6 +2,7 @@
    short LightLock; a lowest-priority thread appends to sdmc:/3ds/soulsilver3ds/log.txt every 100 ms through one
    persistent FILE. Whole lines are copied atomically, so lines never interleave. Full ring = line dropped (counted). */
 #include <3ds.h>
+#include "tasks.h"
 #include "crumbs.h"
 #include <stdio.h>
 #include <string.h>
@@ -91,7 +92,7 @@ static void flushOnce(int lock) {
 /* 2026-11-22 (sound dead after ~15 soft resets): the writer used to be a detached thread that never ended, so it was still alive
    when the process exited on every soft reset. It now leaves its loop on logStop and hardExit joins it (P3DS_LogStopWriter). */
 static volatile int logStop;
-static void writer(void *p) { (void)p; P3DS_ThreadGuard("logwriter"); while (!logStop) { svcSleepThread(100000000LL); flushOnce(1); } }
+static void writer(void *p) { (void)p; P3DS_ThreadGuard("logwriter"); while (!logStop) { svcSleepThread(100000000LL); flushOnce(1); P3DS_TaskFlush(0); } }
 static void useCount(const char *line);
 static char tailBuf[8][112]; static unsigned tailN; /* last 8 written (non-detail) lines, shown on the crash screen */
 static int preserveRunLine(const char *line) {
@@ -157,6 +158,7 @@ extern int P3DS_CfgInt(const char *, int);
 extern void PSPNativeMemLog(const char *, ...);
 typedef struct { const char *name, *prefix; volatile unsigned n; } UseEnt;
 static UseEnt useTab[] = {
+    { "task_background", "[TASK] write background", 0 },
     { "g3_command_shortcut", "[G3PACK] direct=", 0 }, { "g3_bounds_config_events", "[G3BOUNDS] ", 0 }, { "second_screen_gpu_batches", "[GCB] frames=", 0 },
     { "battles", "[BATTLE] start", 0 }, { "battle_foe_deeper", NULL, 0 }, { "battle_anim_skips", "[BATTLE] move ", 0 },
     { "catch_info_panel", "[CATCH] panel opened", 0 }, { "shiny_alerts", "[CATCH] shiny alert", 0 },

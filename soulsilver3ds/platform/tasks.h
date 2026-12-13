@@ -7,13 +7,15 @@
 extern "C" {
 #endif
 typedef struct { char title[48]; char reward[28]; unsigned prog, goal; int diff; /* 0 easy, 1 medium, 2 hard */ int state; /* 0 active, 1 done and paid, 2 done, reward waiting (bag full or not in the field yet) */ } P3DS_TaskView;
+void P3DS_TaskInit(void); /* main, before starting the log writer */
+void P3DS_TaskFlush(int force); /* 0 = background deadline, 1 = drain immediately */
 int P3DS_TasksOn(void);
-int P3DS_TasksMode(void);                               /* 0 off, 1 on, 2 TEST */
+int P3DS_TasksMode(void);                               /* 0 off, 1 on, 2 TEST, 3 SYNC */
 void P3DS_TasksSetOn(int v);                            /* 0..2 */
 int P3DS_TaskCount(int scope);                          /* scope 0 = daily, 1 = weekly */
 int P3DS_TaskGet(int scope, int i, P3DS_TaskView *out);
 void P3DS_TaskResets(int scope, char *out, int n);      /* "resets in 5h" */
-/* game thread (hook 0312, every map change / 16 steps): v[] = GameStats {0 steps, 1 bike steps, 5 berries, 8 wild met, 9 trainers, 10 caught, 11 fish, 12 hatched},
+/* game thread (hook 0312, on field load and each step): v[] = GameStats {0 steps, 1 bike steps, 5 berries, 8 wild met, 9 trainers, 10 caught, 11 fish, 12 hatched},
  * sp/t1/t2 = the last foe's species and base types (0 / -1 when unknown) */
 void P3DS_TaskStep(const unsigned *v, int n, int sp, int t1, int t2);
 int P3DS_TaskPending(int *item, int *qty);              /* 1 = a finished task's reward waits; item = reward index (see tasks.c kItem), qty */

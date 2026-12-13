@@ -1,5 +1,6 @@
 /* Daily and weekly tasks: see tasks.h. File sdmc:/3ds/soulsilver3ds/tasks.txt. Log: [TASK] lines (new day/week, progress milestones, done, reward). */
 #include <stdio.h>
+#include <errno.h>
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -41,17 +42,35 @@ enum { ND = 3, NW = 2 };
 static Task td[ND], tw[NW];
 static int dayNo = -1, weekNo = -1, loaded, onV = -1, haveBase, done_total; static unsigned rng;
 static unsigned prev[S_COUNT];
-static struct { unsigned char scope, idx, item, qty; } pend[8]; static int npend; /* finished tasks whose reward is not in the bag yet, oldest first; survives the next rotation and a restart */
+typedef struct { unsigned char scope, idx, item, qty; } Pending;
+static Pending pend[8]; static int npend; /* finished tasks whose reward is not in the bag yet, oldest first; survives the next rotation and a restart */
 static int bagFullLogged;
 
+/* The log writer already wakes every 100 ms. It copies progress under lk,
+   then releases lk before touching the card. Only flushes take ioLock and
+   they always take it first, so an old write cannot overtake a new reward. */
 #ifdef TASK_HOST_TEST
-#define LOCK()
-#define UNLOCK()
-#else
-static LightLock lk; static int lkInit;
-#define LOCK() do { if (!lkInit) { LightLock_Init(&lk); lkInit = 1; } LightLock_Lock(&lk); } while (0)
-#define UNLOCK() LightLock_Unlock(&lk)
+#include <pthread.h>
+static pthread_mutex_t lk = PTHREAD_MUTEX_INITIALIZER, ioLock = PTHREAD_MUTEX_INITIALIZER;
+#define TAKE(m) pthread_mutex_lock(&(m))
+#define DROP(m) pthread_mutex_unlock(&(m))
+#ifndef TASK_MS
+#define TASK_MS() ((unsigned long long)time(NULL) * 1000)
 #endif
+#else
+static LightLock lk, ioLock;
+#define TAKE(m) LightLock_Lock(&(m))
+#define DROP(m) LightLock_Unlock(&(m))
+#define TASK_MS() (svcGetSystemTick() / (SYSCLOCK_ARM11 / 1000))
+#endif
+#define LOCK() TAKE(lk)
+#define UNLOCK() DROP(lk)
+void P3DS_TaskInit(void) {
+#ifndef TASK_HOST_TEST
+  LightLock_Init(&lk);
+  LightLock_Init(&ioLock);
+#endif
+}
 
 static int daysFromCivil(int y, int m, int d) { y -= m <= 2; const int era = (y >= 0 ? y : y - 399) / 400; const unsigned yoe = (unsigned)(y - era * 400);
   const unsigned doy = (unsigned)((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1); const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; return era * 146097 + (int)doe - 719468; }
@@ -106,13 +125,77 @@ static void genOne(Task *t, int n, int i, int weekly) {
   PSPNativeMemLog("[TASK] %s %d (%s): kind %d arg %d goal %d reward %s x%d [badges %d]", weekly ? "weekly" : "daily", i, diff == 0 ? "easy" : diff == 1 ? "medium" : "hard", kind, k.arg, k.goal, kItemName[k.item], k.qty, badges()); }
 static void gen(Task *t, int n, int weekly) { memset(t, 0, (size_t)n * sizeof *t); for (int i = 0; i < n; i++) genOne(t, n, i, weekly); }
 
-static void save(void) {
-  mkdir(TASK_DIR, 0777); FILE *f = fopen(TASK_DIR "tasks.tmp", "w"); if (!f) { PSPNativeMemLog("[TASK] cannot write tasks.tmp"); return; }
-  fprintf(f, "day=%d\nweek=%d\ndone=%d\nrng=%u\n", dayNo, weekNo, done_total, rng);
-  for (int i = 0; i < ND; i++) fprintf(f, "d%d=%d,%d,%d,%d,%d,%d,%d\n", i, td[i].kind, td[i].arg, td[i].state, td[i].item, td[i].qty, td[i].goal, td[i].prog);
-  for (int i = 0; i < NW; i++) fprintf(f, "w%d=%d,%d,%d,%d,%d,%d,%d\n", i, tw[i].kind, tw[i].arg, tw[i].state, tw[i].item, tw[i].qty, tw[i].goal, tw[i].prog);
-  for (int i = 0; i < npend; i++) fprintf(f, "p=%d,%d,%d,%d\n", pend[i].scope, pend[i].idx, pend[i].item, pend[i].qty);
-  fclose(f); remove(TASK_DIR "tasks.txt"); rename(TASK_DIR "tasks.tmp", TASK_DIR "tasks.txt"); }
+typedef struct {
+  Task daily[ND], weekly[NW];
+  Pending rewards[8];
+  int day, week, done, count;
+  unsigned seed;
+} TaskFile;
+static unsigned changes;
+static unsigned long long due;
+
+static void dirty(void) {  /* lk held. Continuous movement must not postpone the deadline. */
+  if (!changes++) due = TASK_MS() + 3000;
+}
+
+static int writeTasks(const TaskFile *data) {
+  FILE *f = fopen(TASK_DIR "tasks.tmp", "w");
+  if (!f) {
+    if (errno != ENOENT) return 0;
+    mkdir(TASK_DIR, 0777);
+    f = fopen(TASK_DIR "tasks.tmp", "w");
+    if (!f) return 0;
+  }
+  fprintf(f, "day=%d\nweek=%d\ndone=%d\nrng=%u\n", data->day, data->week, data->done, data->seed);
+  for (int w = 0; w < 2; w++) for (int i = 0; i < (w ? NW : ND); i++) {
+    const Task *t = w ? &data->weekly[i] : &data->daily[i];
+    fprintf(f, "%c%d=%d,%d,%d,%d,%d,%d,%d\n", w ? 'w' : 'd', i, t->kind, t->arg, t->state, t->item, t->qty, t->goal, t->prog);
+  }
+  for (int i = 0; i < data->count; i++) {
+    const Pending *p = &data->rewards[i];
+    fprintf(f, "p=%d,%d,%d,%d\n", p->scope, p->idx, p->item, p->qty);
+  }
+  int failed = ferror(f);
+  if (fclose(f) || failed) return 0;
+  /* Keep the existing .tmp recovery convention when rename cannot replace. */
+  if (remove(TASK_DIR "tasks.txt") && errno != ENOENT) return 0;
+  return rename(TASK_DIR "tasks.tmp", TASK_DIR "tasks.txt") == 0;
+}
+
+void P3DS_TaskFlush(int force) {
+  TaskFile data;
+  TAKE(ioLock);
+  LOCK();
+  if (!changes || (!force && TASK_MS() < due)) {
+    UNLOCK();
+    DROP(ioLock);
+    return;
+  }
+  const unsigned n = changes;
+  changes = 0;
+  data.day = dayNo; data.week = weekNo; data.done = done_total;
+  data.seed = rng; data.count = npend;
+  memcpy(data.daily, td, sizeof td);
+  memcpy(data.weekly, tw, sizeof tw);
+  memcpy(data.rewards, pend, sizeof pend);
+  UNLOCK();
+
+  const unsigned long long start = TASK_MS();
+  const int ok = writeTasks(&data);
+  const unsigned ms = (unsigned)(TASK_MS() - start);
+  if (!ok) {
+    LOCK();
+    changes += n;
+    due = TASK_MS() + 3000;
+    UNLOCK();
+    PSPNativeMemLog("[TASK] tasks.txt write failed, retry scheduled");
+  } else {
+    static unsigned writes;
+    if (++writes <= 12 || writes % 30 == 0)
+      PSPNativeMemLog("[TASK] write %s changes=%u time=%u ms total=%u", force ? "sync" : "background", n, ms, writes);
+  }
+  DROP(ioLock);
+}
 static void parseTask(Task *t, const char *s) { int a[7]; if (sscanf(s, "%d,%d,%d,%d,%d,%d,%d", &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6]) != 7) return;
   if (a[0] < 0 || a[0] >= K_COUNT || a[2] < 0 || a[2] > 2 || a[3] < 0 || a[3] >= R_COUNT || a[4] <= 0 || a[4] > 99 || a[5] <= 0) return;
   t->kind = (unsigned char)a[0]; t->arg = (unsigned char)a[1]; t->state = (unsigned char)a[2]; t->item = (unsigned char)a[3]; t->qty = (unsigned char)a[4]; t->goal = (unsigned short)a[5]; t->prog = (unsigned short)a[6]; }
@@ -134,10 +217,11 @@ static int rollover(void) {
   if (week != weekNo) { weekNo = week; gen(tw, NW, 1); ch = 1; }
   return ch; }
 
-int P3DS_TasksOn(void) { if (onV < 0) { const int c = P3DS_CfgInt("daily_tasks", 1); onV = c < 0 ? 0 : c > 2 ? 2 : c; PSPNativeMemLog("[TASK] daily_tasks=%d (0 off, 1 on, 2 TEST: goals of 1 to 10 so rewards can be checked fast; port-side sidecar tasks.txt, rewards are plain bag items)", onV); } return onV != 0; }
+int P3DS_TasksOn(void) { if (onV < 0) { const int c = P3DS_CfgInt("daily_tasks", 1); onV = c < 0 ? 0 : c > 3 ? 1 : c; PSPNativeMemLog("[TASK] daily_tasks=%d (0 off, 1 on, 2 TEST: tiny goals, 3 SYNC: write each change; port-side sidecar tasks.txt, rewards are plain bag items)", onV); } return onV != 0; }
 int P3DS_TasksMode(void) { P3DS_TasksOn(); return onV; }
-void P3DS_TasksSetOn(int v) { v = v < 0 ? 0 : v > 2 ? 2 : v; const int was = onV; onV = v; P3DS_CfgWrite("daily_tasks", onV); PSPNativeMemLog("[TASK] daily_tasks=%d from settings", onV);
-  if (v == 2 && was != 2) { LOCK(); load(); gen(td, ND, 0); gen(tw, NW, 1); haveBase = 0; save(); UNLOCK(); } } /* TEST deals a fresh tiny list at once */
+void P3DS_TasksSetOn(int v) { v = v < 0 ? 0 : v > 3 ? 1 : v; const int was = onV; onV = v; P3DS_CfgWrite("daily_tasks", onV); PSPNativeMemLog("[TASK] daily_tasks=%d from settings", onV);
+  if (v == 2 && was != 2) { LOCK(); load(); gen(td, ND, 0); gen(tw, NW, 1); haveBase = 0; dirty(); UNLOCK(); }
+  P3DS_TaskFlush(1); } /* TEST deals a fresh tiny list at once */
 int P3DS_TaskCount(int scope) { return scope ? NW : ND; }
 static void title(const Task *t, char *o, int n) {
   switch (t->kind) {
@@ -172,15 +256,20 @@ static void add(Task *t, int weekly, int i, unsigned d) {
 void P3DS_TaskStep(const unsigned *v, int n, int sp, int t1, int t2) {
   LOCK(); load(); unsigned d[S_COUNT]; const int first = !haveBase;
   for (int s = 0; s < S_COUNT; s++) { const unsigned cur = s < n ? v[s] : prev[s]; d[s] = first || cur < prev[s] ? 0 : cur - prev[s]; prev[s] = cur; }
-  haveBase = 1; int ch = rollover();
+  haveBase = 1; int ch = rollover(), urgent = ch;
   if (P3DS_TasksOn()) {
     for (int w = 0; w < 2; w++) for (int i = 0; i < (w ? NW : ND); i++) { Task *t = w ? &tw[i] : &td[i]; unsigned a = d[kStatOf[t->kind]]; if (!a) continue;
       if (t->kind == K_CATCHTYPE) a = (sp > 0 && (t1 == t->arg || t2 == t->arg)) ? 1 : 0; /* one catch per step call is the normal case */
       else if (t->kind == K_CATCHROUTE) a = atRoute(t->arg) ? a : 0;
-      if (a) { add(t, w, i, a); ch = 1; } }
+      if (a && !t->state && t->goal) {
+        add(t, w, i, a);
+        ch = 1;
+        if (onV == 3 || t->state || (t->kind != K_STEPS && t->kind != K_BIKE)) urgent = 1;
+      } }
     if (d[S_CATCH]) PSPNativeMemLog("[TASK] %u catch(es): species %d types %d/%d at '%s'", d[S_CATCH], sp, t1, t2, P3DS_PgLoc >= 0 && P3DS_PgLoc < 100 ? P3DS_PgName[P3DS_PgLoc] : ""); }
-  if (ch) save();
-  UNLOCK(); }
+  if (ch) dirty();
+  UNLOCK();
+  if (urgent) P3DS_TaskFlush(1); }
 int P3DS_TaskPending(int *item, int *qty) {
   LOCK(); int ok = 0;
   if (P3DS_TasksOn() && npend > 0) { *item = pend[0].item; *qty = pend[0].qty; ok = 1; }
@@ -188,7 +277,8 @@ int P3DS_TaskPending(int *item, int *qty) {
 void P3DS_TaskGranted(int ok) {
   LOCK(); if (npend <= 0) { UNLOCK(); return; }
   const int w = pend[0].scope, i = pend[0].idx; Task *t = w ? (i < NW ? &tw[i] : 0) : (i < ND ? &td[i] : 0); struct { unsigned char item, qty; } rs = { pend[0].item, pend[0].qty }; 
-  if (ok) { char tx[64]; if (t && t->state == 2) genOne(w ? tw : td, w ? NW : ND, i, w); memmove(pend, pend + 1, (size_t)(npend - 1) * sizeof pend[0]); npend--; bagFullLogged = 0; save();
+  if (ok) { char tx[64]; if (t && t->state == 2) genOne(w ? tw : td, w ? NW : ND, i, w); memmove(pend, pend + 1, (size_t)(npend - 1) * sizeof pend[0]); npend--; bagFullLogged = 0; dirty();
     PSPNativeMemLog("[TASK] reward paid: %dx %s", rs.qty, kItemName[rs.item]); snprintf(tx, sizeof tx, "TASK DONE: +%d %s", rs.qty, kItemName[rs.item]); P3DS_Toast(tx); }
   else if (!bagFullLogged) { bagFullLogged = 1; PSPNativeMemLog("[TASK] bag full: %dx %s waits", rs.qty, kItemName[rs.item]); P3DS_Toast("TASK DONE: BAG FULL, REWARD WAITS"); }
-  UNLOCK(); }
+  UNLOCK();
+  if (ok) P3DS_TaskFlush(1); }

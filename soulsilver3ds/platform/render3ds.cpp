@@ -1518,7 +1518,7 @@ static const MItem mItems[]={
  /* 2026-12-08 town life (hooks 0309-0311 in the 0110 block): closed Poke Marts at night, walking-partner moods and finds, seasonal festivals. ALL by default; the options switch one part on alone. */
  {"TOWN LIFE","town_life",5,{"OFF","ALL","SHOPS","PARTNER","FESTIVALS"}},
  /* 2026-12-08 daily and weekly tasks (hook 0312, tasks.c): rotating goals shown on the achievements list, paid in bag items. Default ON. */
- {"DAILY TASKS","daily_tasks",3,{"OFF","ON","TEST"}},
+ {"DAILY TASKS","daily_tasks",4,{"OFF","ON","TEST","SYNC"}},
 };
 #define MENU_N ((int)(sizeof mItems/sizeof mItems[0]))
 extern "C" {int P3DS_B2Cfg(void);void P3DS_B2SetCfg(int);}
@@ -1921,7 +1921,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {22,"Fast text","Speeds up text boxes: 2X, 4X, or instant. Never skips a prompt."},
      {69,"Hold B skips text","Holding B prints text instantly and moves on. Never picks a choice."},
      {70,"Auto-advance text","Text boxes move on by themselves after a moment."},
-     {kTasksItem,"Daily tasks","Small goals that change every day and week (catch Water types, win battles, walk steps). Finish one and the reward item goes straight into your bag. Open the list with the trophy button on the Pokegear panel. Never touches your save except for the reward item. TEST gives goals of 1 (10 steps) to check rewards fast; switch back to ON afterward."},
+     {kTasksItem,"Daily tasks","Daily and weekly goals pay bag items. ON saves steps in the background. TEST gives tiny goals. SYNC writes every step and can cause stutter."},
      {kTownLifeItem,"Town life","Poke Marts close 10 PM to 4 AM, your partner reacts to weather and places and finds items, festival days bring guests and fireworks. Pick one part or ALL."}}},
  {6,{{76,"Bottom menu","Johto touch menu on the bottom screen. OFF = the stock touch screen."},
      {114,"Auto run","Run by default; B walks instead. ZL or the RUN tile still flip it."},

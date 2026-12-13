@@ -3,6 +3,14 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Walking stutter in Mahogany Gym (2026-12-13)
+
+The hardware log on 7722d4c shows repeated 286–315 ms frames on map 396, spaced four frames running and eight walking, before festival 7 appeared in town. Both device logs had an active walking goal. Hook 0312 calls P3DS_TaskStep on each step. The old game thread rewrote tasks.txt for each progress change.
+
+Keep Daily tasks ON (1). The existing log writer now saves walking and cycling progress about three seconds after the first change. The task lock is released before SD I/O. Completion, payout, other goals, calendar changes, HOME, sleep and exit flush immediately. A sudden power loss can lose recent unflushed steps. SYNC (3) restores per-change writes for comparison. Look for [TASK] write lines, timings and [HITCH]. No .sav format or rendering changes.
+
+Azahar with copied save and tasks.txt, same 36 steps in room 2, counted 36 file replacements before and four after. Progress went from 138 to 174 with byte-identical final task files. A host test with a simulated 270 ms write delay stalled 28/28 calls before and 0/28 after. Run cc -std=c11 -pthread tools/task_write_test.c -o /tmp/tasks && /tmp/tasks for concurrency, retry and reward checks. Still verify on New 3DS.
+
 ## Native wide on both screens (2026-12-12, experimental)
 
 L+R+Y > LOOK > Native wide has OFF (0, default), FIELD (1, existing users) and ALL (2). Keep wideview=1. ALL uses the fixed DS picture at (72,24) on top and (32,24) below, with the existing 32px layout strips on each side where available. The remaining space uses edge colours or a black clear when the GPU has no accessible background. Only the field expands the 3D camera. JOHTO panels, settings and catch/hunt overlays keep their own full-size layout. Touch follows the displayed bottom picture. Battle hints use the pixel badges in ALL.

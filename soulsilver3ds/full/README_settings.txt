@@ -548,6 +548,10 @@ contest_helper=1      (2026-11-07, default 1, hook 0229; Settings > Input > Cont
 
 town_life=1  (2026-12-08, Settings > Play > Town life, hooks 0309-0311 in the 0110 block, needs wild_vis=1) 0 OFF, 1 ALL, 2 SHOPS only, 3 PARTNER only, 4 FESTIVALS only.
 daily_tasks=1  (2026-12-08, Settings > Play > Daily tasks, hook 0312 + platform tasks.c) 3 daily + 2 weekly goals, all random (kind, number, type, route, reward), a new day/week re-deals them and a finished one is replaced as soon as its reward is paid (walk steps, win trainer battles, catch N / N of a type / N on a route, fish, berries, eggs, Bicycle). Shown at the top of the trophy (achievements) list on the Pokegear panel. Progress is a sidecar, sdmc:/3ds/soulsilver3ds/tasks.txt, never the save; a finished task adds its reward item (Heart Scale, PP Up, Rare Candy, stones, berries, ...) to the bag with the game's own Bag_AddItem, which is the only save write. A full bag keeps the reward waiting. 0 = OFF (no progress, no rewards).
+  ON (1) counts every step immediately. Walking and cycling progress is written in the background about every three seconds while moving.
+  Finishing tasks, paying rewards, HOME, sleep and normal exit flush pending updates. Abrupt power loss can lose the last few seconds of steps.
+  TEST (2) deals short goals. SYNC (3) writes each change immediately for comparison and can cause stuttering on slower cards. Leave ON for normal play.
+
   SHOPS (0309): Poke Mart doors do not open 22:00-04:00 (a toast says so; nothing else changes). PARTNER (0310): the walking partner shows a heart,
   notes, "?", Zz or "..." and hops by its types, the weather, time of day, weekly season and place, and every 700-1400 steps digs up a small item (berry,
   Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
