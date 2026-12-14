@@ -3,6 +3,12 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Town shower timing (2026-12-13)
+
+Patch 0317 updates the 0110 wildvis hook. L+R+Y > LOOK > Town showers defaults to LONG. With Ambient weather off and Alive wild set to ON + TOWNS, a shower lasts 2-3 minutes and the dry break lasts 5-11 minutes of active field play. SHORT restores the previous timing. The first wait, map resets and seasonal weather stay unchanged. The timer reads the setting at each new interval. Logs show the scheduled tick counts.
+
+An isolated ARM build with a copied save in Azahar started a 4,680-tick shower in Mahogany and saved SHORT and LONG. A host harness ran the generated timer across all 23 profiles with both settings and both jitter endpoints, including a second storm and weather overrides. Hardware retest pending.
+
 ## Wide weather after a town shower (2026-12-13)
 
 Mahogany left 82 hidden weather objects at y=192 with their original X and graphics. The native border wrapped them to screen y=152 even after the town shower cleared. Both weather passes now check whether a sprite intersects the DS picture before counting it as a particle or copying it. Partly visible drops still wrap across the edges. Town shower timing is unchanged.

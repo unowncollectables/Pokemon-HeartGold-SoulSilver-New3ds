@@ -531,7 +531,7 @@ wild_vis_alive=2    (2026-11-05, default 2 = ON + TOWNS, hook 0217; Settings > B
   Press A while facing a town resident to hear its cry when this setting is enabled.
   Land Pokemon can shake dry after rain and leave prints in mud or wet grass. Solo fliers sometimes land on clear ground or flat terrain ledges near scenery.
   In clear weather, some solo fliers can also stop on the Goldenrod Flower Shop, Violet Pokemon Center, or Azalea Pokemon Center roof.
-  Towns can get short local showers with ON + TOWNS. The timing varies by town. In Violet, residents may wait under the School and Gym overhangs.
+  Towns can get local showers with ON + TOWNS and Ambient weather off. The timing varies by town. In Violet, residents may wait under the School and Gym overhangs.
   Local profiles also vary scenery preferences, play and naps. Vermilion, Lavender, and Pewter have named landmark residents.
   Town Pokemon occasionally chase a rolling berry. The berry is scenery and does not affect the bag.
   A Bellossom near the Goldenrod Flower Shop has different outdoor and indoor spots depending on time of day.
@@ -562,6 +562,14 @@ daily_tasks=1  (2026-12-08, Settings > Play > Daily tasks, hook 0312 + platform 
   Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
   the weekend of each weekly season bring a toast on entering a town, confetti, summer/New Year night fireworks, and limited-time guest Pokemon among the
   visible wilds and town residents. Logs [SHOP] [PARTNER] [EVENT] [TOWNLIFE].
+long_showers=1     L+R+Y > LOOK > Town showers. Press B to save.
+  LONG (1, default) gives 2-3 minutes of rain with 5-11 dry minutes between
+  showers in the same town. SHORT (0) restores the original 12-22 second
+  showers and shorter dry breaks. The first wait after arriving stays the same.
+  Times count active field play. Current timers finish before changes apply.
+  Only affects random town showers with wild_vis_alive=2 and ambient_weather=0.
+  Seasonal forecasts and original map weather take priority.
+
 ambient_weather=0  (Display > Ambient weather, default 0 until tested)
   1 enables seasonal rain and snow on eligible clear towns and routes.
   Seasons rotate every seven days using the console calendar.

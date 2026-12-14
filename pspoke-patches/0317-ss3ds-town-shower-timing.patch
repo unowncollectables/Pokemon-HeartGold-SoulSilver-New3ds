@@ -1,0 +1,44 @@
+Subject: [PATCH] ss3ds: lengthen passing town showers and the dry interval
+
+diff --git a/scripts/ss3ds_hooks.d/0110_wildvis.py b/scripts/ss3ds_hooks.d/0110_wildvis.py
+--- a/scripts/ss3ds_hooks.d/0110_wildvis.py
++++ b/scripts/ss3ds_hooks.d/0110_wildvis.py
+@@ -2761,19 +2761,33 @@
+     }
+     int map = fieldSystem->location->mapId;
+     const SS3DSTownHabits *habits = SS3DS_TownHabits(map);
++    extern int P3DS_CfgInt(const char *, int);
+     int before = S->townShowerT;
+     if (before > 1) {
+         S->townShowerT--;
+     } else if (before == 1) {
+-        S->townShowerT = -habits->showerLength;
+-        PSPNativeMemLog("[WILD] town shower starts on map %d", map);
++        // 30 field ticks per second. Preserve town differences by mapping
++        // the original 360..660 ticks to two through three minutes.
++        int length = habits->showerLength;
++        if (P3DS_CfgInt("long_showers", 0)) {
++            length = 120 * 30 + (length - 360) * 6;
++        }
++        S->townShowerT = -length;
++        PSPNativeMemLog("[WILD] town shower starts on map %d for %d ticks", map, length);
+     } else if (before < -1) {
+         S->townShowerT++;
+     } else {
+-        S->townShowerT = habits->showerWait + (int)SS3DS_WildRand(S, 600);
++        // Keep the first wait and the number of random draws unchanged.
++        int jitter = (int)SS3DS_WildRand(S, 600);
++        int wait = habits->showerWait + jitter;
+         if (before == -1) {
+-            PSPNativeMemLog("[WILD] town shower clears on map %d", map);
+-        }
++            if (P3DS_CfgInt("long_showers", 0)) {
++                // Base waits of 900..3300 become 5..9 minutes, plus up to two.
++                wait = 300 * 30 + (habits->showerWait - 900) * 3 + jitter * 6;
++            }
++            PSPNativeMemLog("[WILD] town shower clears on map %d for %d ticks", map, wait);
++        }
++        S->townShowerT = wait;
+     }
+     int rain = S->townShowerT < 0;
+     if (before == 1 || before == -1 || entered
