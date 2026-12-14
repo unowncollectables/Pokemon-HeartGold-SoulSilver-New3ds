@@ -3,6 +3,12 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Wide weather after a town shower (2026-12-13)
+
+Mahogany left 82 hidden weather objects at y=192 with their original X and graphics. The native border wrapped them to screen y=152 even after the town shower cleared. Both weather passes now check whether a sprite intersects the DS picture before counting it as a particle or copying it. Partly visible drops still wrap across the edges. Town shower timing is unchanged.
+
+The host checks in tools/test_native_wide.py cover hidden and partially clipped objects, dry frames and the next shower. The weather checks also passed with address and undefined behavior sanitizers. In isolated Azahar with a copied Mahogany save, both 72x16 edge bands matched the pre-shower image pixel for pixel seven seconds after the clear event. The storm showed rain on both sides. Hardware retest pending.
+
 ## Independent touch screen size (2026-12-13)
 
 L+R+Y > LOOK > Bottom size now controls the DS touch screen independently of Native wide. FULL (bottom_1x=0, default even for existing ALL users) restores 320x240 sharp scaling, including the sharp battle hints when enabled. Choose 1:1 (bottom_1x=1) for the centered 256x192 picture. JOHTO panels, settings and the catch overlay keep their full-size controls. Press B to save.

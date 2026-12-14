@@ -145,6 +145,48 @@ int main(){
  o[12]=24;
  assert(P3DS_NativeEdges(tex,0));
  assert(pixel(8,24)==0x000000ffu && !pixel(8,152));
+ // End a shower without clearing its tile data. Rain hidden below
+ // the DS display must not wrap back onto both sides at screen y=152.
+ for(int i=0;i<128;i++)o[i*4]=0x200;
+ for(int i=0;i<8;i++){
+  o[i*4]=40+i;
+  o[i*4+1]=(i&1)?248:0;
+  o[i*4+2]=0;
+ }
+ assert(P3DS_NativeEdges(tex,0));
+ assert(pixel(328,64) && pixel(64,65));
+ for(int i=0;i<8;i++)o[i*4]=192;
+ assert(!P3DS_NativeEdges(tex,0));
+ // Hidden drops cannot keep a three-sprite group alive.
+ for(int i=0;i<3;i++)o[i*4]=40+i;
+ assert(!P3DS_NativeEdges(tex,0));
+ wideWeather();
+ assert(!P3DS_WeatherOn);
+ // Drops straddling the top remain visible, including their wrapped ends.
+ for(int i=0;i<4;i++)o[i*4]=253;
+ assert(P3DS_NativeEdges(tex,0));
+ assert(pixel(328,21) && pixel(64,24) && pixel(328,216));
+ // A fully hidden X coordinate is also ineligible, but a single
+ // visible column on the left is enough to keep the group alive.
+ for(int i=0;i<4;i++){o[i*4]=60+i; o[i*4+1]=504;}
+ assert(!P3DS_NativeEdges(tex,0));
+ o[13]=256;
+ assert(!P3DS_NativeEdges(tex,0));
+ for(int i=0;i<4;i++)o[i*4+1]=505;
+ assert(P3DS_NativeEdges(tex,0));
+ assert(pixel(65,84) && !pixel(72,84));
+ // A real Mahogany shower left 82 parked objects with mixed dimensions
+ // and tile numbers. Retain the OBJ graphics across multiple dry frames.
+ memset(GPU::VRAMFlat_AOBJ,0x11,16*32);
+ for(int i=0;i<82;i++){
+  o[i*4]=0xc0;
+  o[i*4+1]=(i*17%256) | ((i&1)?0x4000:0);
+  o[i*4+2]=0x400 | ((i%7)*2);
+ }
+ for(int frame=0;frame<3;frame++)assert(!P3DS_NativeEdges(tex,0));
+ // The next shower must draw again without a map change.
+ for(int i=0;i<8;i++)o[i*4]=32;
+ assert(P3DS_NativeEdges(tex,0) && pixel(328,56));
  // A window hiding BG0 at the top left extends over the corner only.
  reg16(0)=0x2000;reg16(0x40)=20;reg16(0x44)=16;
  reg16(0x48)=0;reg16(0x4a)=63;
@@ -167,7 +209,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(['c++', '-std=c++17', '-x', 'c++', '-', '-o', exe],
                    input=edges, text=True, check=True)
     subprocess.run([exe], check=True)
-print('Weather, corner wrap, fade, standard strips, DS window and black wipe checks passed.')
+print('Weather visibility, shower cleanup, corner wrap, fade, standard strips, DS window and black wipe checks passed.')
 
 # A failed allocation at any position in a native target set must leave
 # either a complete standard set or no resources. Model both memory pools.

@@ -879,18 +879,34 @@ static void wideWeather(NativeEdges*edges=nullptr){
  const u8*R=(const u8*)PSPNative_GfxRegisters;const u32 dc=*(const u32*)R;P3DS_WeatherOn=0;if(!(dc&0x1000))return;
  const u16*o=(const u16*)GPU::OAM;const u8*vr=GPU::VRAMFlat_AOBJ;const u16*pal=(const u16*)(GPU::Palette+512);
  static const u8 SW[3][4]={{8,16,32,64},{16,32,32,64},{8,8,16,32}},SH[3][4]={{8,16,32,64},{8,8,16,32},{16,32,32,64}};
- // The field parks unused OAM entries at (192,192) with all three
- // attributes set to 0x00c0. Wrapping them into the native border exposes
- // tile 192 at (8,152). They must not count as nearby particles either.
- auto parked=[](const u16*obj){return obj[0]==0xc0&&obj[1]==0xc0&&obj[2]==0xc0;};
+ // Test visibility before wrapping. The field hides unused objects at
+ // y=192, sometimes keeping the last droplet's X, tile and palette. Adding
+ // 192 to their signed y (-64) would stamp them back at screen y=152.
+ // Count only drawable particles when deciding whether a group is weather.
+ u8 visible[128]={};
+ for(int i=0;i<128;i++){
+  const u16 a0=o[i*4],a1=o[i*4+1];
+  const unsigned sh=a0>>14,size=a1>>14;
+  if((a0&0xb00)||sh==3)continue; // affine, disabled, window or bitmap
+  const int w=SW[sh][size],h=SH[sh][size];
+  if(w>32||h>32)continue;
+  const int x=a1&511,y=a0&255;
+  // Coordinates near 512/256 are negative and can straddle the left/top.
+  if((x>=256&&x+w<=512)||(y>=192&&y+h<=256))continue;
+  visible[i]=1;
+ }
  bool any=false;
- for(int i=127;i>=0;i--){if(parked(o+i*4))continue;const u16 a0=o[i*4],a1=o[i*4+1],a2=o[i*4+2];if(a0&0x100)continue;if(a0&0x200)continue;const unsigned om=(a0>>10)&3;if(om>=2)continue;
-  const unsigned sh=a0>>14;if(sh==3)continue;const int w=SW[sh][a1>>14],h=SH[sh][a1>>14];if(w>32||h>32)continue;
-  int x=a1&0x1FF;if(x>=256)x-=512;int y=a0&0xFF;if(y>=192)y-=256;const bool b8=(a0&0x2000)!=0,hf=(a1&0x1000)!=0,vf=(a1&0x2000)!=0;
+ for(int i=127;i>=0;i--){
+  if(!visible[i])continue;
+  const u16 a0=o[i*4],a1=o[i*4+1],a2=o[i*4+2];
+  const unsigned sh=a0>>14;
+  const int w=SW[sh][a1>>14],h=SH[sh][a1>>14];
+  int x=a1&511;if(x>=256)x-=512;int y=a0&255;if(y>=192)y-=256;
+  const bool b8=(a0&0x2000)!=0,hf=(a1&0x1000)!=0,vf=(a1&0x2000)!=0;
   const unsigned tn=a2&0x3FF,pb=a2>>12;const bool oneD=(dc&0x10)!=0;const unsigned bnd=oneD?(32u<<((dc>>20)&3)):32;
   /* run 73: weather particles come in groups (same palette, shape/size and nearby tiles, >= 4 OBJs); a lone sprite (menu cursor, emote)
      is not weather and is never copied */
-  {int same=0;for(int j=0;j<128&&same<4;j++){if(parked(o+j*4))continue;const u16 b0=o[j*4],b2=o[j*4+2];const u16 b1=o[j*4+1];int td=(int)(b2&0x3FF)-(int)(a2&0x3FF);if(!(b0&0x200)&&(b2>>12)==(a2>>12)&&(b0>>14)==(a0>>14)&&(b1>>14)==(a1>>14)&&td<=16&&td>=-16)same++;}if(same<4)continue;}
+  {int same=0;for(int j=0;j<128&&same<4;j++){if(!visible[j])continue;const u16 b0=o[j*4],b2=o[j*4+2];const u16 b1=o[j*4+1];int td=(int)(b2&0x3FF)-(int)(a2&0x3FF);if((b2>>12)==(a2>>12)&&(b0>>14)==(a0>>14)&&(b1>>14)==(a1>>14)&&td<=16&&td>=-16)same++;}if(same<4)continue;}
   for(int pass=0;pass<3;pass++){int sx=x+(pass==1?-256:pass==2?256:0);  /* strip coords: DS x -32..-1 -> 0..31, 256..287 -> 32..63 */
    if(!edges&&(sx+w<=-32||sx>=288||(sx>=0&&sx+w<=256)))continue;
    if(edges&&(sx+w<=-72||sx>=328))continue;
