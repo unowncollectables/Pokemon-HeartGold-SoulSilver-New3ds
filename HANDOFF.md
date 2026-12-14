@@ -3,6 +3,12 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Field event notifications (2026-12-13)
+
+The Moon Viewing Night announcement used to stop after 23 characters. The shared notification buffer now holds 95 characters, and both fonts wrap to fit. Field notices start below the location banner. Messages longer than 23 characters stay up for three seconds. Short notices keep their 1.5-second duration. DexNav no longer trims at 23.
+
+Isolated Azahar with a copied save showed the Moon Viewing Night message in Mahogany. A test-only substitution triggered the full shooting-star text in the same spot to check both the game font in stereo and the fallback font in mono. No event trigger changes in the patch. A host harness with sanitizers checked rendering bounds and dismissal for 16 samples per font. Hardware retest pending.
+
 ## Town shower timing (2026-12-13)
 
 Patch 0317 updates the 0110 wildvis hook. L+R+Y > LOOK > Town showers defaults to LONG. With Ambient weather off and Alive wild set to ON + TOWNS, a shower lasts 2-3 minutes and the dry break lasts 5-11 minutes of active field play. SHORT restores the previous timing. The first wait, map resets and seasonal weather stay unchanged. The timer reads the setting at each new interval. Logs show the scheduled tick counts.

@@ -9,7 +9,7 @@
  * Search level (per species, permanent): +1 for each searched one battled. It adds shiny rolls (+1 per 10), egg move and
  * held item chances, and makes brilliant ones likelier. Its details (level, perfect IVs, egg move, held item) are decided
  * when it appears and shown on the finder card / a toast once the player is within 4 tiles.
- * Toasts are at most 23 characters (render3ds.cpp toastText[24]).
+ * The shared top-screen notification renderer wraps long messages.
  * Chain state lives in sdmc:/3ds/soulsilver3ds/dexnav.txt, never in the save. Toggle: L+R+Y > BATTLE > DexNav search
  * (key dexnav, default ON; it does nothing until SEARCH is tapped). Log tag [DEXNAV].
  */
@@ -44,10 +44,10 @@ static unsigned dnRand(unsigned n) {
   return n ? dnSeed % n : 0; }
 static const char *dnName(int sp) { return sp > 0 && sp < DN_SPECIES ? kP3dsSpecies[sp] : "?"; }
 static void dnToast(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-static void dnToast(const char *fmt, ...) { /* upper case, 23 characters at most (the toast box) */
+static void dnToast(const char *fmt, ...) {
   char t[64]; va_list ap; va_start(ap, fmt); vsnprintf(t, sizeof t, fmt, ap); va_end(ap);
   for (char *c = t; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
-  t[23] = 0; P3DS_Toast(t); }
+  P3DS_Toast(t); }
 
 static void dnLoad() {
   if (dnLoaded) return;
