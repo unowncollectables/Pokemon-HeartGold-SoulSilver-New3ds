@@ -605,7 +605,8 @@ gpu_b_alpha=1  (2026-12-15, L+R+Y > BATTLE > Battle menu on GPU, platform only: 
   The battle menus on the touch screen (FIGHT / BAG / POKEMON / RUN, moves, targets) use a see-through layer
   (BLDCNT BG1 over BG0-3, EVA 8 / EVB 12, backdrop not a second target) and pulse a palette colour every frame. Before,
   each of those frames went to the CPU scanline renderer on core 2 (12-16 ms) and the game waited for it, so battles sat
-  near 30 fps and 60 fps battles stepped down. ON draws them with the GPU compositor (destination alpha keeps "over the
-  backdrop" pixels unblended, as on the DS). The blend is 8-bit like engine A's, so a colour can be one DS level off.
-  0 = OFF (CPU, exact). Needs gpu_compose_b and gpu_b_fades on (both default). Log: [GCBALPHA]. Reuses the retired
+  near 30 fps and 60 fps battles stepped down. ON has the GPU draw two plain pictures (the layers under the see-through
+  layer, and the whole screen with that layer marked) and the readback does the DS blend itself with melonDS's own maths
+  (6-bit channels, same rounding, then master brightness), so the colours are the same as the CPU path, pixel for pixel.
+  A blended OBJ or the wide title screen still goes to the CPU. 0 = OFF (CPU). Needs gpu_compose_b and gpu_b_fades on (both default). Log: [GCBALPHA]. Reuses the retired
   g3_wcpu row (77).
