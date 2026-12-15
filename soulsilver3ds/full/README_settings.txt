@@ -601,3 +601,11 @@ dexnav=1  (2026-12-08, Settings > BATTLE > DexNav search, hook 0313 + 0110 block
   Switching species starts a new chain. Chains, best chains and search levels live in sdmc:/3ds/soulsilver3ds/dexnav.txt,
   never the save. Not in the Safari Zone or the Bug-Catching Contest. 0 = OFF (no DEXNAV button). Log: [DEXNAV]. Reuses the
   retired bottom_map row (82).
+gpu_b_alpha=1  (2026-12-15, L+R+Y > BATTLE > Battle menu on GPU, platform only: gpucomp.c, no pspoke patch)
+  The battle menus on the touch screen (FIGHT / BAG / POKEMON / RUN, moves, targets) use a see-through layer
+  (BLDCNT BG1 over BG0-3, EVA 8 / EVB 12, backdrop not a second target) and pulse a palette colour every frame. Before,
+  each of those frames went to the CPU scanline renderer on core 2 (12-16 ms) and the game waited for it, so battles sat
+  near 30 fps and 60 fps battles stepped down. ON draws them with the GPU compositor (destination alpha keeps "over the
+  backdrop" pixels unblended, as on the DS). The blend is 8-bit like engine A's, so a colour can be one DS level off.
+  0 = OFF (CPU, exact). Needs gpu_compose_b and gpu_b_fades on (both default). Log: [GCBALPHA]. Reuses the retired
+  g3_wcpu row (77).

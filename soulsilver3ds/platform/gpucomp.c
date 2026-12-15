@@ -40,6 +40,18 @@ static u32 exactBrightness(u32 c,unsigned eff,unsigned f){
   v=eff==2?v+(((63-v)*f+8)>>4):v-((v*f+7)>>4);
   out|=((v<<2)|(v>>4))<<sh;}return out;
 }
+/* 2026-12-15 gpu_b_alpha (BATTLE tab "Battle menu on GPU", default ON): engine B alpha blend whose only DS twist is that the
+ * backdrop is not a second target. Every battle menu sets G2S_SetBlendAlpha(BG1, BG0-3, 8, 12) (pokeheartgold battle_input.c)
+ * and pulses a BG1 palette colour every frame, so before this the whole bottom screen went to the CPU scanline renderer on
+ * core 2 every tick (run 1092 log: [BPERF] 30 draws/s at 12-16 ms each, the game thread waiting 10-14 ms for it, ticks over
+ * 33 ms, so 60 fps battles stepped down to 30). On the GPU, destination alpha marks "a layer is already here": the target is
+ * cleared to the backdrop with alpha 0, opaque layers write alpha 255, and a first-target layer is drawn twice: once with the
+ * EVA/EVB blend (destination alpha kept), then once more replacing only the pixels whose destination alpha is still 0 (over
+ * the backdrop the DS shows the layer unblended). The blend itself is the 8-bit path engine A already uses (gpu_blend), so a
+ * channel can be one DS level off from the CPU picture; OFF puts these frames back on the CPU. */
+static int bAlphaV=-1,gcDstA;static unsigned bAlphaN;
+int P3DS_GcBAlphaCfg(void){if(bAlphaV<0){bAlphaV=P3DS_CfgInt("gpu_b_alpha",1)!=0;PSPNativeMemLog("[GCBALPHA] gpu_b_alpha=%d (battle menu blend on the GPU)",bAlphaV);}return bAlphaV;}
+void P3DS_GcBAlphaSet(int v){bAlphaV=v!=0;PSPNativeMemLog("[GCBALPHA] gpu_b_alpha=%d from settings",bAlphaV);}
 static int affineV=-1;
 int P3DS_GcAffineCfg(void){if(affineV<0)affineV=P3DS_CfgInt("gpu_obj_affine",1)!=0;return affineV;}
 void P3DS_GcAffineSet(int v){affineV=v!=0;PSPNativeMemLog("[GCAFF] gpu_obj_affine=%d",affineV);}
@@ -486,7 +498,7 @@ static u32 gcClearWord(const C3D_RenderTarget *tgt, u32 rgba) {
     return rgba >> 8;
 }
 static void gcDrawAll(C3D_RenderTarget *tgt, u32 bd, C3D_Tex *t3, unsigned q3, int b3, GV *vbuf, float width) {
-    C3D_RenderTargetClear(tgt, C3D_CLEAR_ALL, gcClearWord(tgt, bd), 0);
+    C3D_RenderTargetClear(tgt, C3D_CLEAR_ALL, gcClearWord(tgt, gcDstA ? (bd & ~0xFFu) : bd), 0);  /* gcDstA: backdrop = alpha 0 */
     C3D_FrameDrawOn(tgt);
     C3D_BindProgram(&prog);
     C3D_Mtx proj; Mtx_Ortho(&proj, 0.0f, width, 0.0f, 256.0f, 1.0f, -1.0f, true);  /* DS y 0 -> clip -1 (= g3gpu convention, FLIP_VERT readback gives rows top-first) */
@@ -505,7 +517,16 @@ static void gcDrawAll(C3D_RenderTarget *tgt, u32 bd, C3D_Tex *t3, unsigned q3, i
         if (bat[b].is3d) { C3D_TexBind(0, t3);
             if (b3) { C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA); C3D_DrawArrays(GPU_TRIANGLES, q3 * 6, 6); curFx = -1; }
             else C3D_DrawArrays(GPU_TRIANGLES, q3 * 6, 6); }
-        else { C3D_TexBind(0, &atlas); C3D_DrawArrays(GPU_TRIANGLES, bat[b].first * 6, bat[b].count * 6); } }
+        else { C3D_TexBind(0, &atlas);
+            if (gcDstA && curFx == 1) {
+                /* pass 1: EVA/EVB blend over whatever is below, destination alpha left as it was (0 = backdrop only) */
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_CONSTANT_ALPHA, GPU_CONSTANT_COLOR, GPU_ZERO, GPU_ONE);
+                C3D_DrawArrays(GPU_TRIANGLES, bat[b].first * 6, bat[b].count * 6);
+                /* pass 2: where nothing but the backdrop was below, the layer itself (DS: the backdrop is not a second target) */
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE_MINUS_DST_ALPHA, GPU_DST_ALPHA, GPU_ONE, GPU_ZERO);
+                C3D_DrawArrays(GPU_TRIANGLES, bat[b].first * 6, bat[b].count * 6);
+                curFx = -1; }
+            else C3D_DrawArrays(GPU_TRIANGLES, bat[b].first * 6, bat[b].count * 6); } }
 }
 /* Each eye's midpoint has a separate target, so it can be drawn with
    the real image in the same command list using the same 2D vertices. */
@@ -579,7 +600,7 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
     }
     const int dfEye = P3DS_GcDeferOut && fpEye && rtROk == 1;   /* right eye into its own target */
     if (gpuBusy && !fpOn()) gcIdle();   /* one vertex buffer: a still queued deferred draw must be done before it is rewritten */
-    frameNo++; fail = 0; nq = 0; nb = 0; dirtyLo = ~0u; dirtyHi = 0; P3DS_GcDecoded = 0;
+    frameNo++; fail = 0; gcDstA = 0; nq = 0; nb = 0; dirtyLo = ~0u; dirtyHi = 0; P3DS_GcDecoded = 0;
     P3DS_GcBeginUs = P3DS_GcEndUs = P3DS_GcSyncUs = 0;
     const int ov = fpOn(); if (ov) vb = (fpSub & 1) ? vbB : vbA;  /* the other half may still be read by the queued draw */
     if (slotsUsed > SLOTS - 3000 || slotsUsed * 2 > HSIZE - 6000) { memset(tab, 0, HSIZE * sizeof(GE)); slotsUsed = 0; P3DS_GcResets++; }
@@ -596,16 +617,20 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
     const int exactB=gcEngineB&&P3DS_GcBFadesCfg();gcTileFx=0;
     palPrep(bgpal,0,exactB?eff:0,blendY);palPrep(objpal,1,exactB?eff:0,blendY);
     u32 belowM = 0; int usedFx = 0;
+    /* gpu_b_alpha: engine B (no 3D layer, RGBA8 target) can do "backdrop is not a second target" with destination alpha */
+    const int bdAlpha = gcEngineB && !gcTitleWide && P3DS_GcBAlphaCfg();
     for (int p = 3; p >= 0; p--) {
         for (int i = 3; i >= 0; i--) { if (!(dc & (0x100u << i)) || (rh(regs, 8 + i * 2) & 3) != (unsigned)p) continue;
             const int fx = (eff && (firstM & (1u << i))) ? (int)eff : 0;
             if (i == 0 && (dc & 8)) { if (fx == 1) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, 5); fail = 1; break; }
                 batchBegin(1, fx); bat[nb - 1].count = 6; has3d = 1; belowM |= 1; if (fx) usedFx = 1; continue; }
             gcTileFx=exactB&&fx>=2; batchBegin(0, gcTileFx?0:fx); const unsigned q0 = nq; drawBG(regs, bgv, dc, i); batchEnd();
-            if (nq > q0) { if (fx == 1 && ((belowM & ~secondM) || (belowM & firstM) || !(bl & 0x2000))) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, (belowM & ~secondM) ? 2 : (belowM & firstM) ? 3 : 4); fail = 1; break; }
+            if (nq > q0) { if (fx == 1 && ((belowM & ~secondM) || (belowM & firstM) || (!(bl & 0x2000) && !bdAlpha))) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, (belowM & ~secondM) ? 2 : (belowM & firstM) ? 3 : 4); fail = 1; break; }
+                if (fx == 1 && !(bl & 0x2000)) gcDstA = 1;
                 belowM |= 1u << i; if (fx) usedFx = fx; } }
         if (fail) break;
         if (dc & 0x1000) { const int fx = (eff && (firstM & 0x10)) ? (int)eff : 0; gcTileFx=exactB&&fx>=2; batchBegin(0, gcTileFx?0:fx); const unsigned q0 = nq; drawOBJ(oam, objv, dc, p); batchEnd();
+            /* OBJs keep the old rule: overlapping OBJs inside one batch would break the destination alpha trick */
             if (nq > q0) { if (fx == 1 && ((belowM & ~secondM) || (belowM & firstM) || !(bl & 0x2000))) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, (belowM & ~secondM) ? 2 : (belowM & firstM) ? 3 : 4); fail = 1; }
                 belowM |= 0x10; if (fx) usedFx = fx; } }
         if (fail) break; }
@@ -689,13 +714,21 @@ int P3DS_GcComposeB(const u8*in,const u8*bg,const u8*obj,const u16*bp,const u16*
   if(eff||(((mb>>14)==1||(mb>>14)==2)&&(mb&31))){if(why)*why=0x8000u;return 0;}
  }else{
   /* Engine B has no 3D layer; plain OBJs cannot trigger implicit alpha.
-   * An empty first-target mask makes the effect inert. Active alpha stays CPU. */
+   * An empty first-target mask makes the effect inert. Active alpha stays CPU
+   * unless gpu_b_alpha is on (battle menus, see P3DS_GcBAlphaCfg). */
   if(!(bl&63))regs[0x50/4]&=~0xC0u;
   else if(eff==1){
    unsigned eva=(regs[0x50/4]>>16)&31,evb=(regs[0x50/4]>>24)&31;
    if(eva>16)eva=16;if(evb>16)evb=16;
    if(eva==16&&evb==0)regs[0x50/4]&=~0xC0u;
    else if(eva==0&&(evb==0||evb==16)){/* Exact black or destination, subject to normal layer/target validation. */}
+   else if(P3DS_GcBAlphaCfg()){
+    /* gpu_b_alpha: the 8-bit GPU blend (as engine A). Layer/target rules are still checked in P3DS_GcComposeA. */
+    static unsigned seenA[8],nsA;unsigned sig=bl|(regs[0x50/4]&0xFFFF0000u),i=0;
+    while(i<nsA&&seenA[i]!=sig)i++;
+    if(i==nsA&&nsA<8){seenA[nsA++]=sig;PSPNativeMemLog("[GCBALPHA] blend on the GPU: BLDCNT=%04x BLDALPHA=%04x",bl,(unsigned)(regs[0x50/4]>>16));}
+    bAlphaN++;
+   }
    else{
 
    static unsigned seen[12],ns;unsigned sig=bl|(regs[0x50/4]&0xFFFF0000u),i=0;
@@ -706,11 +739,13 @@ int P3DS_GcComposeB(const u8*in,const u8*bg,const u8*obj,const u16*bp,const u16*
  }
  gcEngineB=1;
  unsigned reject=P3DS_GcEligible((const u8*)regs,oam);if(why)*why=reject;
- if(reject){gcEngineB=0;return 0;}
+ if(reject){gcEngineB=0;bAlphaN=0;return 0;}
  P3DS_GcEye(0,0);P3DS_GcDeferOut=0;
  int ok=P3DS_GcComposeA((const u8*)regs,bg,obj,bp,op,oam,NULL,out,NULL,NULL,NULL);
  P3DS_GcFinish();gcEngineB=0;
+ if(bAlphaN){static unsigned tried,done;tried++;done+=ok!=0;bAlphaN=0;
+  if(tried%300==0){PSPNativeMemLog("[GCBALPHA] last 300 blended bottom screens: %u on the GPU, %u back to the CPU (layer order the GPU cannot copy)",done,300-done);done=0;}}
  if(ok&&P3DS_GcBFadesCfg()){static unsigned n,e[4],m; n++;e[eff]++;m+=((mb>>14)==1||(mb>>14)==2)&&(mb&31);
-  if(n%120==0)PSPNativeMemLog("[GCBFADE] accepted=%u plain=%u alpha_endpoints=%u brighten=%u darken=%u master=%u",n,e[0],e[1],e[2],e[3],m);}
+  if(n%120==0)PSPNativeMemLog("[GCBFADE] accepted=%u plain=%u alpha=%u brighten=%u darken=%u master=%u",n,e[0],e[1],e[2],e[3],m);}
  if(!ok&&why)*why=0x4000u;return ok;
 }
