@@ -715,8 +715,8 @@ extern "C" void P3DS_FolSay(const char*t,int ms){snprintf(folText,sizeof folText
 /* summary_ivs=1 (default 0 in SoulSilver): on the Pokemon summary screen, Y toggles a read-only IV / EV box over the ability
    text (order HP/Atk/Def/SpA/SpD/Spe). Values copied by the summary screen; nothing is written to the Pokemon. */
 extern "C" volatile int P3DS_SumIV[6],P3DS_SumEV[6],P3DS_SumAlive;extern "C" volatile int P3DS_SumOpen;volatile int P3DS_SumOpen;static int sumShow;
-static int sumIvCfg(void);static void drawSumIV(u32*img){int cfg=sumIvCfg();
- static int alive;if(img){if(P3DS_SumAlive>0){alive=P3DS_SumAlive--;}else alive=0;P3DS_SumOpen=alive>0;}
+static int sumIvCfg(void);static void drawSumIV(u32*img,int eye=0){int cfg=sumIvCfg();
+ static int alive;if(img&&!eye){ /* 2026-12-16 (Platinum sweep): count down once per frame, not once per eye */if(P3DS_SumAlive>0){alive=P3DS_SumAlive--;}else alive=0;P3DS_SumOpen=alive>0;}
  {static int la;if((alive>0)!=la){la=alive>0;PSPNativeMemLog("[UI] summary skills page %d",la);}}
  if(!cfg||!alive){sumShow=0;return;}
  {static u32 prevK;u32 k=hidKeysHeld();if((k&KEY_Y)&&!(prevK&KEY_Y)&&!(k&(KEY_L|KEY_R))){sumShow^=1;PSPNativeMemLog("[UI] summary IV/EV box %d",sumShow);}prevK=k;}
@@ -852,6 +852,7 @@ static void shift3D(int dx){ /* dx>0 moves content right; vacated pixels transpa
        tiled into the strips with the DS 256 px wrap (left strip <- columns 224..255, right strip <- 0..31): the BG
        layers really repeat every 256 px, sprite weather is spread evenly. Rows where that band is mostly covered by
        an opaque panel (text box / menu) are skipped. Off (0): run 52 register fade (wide_fadefix). */
+static int wideFxReal; /* 2026-12-16 (Platinum sweep 2026-12-15): 1/2 only when the real wide_fx pass ran this frame (the edge fill also sets P3DS_WideFxOn) */
 extern "C" { int P3DS_WideFxOn; u32 P3DS_WideFxBuf[2][64*192]; extern int G3G_Wide,G3G_StripValid; extern u32 G3G_Strip[2][64*192]; extern int P3DS_InField; }
 extern "C" int P3DS_WideFxCfg(void);static int wideFxCfg(){return P3DS_WideFxCfg();}
 static int wideFxV=-1;extern "C" int P3DS_WideFxCfg(void){int&v=wideFxV;if(v<0){v=0;FILE*f=fopen("sdmc:/3ds/soulsilver3ds/config.txt","r");char l[64];int x;if(f){while(fgets(l,sizeof l,f))if(sscanf(l,"wide_fx=%d",&x)==1)v=x!=0;fclose(f);}PSPNativeMemLog("[WIDE] wide_fx=%d",v);}return v;}
@@ -2333,7 +2334,7 @@ static void cyGather(CyData&D,bool*trainer,int*kinds,int*n){
  for(int i=0;i<20;i++)D.w.c[i]=P3DS_CatchInfo[i];for(int i=0;i<40;i++)D.fo.f[i]=P3DS_FoeInfo[i];for(int i=0;i<32;i++)D.dm.d[i]=P3DS_DmgInfo[i];
  const int*c=D.w.c;const int*f=D.fo.f;const int*d=D.dm.d;const bool tr=!c[0]&&f[0];*trainer=tr;
  D.huntPg=!tr&&P3DS_HuntOn()&&c[1]>0;D.dmgPg=P3DS_CfgInt("dmg_check",0)&&d[0];
- snprintf(D.wn,sizeof D.wn,"%s",c[1]>0&&c[1]<494?kP3dsSpec[c[1]]:"?");D.w.name=D.wn;D.w.ability=c[6]>=0&&c[6]<124?kP3dsAbil[c[6]]:"?";D.w.nature=nat[c[7]%25];
+ snprintf(D.wn,sizeof D.wn,"%s",c[1]>0&&c[1]<494?kP3dsSpec[c[1]]:"?");D.w.name=D.wn;D.w.ability=c[6]>=0&&c[6]<124?kP3dsAbil[c[6]]:"?";D.w.nature=nat[((unsigned)c[7])%25];
  D.w.metOn=P3DS_CfgInt("hunt_counter",0)!=0;D.w.met=D.w.metOn?P3DS_HuntCount(c[1]):0;
  snprintf(D.fn,sizeof D.fn,"%s",f[4]>0&&f[4]<494?kP3dsSpec[f[4]]:"?");D.fo.name=D.fn;D.fo.ability=f[9]>=0&&f[9]<124?kP3dsAbil[f[9]]:"?";
  D.fo.moves=kP3dsMove;D.fo.nMoves=468;D.fo.spec=kP3dsSpec;D.fo.nSpec=494;D.fo.moveType=nullptr;
@@ -2893,8 +2894,8 @@ static int PresentFrame(bool){
       3D on), which halves the overworld from 30 to 15 fps (Platinum run 56 saw 14 ms and made it default off).
       Say so once in log.txt and on screen, so a menu toggle is not mistaken for a renderer bug. */
    static bool warned;if(us>8000&&!warned){warned=true;PSPNativeMemLog("[WIDE] wide_fx costs %u ms per frame: the overworld drops to ~15 fps. Turn Settings > Display > Wide FX (slow) OFF (config.txt wide_fx=0).",us/1000);P3DS_Toast("WIDE FX IS SLOW");}}}}
- const u64 tOv0=svcGetSystemTick();pfT[PF_WPREP]+=tOv0-tComp;
- {u64 nowT=svcGetSystemTick();u32*tt=(u32*)(stereo?eyeL:top);drawSaveBox(tt,nowT);if(stereo)drawSaveBox((u32*)eyeR,nowT);drawToast(tt,nowT);if(stereo)drawToast((u32*)eyeR,nowT);drawAchToast(tt,0);if(stereo)drawAchToast((u32*)eyeR,1);drawListCursor(tt);drawShinyFlash(tt,nowT);if(stereo)drawShinyFlash((u32*)eyeR,nowT);drawTodTint(tt);if(stereo)drawTodTint((u32*)eyeR);drawDwRoll(tt);if(stereo)drawDwRoll((u32*)eyeR);drawFolTalk(tt,nowT);drawFolEmote(tt,nowT);drawDwDebris(tt,0);if(stereo)drawDwDebris((u32*)eyeR,1);if(stereo)drawFolEmote((u32*)eyeR,nowT);drawSumIV(tt);P3DS_RibbonFrame(hidKeysHeld());P3DS_RibbonDraw(tt);P3DS_CelebDraw(tt,0);if(stereo)P3DS_CelebDraw((u32*)eyeR,1);drawPrompt(tt);if(stereo)drawPrompt((u32*)eyeR);if(stereo&&sumShow)drawSumIV((u32*)eyeR);if(stereo)P3DS_RibbonDraw((u32*)eyeR);if(stereo)drawFolTalk((u32*)eyeR,nowT);}
+ wideFxReal=P3DS_WideFxOn;const u64 tOv0=svcGetSystemTick();pfT[PF_WPREP]+=tOv0-tComp;
+ {u64 nowT=svcGetSystemTick();u32*tt=(u32*)(stereo?eyeL:top);drawSaveBox(tt,nowT);if(stereo)drawSaveBox((u32*)eyeR,nowT);drawToast(tt,nowT);if(stereo)drawToast((u32*)eyeR,nowT);drawAchToast(tt,0);if(stereo)drawAchToast((u32*)eyeR,1);drawListCursor(tt);drawShinyFlash(tt,nowT);if(stereo)drawShinyFlash((u32*)eyeR,nowT);drawTodTint(tt);if(stereo)drawTodTint((u32*)eyeR);drawDwRoll(tt);if(stereo)drawDwRoll((u32*)eyeR);drawFolTalk(tt,nowT);drawFolEmote(tt,nowT);drawDwDebris(tt,0);if(stereo)drawDwDebris((u32*)eyeR,1);if(stereo)drawFolEmote((u32*)eyeR,nowT);drawSumIV(tt);P3DS_RibbonFrame(hidKeysHeld());P3DS_RibbonDraw(tt);P3DS_CelebDraw(tt,0);if(stereo)P3DS_CelebDraw((u32*)eyeR,1);drawPrompt(tt);if(stereo)drawPrompt((u32*)eyeR);if(stereo&&sumShow)drawSumIV((u32*)eyeR,1);if(stereo)P3DS_RibbonDraw((u32*)eyeR);if(stereo)drawFolTalk((u32*)eyeR,nowT);}
  {static int fi;if(!fi){fi=1;fpsOn=P3DS_CfgInt("fps_counter",0)!=0;/* run 64: default 0 (clean launch) */}}/* run 55: fps_counter (menu-saved) */
  P3DS_GpTextOn=0;
  if(fpsOn){char b[24];snprintf(b,sizeof b,"%u %u.%u",fpsShown,msShown/10,msShown%10);u32*tt=(u32*)(stereo?eyeL:top);
@@ -3393,7 +3394,7 @@ static int PresentFrame(bool){
   if(!P3DS_WideStrip[0]&&wnReady&&gpuOk==1){P3DS_WideStrip[0]=P3DS_WideFillBuf;P3DS_WideStrip[1]=stereo?P3DS_WideFillBuf:nullptr;} /* run 65 wide_menus (fade applied in strips()) */
   /* 2026-11-05: only the real wide_fx pass fills P3DS_WideFxBuf; the edge fill also sets WideFxOn (= fades already in the picture),
      and this swap used to replace its strips with the empty wide_fx buffer: edge fill always showed black bars */
-  if(wideFxCfg()&&P3DS_WideFxOn>=1&&P3DS_WideStrip[0])P3DS_WideStrip[0]=P3DS_WideFxBuf[0];if(wideFxCfg()&&P3DS_WideFxOn>=2&&P3DS_WideStrip[1])P3DS_WideStrip[1]=P3DS_WideFxBuf[1];
+  if(wideFxCfg()&&wideFxReal>=1&&P3DS_WideStrip[0])P3DS_WideStrip[0]=P3DS_WideFxBuf[0];if(wideFxCfg()&&wideFxReal>=2&&P3DS_WideStrip[1])P3DS_WideStrip[1]=P3DS_WideFxBuf[1];
   if(gWlDone&&P3DS_WideStrip[0]==P3DS_WideFillBuf)P3DS_WideFxOn=1; /* wide_layouts: widecomp applied brightness and blends itself; strips() must not add the 3D fade rule (BG0 off = black) */
   if((panelPartyCfg()||pxNativeGear(1))&&P3DS_InField&&!P3DS_PanelPartyWant&&!P3DS_PanelPartyOn&&!sRetHold){sStripHoldOk=0;for(int e=0;e<2;e++)if(P3DS_WideStrip[e]){memcpy(sStripHold[e],P3DS_WideStrip[e],sizeof sStripHold[e]);sStripHoldOk|=1<<e;}} /* run 136 */
   G3G_Wide=act;

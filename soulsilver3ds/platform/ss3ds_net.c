@@ -312,7 +312,7 @@ static int ghResolve(const char *host, in_addr_t *out, in_addr_t *resolver)
     for (int tries = 0; tries < 3 && got < 0; tries++) {
         if (sendto(fd, q, n, 0, (struct sockaddr *)&to, sizeof to) < 0) { got = -4; break; }
         struct pollfd pf = { fd, POLLIN, 0 };
-        if (poll(&pf, 1, 2000) > 0) { int m = recvfrom(fd, r, sizeof r, 0, NULL, NULL); if (m > 12) got = m; }
+        if (poll(&pf, 1, 2000) > 0) { int m = recvfrom(fd, r, sizeof r, 0, NULL, NULL); if (m > 12 && r[0] == 0x53 && r[1] == 0x31 && (r[2] & 0x80)) got = m; } /* 2026-12-15 sweep: only our own query's reply */
     }
     close(fd);
     if (got < 12) return -5;
@@ -479,8 +479,14 @@ static void ghWork(void *arg)
                 }
                 char *body = strstr(resp, "\r\n\r\n");
                 if (tot > 12 && strncmp(resp, "HTTP/", 5) == 0 && strstr(resp, " 200") && strstr(resp, " 200") < resp + 16 && body) {
-                    body += 4; len = tot - (int)(body - resp); if (len > GH_MAX - 1) len = GH_MAX - 1;
-                    memcpy(gh.body, body, len); gh.body[len] = 0; result = 0;
+                    /* 2026-12-15 sweep: a reply cut short (reset, 20 s silence, full buffer) is not a success: check Content-Length */
+                    const char save = *body; *body = 0;
+                    const char *c = strstr(resp, "\r\nContent-Length:"); if (!c) c = strstr(resp, "\r\ncontent-length:");
+                    const long cl = c ? strtol(c + 17, NULL, 10) : -1; *body = save;
+                    body += 4; len = tot - (int)(body - resp);
+                    if ((cl >= 0 && len != cl) || tot >= (int)sizeof resp - 1) { NLOG("[GHTTP] reply cut short: %d of %ld body bytes", len, cl); len = 0; }
+                    else { if (len > GH_MAX - 1) len = GH_MAX - 1;
+                    memcpy(gh.body, body, len); gh.body[len] = 0; result = 0; }
                 }
             } else NLOG("[GHTTP] connect failed (errno %d)", errno);
             if (fd >= 0) close(fd);
@@ -514,7 +520,9 @@ int P3DS_GhttpThink(void)
         if (res == 0 && gh.previewServer >= 0)
             previewObserve(gh.previewTrainer, gh.previewServer, gh.url,
                            (const unsigned char *)gh.body, len);
-        if (cb) cb(res == 0 ? gh.body : NULL, len, res, ud);
+        static char cbBody[GH_MAX]; /* 2026-12-15 sweep: the callback may start the next request, whose worker refills gh.body */
+        if (res == 0) { memcpy(cbBody, gh.body, (size_t)len + 1); }
+        if (cb) cb(res == 0 ? cbBody : NULL, len, res, ud);
     }
     return 1;
 }
@@ -824,6 +832,10 @@ static void soctr(const char *fmt, ...)
     n++;
     va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
     NLOG("[SOCT] %s", b);
+#ifndef SS3DS_NET_LOG
+    (void)gSS_MG_NdSvlActive; return; /* 2026-12-15 sweep: NLOG is off, so the SD sync and the 150 ms sleep below only froze the
+                                          game thread (60 calls = ~9 s on the first GTS login) for a log line nobody gets */
+#endif
     { extern void P3DS_LogRequestSync(void); P3DS_LogRequestSync(); }
     /* run 113: skip the 150ms sync sleep during MG Nd/SVL. CPS/NHTTP reads the DLS
        reply one byte at a time; the sleep made the HTTP/1.1 200 headers take many

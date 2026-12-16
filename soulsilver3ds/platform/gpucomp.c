@@ -583,6 +583,7 @@ static void gcMidDrop(void) {
 }
 int P3DS_GcMidReserve(void) {
     for (int e = 0; e < 2; e++) {
+        if (rtM[e]) continue; /* 2026-12-15 sweep: keep a target gcMidTarget already made (it was overwritten and its VRAM leaked) */
         if (!C3D_TexInitVRAM(&rtTexM[e], 256, 256, GPU_RGB8)) { gcMidDrop(); return 0; }
         rtM[e] = C3D_RenderTargetCreateFromTex(&rtTexM[e], GPU_TEXFACE_2D, 0, -1);
         if (!rtM[e]) { gcMidDrop(); return 0; }
@@ -683,6 +684,7 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
     const int b3 = has3d && P3DS_FpsTweaks() >= 4 && (bl & 0x3F) == 0 && eff == 1 && (bl & 0x3F00) == 0x3F00 && (rg(regs, 0x350) & 0x7FFF) == 0;
     if (b3 && !G3G_DirectTex(f3d)) { P3DS_GcCpuUs = (svcGetSystemTick() - t0) / 268; return 0; }  /* needs the premultiplied GPU target, not the CPU readback */
     if (b3) P3DS_GcB3Frames++;
+    if (has3d && nq >= MAXQ) { P3DS_GcCpuUs = (svcGetSystemTick() - t0) / 268; return 0; } /* 2026-12-15 sweep: no room for the 3D quad */
     unsigned q3 = nq; if (has3d) { GV *v = vb + nq * 6; nq++;
         const float vt = 0.0f, vbm = 192.0f / 256;
         v[0] = (GV){ 0, 0, 0, vt }; v[1] = (GV){ 0, 192, 0, vbm }; v[2] = (GV){ 256, 0, 1, vt };

@@ -634,7 +634,8 @@ static void fixedTop(C3D_RenderTarget *t, int eye, const u32 *src) {
 int P3DS_GpuBotSame; static int skipBotCfg = -1; static unsigned botSkips;
 void P3DS_GpuInvalidateBot(void) { botValid = 0; } /* run 64: settings app drew its own bottom picture */
 static void dfrFlush(void);
-void P3DS_GpuQuiesce(void) { botValid = 0; if (ready) dfrFlush();
+void P3DS_Fps60Flush(void);
+void P3DS_GpuQuiesce(void) { botValid = 0; if (ready) P3DS_Fps60Flush(); /* 2026-12-15 sweep: also the pending fps60 flip (was dfrFlush only) */
     if (ready) { C3D_FrameBegin(0); C3D_FrameEnd(GX_CMDLIST_FLUSH); gspWaitForVBlank(); }
     stereoOn = 0; gfxSet3D(false);
 }
@@ -1011,8 +1012,10 @@ void P3DS_SetFps60Vram(int v) {
     if (!vramCfg && vramHeld) P3DS_Fps60VramRelease();
     else if (vramCfg) vramTried = 0;
 }
+void P3DS_Fps60Flush(void);
 int P3DS_Fps60VramRelease(void) {
     if (!vramHeld) return 0;
+    P3DS_Fps60Flush(); /* 2026-12-15 sweep: a real picture may still wait in vramScr[0/1] (tgtTopB); show it before those targets go, or the next flip draws on NULL */
     C3D_FrameBegin(0); C3D_FrameEnd(GX_CMDLIST_FLUSH);
     if (tgtTopB == vramScr[0]) tgtTopB = NULL;
     if (tgtTopRB == vramScr[1]) tgtTopRB = NULL;

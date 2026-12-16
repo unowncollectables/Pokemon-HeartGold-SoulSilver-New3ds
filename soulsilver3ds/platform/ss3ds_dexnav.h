@@ -34,6 +34,10 @@ volatile unsigned P3DS_DexNavGen; /* bumped on every change the finder card show
 #define DN_FILE "sdmc:/3ds/soulsilver3ds/dexnav.txt"
 #define DN_SPECIES 494
 static int dnOnV = -1, dnLoaded, dnTarget, dnChain, dnNotHereMap = -1, dnNotHere;
+/* the species dnChain belongs to: kept when a search is stopped, so restarting the same species resumes the chain but any
+   other species starts at 0 (before 2026-12-16 a stop set dnTarget to 0 and the next species inherited the old chain;
+   Platinum sweep 2026-12-15) */
+static int dnChainSp;
 /* the one out in the world right now (slot 1..6, 0 none) and what was decided for it at spawn */
 static int dnSlot, dnSlotSp, dnSlotLv, dnBrill, dnIvs, dnEgg, dnItem, dnShiny, dnRevealed;
 static unsigned short dnBest[DN_SPECIES], dnLevel[DN_SPECIES];
@@ -53,19 +57,22 @@ static void dnLoad() {
   if (dnLoaded) return;
   dnLoaded = 1;
   FILE *f = fopen(DN_FILE, "r"); if (!f) { PSPNativeMemLog("[DEXNAV] no dexnav.txt yet (fresh start)"); return; }
-  char l[64]; int a, b;
+  char l[64]; int a, b, haveSp = 0;
   while (fgets(l, sizeof l, f)) {
+    if (sscanf(l, "chainsp=%d", &a) == 1) { dnChainSp = a > 0 && a < DN_SPECIES ? a : 0; haveSp = 1; continue; }
     if (sscanf(l, "target=%d", &a) == 1) dnTarget = a > 0 && a < DN_SPECIES ? a : 0;
     else if (sscanf(l, "chain=%d", &a) == 1) dnChain = a < 0 ? 0 : a > 9999 ? 9999 : a;
     else if (sscanf(l, "best %d=%d", &a, &b) == 2 && a > 0 && a < DN_SPECIES) dnBest[a] = (unsigned short)(b < 0 ? 0 : b > 9999 ? 9999 : b);
     else if (sscanf(l, "level %d=%d", &a, &b) == 2 && a > 0 && a < DN_SPECIES) dnLevel[a] = (unsigned short)(b < 0 ? 0 : b > 999 ? 999 : b);
   }
   fclose(f);
+  if (!haveSp) dnChainSp = dnTarget; /* file from before chainsp= existed: the chain is the current target's (or nobody's) */
+  if (!dnChainSp) dnChain = 0;
   PSPNativeMemLog("[DEXNAV] loaded: searching %s, chain %d, search lv %d", dnTarget ? dnName(dnTarget) : "nothing", dnChain, dnTarget ? dnLevel[dnTarget] : 0);
 }
 static void dnSave() {
   FILE *f = fopen(DN_FILE, "w"); if (!f) { PSPNativeMemLog("[DEXNAV] could not write dexnav.txt"); return; }
-  fprintf(f, "# DexNav search (L+R+Y > BATTLE > DexNav search). Port file, never the save.\ntarget=%d\nchain=%d\n", dnTarget, dnChain);
+  fprintf(f, "# DexNav search (L+R+Y > BATTLE > DexNav search). Port file, never the save.\ntarget=%d\nchain=%d\nchainsp=%d\n", dnTarget, dnChain, dnChainSp);
   for (int s = 1; s < DN_SPECIES; s++) { if (dnBest[s]) fprintf(f, "best %d=%d\n", s, dnBest[s]); if (dnLevel[s]) fprintf(f, "level %d=%d\n", s, dnLevel[s]); }
   fclose(f);
 }
@@ -106,11 +113,12 @@ void P3DS_DexNavTap(int sp) {
     dnTarget = 0; dnSlot = 0; dnSave(); P3DS_DexNavGen++;
     dnToast("SEARCH STOPPED");
     PSPNativeMemLog("[DEXNAV] search for %s stopped (chain %d kept)", dnName(sp), dnChain); return; }
-  const int was = dnChain, old = dnTarget;
-  if (old && old != sp) dnChain = 0; /* a new species starts a new chain */
+  const int was = dnChain, old = dnChainSp;
+  if (old != sp) dnChain = 0; /* a new species starts a new chain, also after a stop */
+  dnChainSp = sp;
   dnTarget = sp; dnSlot = 0; dnNotHereMap = -1; dnNotHere = 0; dnSave(); P3DS_DexNavGen++;
   dnToast("SEARCHING %s", dnName(sp));
-  PSPNativeMemLog("[DEXNAV] search started: %s (chain %d, search lv %d, shiny 1 in %d%s)", dnName(sp), dnChain, dnLevel[sp], P3DS_DexNavShinyOneIn(), old && old != sp && was ? ", the old chain ended" : "");
+  PSPNativeMemLog("[DEXNAV] search started: %s (chain %d, search lv %d, shiny 1 in %d%s)", dnName(sp), dnChain, dnLevel[sp], P3DS_DexNavShinyOneIn(), old != sp && was ? ", the old chain ended" : "");
 }
 
 /* field side (0110 block): species to put in the next visible spawn, 0 = none */
