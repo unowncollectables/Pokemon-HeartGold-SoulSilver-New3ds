@@ -1,0 +1,413 @@
+From fa2351f9c4cc5c84d244e7c557b593b22ae2a467 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Wed, 16 Dec 2026 16:37:13 +0000
+Subject: [PATCH] ss3ds 0320: Hoenn and Sinnoh Pokemon in the wild (Wild mix,
+ default OFF)
+
+A few rare grass, cave, surf and Good/Super Rod slots get a Gen 3/4
+Pokemon that fits the place (forest, field, rocky, snow, cave, ice
+cave, sea, fresh water), more and rarer ones after the Hall of Fame.
+Only slots whose Pokemon also appears in another slot; never swarm or
+radio slots, Safari Zone, Bug Contest, Unown rooms or indoor maps that
+are not caves. Fixed per map/slot/time of day so visible wilds and
+DexNav agree. Read from P3DS_WildMixCfg (L+R+Y > PLAY > Wild mix).
+Never writes the save. Optional hook: logs skipped, never stops the build.
+---
+ scripts/ss3ds_hooks.d/0320_wildmix.py | 372 ++++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0320_wildmix.sh |   5 +
+ 2 files changed, 377 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0320_wildmix.py
+ create mode 100644 scripts/ss3ds_hooks.d/0320_wildmix.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0320_wildmix.py b/scripts/ss3ds_hooks.d/0320_wildmix.py
+new file mode 100644
+index 0000000..177d53f
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0320_wildmix.py
+@@ -0,0 +1,372 @@
++#!/usr/bin/env python3
++"""ss3ds 0320: Hoenn and Sinnoh Pokemon in the wild (L+R+Y > PLAY > Wild mix, wild_mix, default OFF).
++  encounter_check.c  SS3DS_WildMix(): after the game has filled a wild table (grass, Sweet Scent, surfing, Good and Super
++                     Rod) a few of its rarest slots get a Gen 3 or Gen 4 Pokemon that fits the place. The place type comes
++                     from the Pokemon already there (bugs and grass = forest, rock and ground = rocky, ice = snow, caves,
++                     sea or fresh water). Only slots whose Pokemon also appears in another slot are used, so nothing the
++                     game has there goes away. About 10% of grass encounters (5% surf/fish) before the Hall of Fame,
++                     15% (10%/15%) after it, when a few rarer ones join. The choice is fixed per map, slot and time of
++                     day, so the visible wild Pokemon (0110) and DexNav (0313) see the same table as a battle.
++                     Never: Safari Zone, Bug-Catching Contest, Unown rooms, towers and other indoor maps that are not
++                     caves, Old Rod, Rock Smash, Headbutt, swarm or radio slots. Nothing is written to the save; the
++                     Pokemon are ordinary species 252-493 that the game already battles and stores (Safari Zone ones).
++Idempotent: 0110 rewrites its own block every build, so the call sites are re-added here every build ('SS3DS 0320')."""
++import sys
++
++p = 'src/field/encounter_check.c'
++s = open(p).read()
++BEGIN = '/* SS3DS-WILDMIX-BEGIN'
++END = '/* SS3DS-WILDMIX-END */\n'
++ANCHOR = 'static void EncSlotArray_Init_Land(const EncounterData *encData, EncounterSlot *encSlots) {\n'
++
++# flags: 1 morning, 2 day, 4 night (none = any time), 8 only after the Hall of Fame
++POOLS = {
++    'FOREST': [
++        (265, 0, 0, 0, 0, 0),            # Wurmple
++        (273, 14, 274, 0, 0, 0),         # Seedot > Nuzleaf
++        (285, 23, 286, 0, 0, 0),         # Shroomish > Breloom
++        (290, 20, 291, 0, 0, 0),         # Nincada > Ninjask
++        (313, 0, 0, 0, 0, 4),            # Volbeat (night)
++        (314, 0, 0, 0, 0, 4),            # Illumise (night)
++        (315, 0, 0, 0, 0, 3),            # Roselia (day)
++        (401, 10, 402, 0, 0, 0),         # Kricketot > Kricketune
++        (406, 0, 0, 0, 0, 3),            # Budew (day)
++        (415, 0, 0, 0, 0, 3),            # Combee (day)
++        (417, 0, 0, 0, 0, 0),            # Pachirisu
++        (420, 0, 0, 0, 0, 3),            # Cherubi (day)
++        (427, 0, 0, 0, 0, 0),            # Buneary
++        (287, 18, 288, 0, 0, 8),         # Slakoth > Vigoroth (late)
++        (352, 0, 0, 0, 0, 8),            # Kecleon (late)
++        (357, 0, 0, 0, 0, 8 | 3),        # Tropius (late, day)
++        (455, 0, 0, 0, 0, 8),            # Carnivine (late)
++        (441, 0, 0, 0, 0, 8 | 3),        # Chatot (late, day)
++    ],
++    'FIELD': [
++        (261, 18, 262, 0, 0, 0),         # Poochyena > Mightyena
++        (263, 20, 264, 0, 0, 0),         # Zigzagoon > Linoone
++        (276, 22, 277, 0, 0, 3),         # Taillow > Swellow (day)
++        (280, 20, 281, 30, 282, 0),      # Ralts > Kirlia > Gardevoir
++        (309, 26, 310, 0, 0, 0),         # Electrike > Manectric
++        (311, 0, 0, 0, 0, 3),            # Plusle (day)
++        (312, 0, 0, 0, 0, 3),            # Minun (day)
++        (300, 0, 0, 0, 0, 0),            # Skitty
++        (316, 26, 317, 0, 0, 0),         # Gulpin > Swalot
++        (327, 0, 0, 0, 0, 0),            # Spinda
++        (396, 14, 397, 34, 398, 3),      # Starly > Staravia > Staraptor (day)
++        (399, 15, 400, 0, 0, 0),         # Bidoof > Bibarel
++        (403, 15, 404, 30, 405, 0),      # Shinx > Luxio > Luxray
++        (431, 38, 432, 0, 0, 0),         # Glameow > Purugly
++        (434, 34, 435, 0, 0, 4),         # Stunky > Skuntank (night)
++        (425, 28, 426, 0, 0, 4),         # Drifloon > Drifblim (night)
++        (353, 37, 354, 0, 0, 4),         # Shuppet > Banette (night)
++        (453, 37, 454, 0, 0, 0),         # Croagunk > Toxicroak
++        (335, 0, 0, 0, 0, 8),            # Zangoose (late)
++        (336, 0, 0, 0, 0, 8),            # Seviper (late)
++        (359, 0, 0, 0, 0, 8),            # Absol (late)
++    ],
++    'ROCKY': [
++        (296, 24, 297, 0, 0, 0),         # Makuhita > Hariyama
++        (299, 0, 0, 0, 0, 0),            # Nosepass
++        (307, 37, 308, 0, 0, 0),         # Meditite > Medicham
++        (322, 33, 323, 0, 0, 0),         # Numel > Camerupt
++        (324, 0, 0, 0, 0, 3),            # Torkoal (day)
++        (325, 32, 326, 0, 0, 0),         # Spoink > Grumpig
++        (328, 35, 329, 45, 330, 0),      # Trapinch > Vibrava > Flygon
++        (331, 32, 332, 0, 0, 0),         # Cacnea > Cacturne
++        (343, 36, 344, 0, 0, 0),         # Baltoy > Claydol
++        (333, 35, 334, 0, 0, 3),         # Swablu > Altaria (day)
++        (449, 34, 450, 0, 0, 0),         # Hippopotas > Hippowdon
++        (451, 40, 452, 0, 0, 0),         # Skorupi > Drapion
++        (358, 0, 0, 0, 0, 8),            # Chimecho (late)
++        (359, 0, 0, 0, 0, 8),            # Absol (late)
++        (447, 0, 0, 0, 0, 8 | 3),        # Riolu (late, day)
++    ],
++    'SNOW': [
++        (361, 42, 362, 0, 0, 0),         # Snorunt > Glalie
++        (363, 32, 364, 44, 365, 0),      # Spheal > Sealeo > Walrein
++        (459, 40, 460, 0, 0, 0),         # Snover > Abomasnow
++    ],
++    'CAVE': [
++        (293, 20, 294, 0, 0, 0),         # Whismur > Loudred
++        (296, 24, 297, 0, 0, 0),         # Makuhita > Hariyama
++        (299, 0, 0, 0, 0, 0),            # Nosepass
++        (302, 0, 0, 0, 0, 0),            # Sableye
++        (303, 0, 0, 0, 0, 0),            # Mawile
++        (304, 32, 305, 42, 306, 0),      # Aron > Lairon > Aggron
++        (343, 36, 344, 0, 0, 0),         # Baltoy > Claydol
++        (436, 33, 437, 0, 0, 0),         # Bronzor > Bronzong
++        (433, 0, 0, 0, 0, 0),            # Chingling
++        (355, 37, 356, 0, 0, 4),         # Duskull > Dusclops (night)
++        (337, 0, 0, 0, 0, 8),            # Lunatone (late)
++        (338, 0, 0, 0, 0, 8),            # Solrock (late)
++        (371, 30, 372, 0, 0, 8),         # Bagon > Shelgon (late)
++        (374, 20, 375, 0, 0, 8),         # Beldum > Metang (late)
++        (443, 24, 444, 0, 0, 8),         # Gible > Gabite (late)
++    ],
++    'ICECAVE': [
++        (361, 42, 362, 0, 0, 0),         # Snorunt > Glalie
++        (363, 32, 364, 44, 365, 0),      # Spheal > Sealeo > Walrein
++        (459, 40, 460, 0, 0, 8),         # Snover > Abomasnow (late)
++    ],
++    'SURF_SEA': [
++        (278, 25, 279, 0, 0, 0),         # Wingull > Pelipper
++        (320, 40, 321, 0, 0, 0),         # Wailmer > Wailord
++        (422, 30, 423, 0, 0, 0),         # Shellos > Gastrodon
++        (456, 31, 457, 0, 0, 0),         # Finneon > Lumineon
++    ],
++    'SURF_FRESH': [
++        (270, 14, 271, 0, 0, 0),         # Lotad > Lombre
++        (283, 22, 284, 0, 0, 0),         # Surskit > Masquerain
++        (418, 26, 419, 0, 0, 0),         # Buizel > Floatzel
++        (399, 15, 400, 0, 0, 0),         # Bidoof > Bibarel
++    ],
++    'FISH_SEA': [
++        (318, 30, 319, 0, 0, 0),         # Carvanha > Sharpedo
++        (320, 40, 321, 0, 0, 0),         # Wailmer > Wailord
++        (370, 0, 0, 0, 0, 0),            # Luvdisc
++        (456, 31, 457, 0, 0, 0),         # Finneon > Lumineon
++        (366, 0, 0, 0, 0, 8),            # Clamperl (late)
++        (369, 0, 0, 0, 0, 8),            # Relicanth (late)
++    ],
++    'FISH_FRESH': [
++        (339, 30, 340, 0, 0, 0),         # Barboach > Whiscash
++        (341, 30, 342, 0, 0, 0),         # Corphish > Crawdaunt
++        (349, 0, 0, 0, 0, 8),            # Feebas (late)
++    ],
++}
++ORDER = ['FOREST', 'FIELD', 'ROCKY', 'SNOW', 'CAVE', 'ICECAVE', 'SURF_SEA', 'SURF_FRESH', 'FISH_SEA', 'FISH_FRESH']
++for name in ORDER:
++    for e in POOLS[name]:
++        assert 252 <= e[0] <= 493 and (e[2] == 0 or 252 <= e[2] <= 493) and (e[4] == 0 or 252 <= e[4] <= 493), e
++
++rows, starts = [], []
++for name in ORDER:
++    starts.append(len(rows))
++    rows += POOLS[name]
++starts.append(len(rows))
++table = ',\n'.join('    { %d, %d, %d, %d, %d, %d }' % e for e in rows)
++offsets = ', '.join(str(x) for x in starts)
++
++BLOCK = r'''/* SS3DS-WILDMIX-BEGIN v1 (0320: everything between BEGIN and END is replaced by the hook on every build) */
++#include "map_header.h"
++extern int P3DS_WildMixCfg(void);
++extern void PSPNativeMemLog(const char *fmt, ...);
++BOOL MapHeader_IsCave(u32 mapId);
++BOOL MapHeader_IsOutdoors(u32 mapId);
++
++// 0320: one Gen 3/4 Pokemon of a place type: species, first evolution level and species, second evolution level and
++// species, flags (1 morning, 2 day, 4 night, none = any time; 8 = only after the Hall of Fame)
++typedef struct SS3DS_WildMixMon {
++    u16 species;
++    u8 lv1;
++    u16 sp1;
++    u8 lv2;
++    u16 sp2;
++    u8 flags;
++} SS3DS_WildMixMon;
++
++static const SS3DS_WildMixMon sSS3DS_WildMixMons[] = {
++@TABLE@
++};
++enum { SS3DS_WM_FOREST, SS3DS_WM_FIELD, SS3DS_WM_ROCKY, SS3DS_WM_SNOW, SS3DS_WM_CAVE, SS3DS_WM_ICECAVE,
++       SS3DS_WM_SURF_SEA, SS3DS_WM_SURF_FRESH, SS3DS_WM_FISH_SEA, SS3DS_WM_FISH_FRESH, SS3DS_WM_COUNT };
++static const u16 sSS3DS_WildMixStart[SS3DS_WM_COUNT + 1] = { @OFFSETS@ };
++static const char *const sSS3DS_WildMixName[SS3DS_WM_COUNT] = { "forest", "field", "rocky", "snow", "cave", "ice cave",
++                                                                 "sea", "fresh water", "sea", "fresh water" };
++
++// what the game already has: sea water Pokemon
++static int SS3DS_WildMixSea(int species) {
++    static const u16 sea[] = { 72, 73, 90, 91, 98, 99, 116, 117, 120, 121, 170, 171, 211, 222, 223, 224, 226, 278, 279, 320, 458 };
++    for (unsigned i = 0; i < NELEMS(sea); i++) {
++        if (sea[i] == species) {
++            return 1;
++        }
++    }
++    return 0;
++}
++
++static int SS3DS_WildMixHasType(int species, int type) {
++    return species > 0 && (GetMonBaseStat(species, BASE_TYPE1) == type || GetMonBaseStat(species, BASE_TYPE2) == type);
++}
++
++// kind: 0 grass (12 slots), 1 surfing (5), 2 fishing (5, rod = the game's rod type). Called right after the game filled
++// the table, so the result is the same for a battle, Sweet Scent, a visible wild Pokemon and DexNav.
++static void SS3DS_WildMix(FieldSystem *fieldSystem, int kind, EncounterSlot *slots, int rod) {
++    static const u8 landRate[12] = { 20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1 };
++    static const u8 surfRate[5] = { 60, 30, 5, 4, 1 };
++    static const u8 fishRate[5] = { 40, 30, 15, 10, 5 };
++    static const s8 landTry[] = { 11, 10, 9, 8, 7, 6 }; // rarest first; 0-1 swarm, 2-5 radio: never
++    static const s8 surfTry[] = { 4, 3, 2 };            // 0 swarm: never
++    static const s8 fishTry[] = { 4, 3 };
++    static u32 sKey[3];
++    static u16 sSpecies[3][12];
++    static u8 sValid[3];
++    const u8 *rate;
++    const s8 *tries;
++    int n, ntries, budget, used = 0;
++    if (kind < 0 || kind > 2 || slots == NULL || fieldSystem == NULL || !P3DS_WildMixCfg()) {
++        return;
++    }
++    if (kind == 2 && rod != ROD_TYPE_GOOD && rod != ROD_TYPE_SUPER) {
++        return;
++    }
++    SaveVarsFlags *flags = Save_VarsFlags_Get(fieldSystem->saveData);
++    if (Save_VarsFlags_CheckSafariSysFlag(flags) || Save_VarsFlags_CheckBugContestFlag(flags)) {
++        return;
++    }
++    u32 mapId = fieldSystem->location->mapId;
++    int cave = MapHeader_IsCave(mapId) ? 1 : 0;
++    if (!cave && !MapHeader_IsOutdoors(mapId)) {
++        return; // towers, houses, gyms
++    }
++    int late = CheckGameClearFlag(flags) ? 1 : 0;
++    int tod = GF_RTC_GetTimeOfDayWildParam();
++    if (kind == 0) {
++        n = 12, rate = landRate, tries = landTry, ntries = NELEMS(landTry), budget = late ? 15 : 10;
++    } else if (kind == 1) {
++        n = 5, rate = surfRate, tries = surfTry, ntries = NELEMS(surfTry), budget = late ? 10 : 5;
++    } else {
++        n = 5, rate = fishRate, tries = fishTry, ntries = NELEMS(fishTry), budget = late ? 15 : 5;
++    }
++    u32 key = mapId * 2654435761u + (u32)(tod * 7 + late * 3 + rod * 17 + 1);
++    for (int i = 0; i < n; i++) {
++        if (slots[i].species == SPECIES_NONE || slots[i].species == SPECIES_UNOWN) {
++            return;
++        }
++        key = key * 31u + slots[i].species * 131u + slots[i].minLevel * 7u + slots[i].maxLevel;
++    }
++    if (!sValid[kind] || sKey[kind] != key) {
++        int biome;
++        if (kind == 0) {
++            int ice = 0, rocky = 0, forest = 0;
++            for (int i = 0; i < n; i++) {
++                int sp = slots[i].species;
++                if (SS3DS_WildMixHasType(sp, TYPE_ICE)) {
++                    ice += rate[i];
++                }
++                if (SS3DS_WildMixHasType(sp, TYPE_ROCK) || SS3DS_WildMixHasType(sp, TYPE_GROUND) || SS3DS_WildMixHasType(sp, TYPE_FIGHTING) || SS3DS_WildMixHasType(sp, TYPE_STEEL)) {
++                    rocky += rate[i];
++                }
++                if (SS3DS_WildMixHasType(sp, TYPE_BUG) || SS3DS_WildMixHasType(sp, TYPE_GRASS)) {
++                    forest += rate[i];
++                }
++            }
++            if (cave) {
++                biome = ice > 0 ? SS3DS_WM_ICECAVE : SS3DS_WM_CAVE;
++            } else if (ice >= 10) {
++                biome = SS3DS_WM_SNOW;
++            } else if (rocky >= 30 && rocky >= forest) {
++                biome = SS3DS_WM_ROCKY;
++            } else if (forest >= 30) {
++                biome = SS3DS_WM_FOREST;
++            } else {
++                biome = SS3DS_WM_FIELD;
++            }
++        } else {
++            int sea = 0;
++            for (int i = 0; i < n; i++) {
++                sea |= SS3DS_WildMixSea(slots[i].species);
++            }
++            biome = kind == 1 ? (sea ? SS3DS_WM_SURF_SEA : SS3DS_WM_SURF_FRESH) : (sea ? SS3DS_WM_FISH_SEA : SS3DS_WM_FISH_FRESH);
++        }
++        // the Pokemon of this place type that may appear now
++        u8 pool[24];
++        int np = 0;
++        int todBit = tod == TIMEOFDAY_WILD_MORN ? 1 : (tod == TIMEOFDAY_WILD_DAY ? 2 : 4);
++        for (int i = sSS3DS_WildMixStart[biome]; i < sSS3DS_WildMixStart[biome + 1] && np < (int)NELEMS(pool); i++) {
++            int f = sSS3DS_WildMixMons[i].flags;
++            if ((f & 8) && !late) {
++                continue;
++            }
++            if ((f & 7) && !(f & todBit)) {
++                continue;
++            }
++            pool[np++] = (u8)(i - sSS3DS_WildMixStart[biome]);
++        }
++        u8 taken[24] = { 0 };
++        u8 gone[12] = { 0 };
++        for (int i = 0; i < 12; i++) {
++            sSpecies[kind][i] = 0;
++        }
++        for (int t = 0; t < ntries && np > 0; t++) {
++            int s = tries[t];
++            if (used + rate[s] > budget) {
++                continue;
++            }
++            int keep = 0; // its Pokemon also appears in a slot that stays
++            for (int j = 0; j < n; j++) {
++                if (j != s && !gone[j] && slots[j].species == slots[s].species) {
++                    keep = 1;
++                }
++            }
++            if (!keep) {
++                continue;
++            }
++            u32 h = (mapId + 1) * 2654435761u ^ (u32)(s * 40503 + kind * 977 + 12345);
++            h ^= h >> 15;
++            int pick = (int)(h % (u32)np), tries2 = 0;
++            while (taken[pick] && tries2 < np) {
++                pick = (pick + 1) % np;
++                tries2++;
++            }
++            if (taken[pick]) {
++                continue;
++            }
++            taken[pick] = 1;
++            const SS3DS_WildMixMon *m = &sSS3DS_WildMixMons[sSS3DS_WildMixStart[biome] + pool[pick]];
++            int lv = slots[s].minLevel > 0 ? slots[s].minLevel : slots[s].maxLevel;
++            int sp = m->species;
++            if (m->lv1 && lv >= m->lv1) {
++                sp = m->sp1;
++            }
++            if (m->lv2 && lv >= m->lv2) {
++                sp = m->sp2;
++            }
++            sSpecies[kind][s] = (u16)sp;
++            gone[s] = 1;
++            used += rate[s];
++        }
++        sKey[kind] = key;
++        sValid[kind] = 1;
++        int ls[6] = { 0 }, lsp[6] = { 0 }; // slot > species, rarest slot first
++        for (int t = 0; t < ntries; t++) {
++            ls[t] = tries[t];
++            lsp[t] = sSpecies[kind][tries[t]];
++        }
++        PSPNativeMemLog("[WILDMIX] map %u %s %s late %d tod %d: %d>%d %d>%d %d>%d %d>%d %d>%d %d>%d (%d%%)",
++            (unsigned)mapId, kind == 0 ? "grass" : (kind == 1 ? "surf" : "fish"), sSS3DS_WildMixName[biome], late, tod,
++            ls[0], lsp[0], ls[1], lsp[1], ls[2], lsp[2], ls[3], lsp[3], ls[4], lsp[4], ls[5], lsp[5], used);
++    }
++    for (int i = 0; i < n; i++) {
++        if (sSpecies[kind][i]) {
++            slots[i].species = sSpecies[kind][i];
++        }
++    }
++}
++/* SS3DS-WILDMIX-END */
++'''.replace('@TABLE@', table).replace('@OFFSETS@', offsets)
++
++if BEGIN in s:
++    a = s.index(BEGIN)
++    b = s.index(END, a) + len(END)
++    new = s[:a] + BLOCK + s[b:]
++else:
++    if s.count(ANCHOR) != 1:
++        sys.exit('0320_wildmix: Init_Land definition not found exactly once in %s, skipped' % p)
++    new = s.replace(ANCHOR, BLOCK + '\n' + ANCHOR)
++
++# call sites (the game's grass/Sweet Scent/surf/fishing checks and 0110's copies of them); a site that already has the
++# call is followed by a space, not a newline, so this adds each one once
++CALLS = [
++    ('EncSlotArray_Update_HoennSinnohSounds(fieldSystem, encData, encSlots);', ' SS3DS_WildMix(fieldSystem, 0, encSlots, 0); // SS3DS 0320', 2),
++    ('EncSlots_Update_SurfingSwarm(fieldSystem, encData, encSlots);', ' SS3DS_WildMix(fieldSystem, 1, encSlots, 0); // SS3DS 0320', 2),
++    ('EncSlotArray_Update_NightFishing(encData, rodType, encSlots);', ' SS3DS_WildMix(fieldSystem, 2, encSlots, rodType); // SS3DS 0320', 1),
++]
++for call, add, need in CALLS:
++    have = new.count(call + '\n') + new.count(call + add + '\n')
++    if have < need:
++        sys.exit('0320_wildmix: call site %r found %d times (need %d), skipped' % (call, have, need))
++    new = new.replace(call + '\n', call + add + '\n')
++if new != s:
++    open(p, 'w').write(new)
++    print('0320_wildmix: %s hooked (v1)' % p)
+diff --git a/scripts/ss3ds_hooks.d/0320_wildmix.sh b/scripts/ss3ds_hooks.d/0320_wildmix.sh
+new file mode 100644
+index 0000000..3940840
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0320_wildmix.sh
+@@ -0,0 +1,5 @@
++# ss3ds 0320: Hoenn and Sinnoh Pokemon in the wild (L+R+Y > PLAY > Wild mix, default OFF; after 0110). Optional: without it
++# the setting does nothing. Logs "skipped", never stops the build.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0320_wildmix.py" && bash rebuild_game_object.sh src/field/encounter_check.c field__encounter_check.o 2); then
++  log "ss3ds 0320 wild mix hook skipped (see message above); the Wild mix setting does nothing in this build"
++fi
+-- 
+2.43.0
+
