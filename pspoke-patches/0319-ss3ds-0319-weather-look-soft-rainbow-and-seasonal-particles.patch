@@ -1,0 +1,375 @@
+From 8c8e4ca82b45c7b34d4149b32f3784c4d472f479 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Wed, 16 Dec 2026 16:40:07 +0000
+Subject: [PATCH] ss3ds 0319: Weather look - soft rainbow and shaped seasonal
+ particles (0110 block v32)
+
+Behind L+R+Y > LOOK "Weather look" (config weather_fx, platform P3DS_WeatherFxCfg, default NEW). NEW: the 0305 rainbow is drawn with 16 segments, colours blended across the band, soft edges, feet fading into the ground, a 10 s fade in and 15 s fade out, and one rainbow in three a faint second bow (chosen from the frame counter, no extra random draw). The clear-day seasonal particles (0261/0266/0267) become petals and leaves that turn over as they fall, seed fluff and six-pointed flakes, with a sway each, fade in/out and growth. Every new draw stays under 24 vertices with its own matrix, so the fps60 in-between pairs it and it never sets the camera step. CLASSIC (weather_fx=0) runs the old code unchanged. Not compiled or run on device.
+---
+ scripts/ss3ds_hooks.d/0110_wildvis.py | 294 +++++++++++++++++++++++++-
+ 1 file changed, 292 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0110_wildvis.py b/scripts/ss3ds_hooks.d/0110_wildvis.py
+index 750536f..7d52e50 100644
+--- a/scripts/ss3ds_hooks.d/0110_wildvis.py
++++ b/scripts/ss3ds_hooks.d/0110_wildvis.py
+@@ -13,7 +13,7 @@ import os
+ import sys
+ 
+ COMMON = r'''
+-/* SS3DS-WILD-BEGIN v31 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309/0310/0311/0313: everything between BEGIN and END is replaced by the hook on every build) */
++/* SS3DS-WILD-BEGIN v32 (0110/0111/0217/0218/0223/0224/0281/0282/0283/0284/0288/0301/0302/0303/0304/0305/0309/0310/0311/0313/0319: everything between BEGIN and END is replaced by the hook on every build) */
+ /* SS3DS 0110 visible wild Pokemon. The state lives in the port (P3DS_WildMemV2, platform g3soft.cpp) so it survives the
+    field overlay being unloaded for menus, the bag and battles. Nothing here is saved. Same layout in fieldmap.c and
+    encounter_check.c. */
+@@ -1977,6 +1977,7 @@ static int sSS3DS_RipX, sSS3DS_RipZ, sSS3DS_RipT, sSS3DS_RipSmall;
+ static int sSS3DS_EyeX, sSS3DS_EyeZ, sSS3DS_EyeT;
+ int SS3DS_RainbowOn; // 0305: read by the flyer pick in encounter_check.c
+ static int sSS3DS_RainbowT, sSS3DS_WasRain;
++static int sSS3DS_RainbowDouble; // 0319: a faint second bow (one rainbow in three, from the frame counter: no extra random draw)
+ #define SS3DS_RAINBOW_FRAMES 1800
+ #define SS3DS_RIP_FRAMES 72
+ #define SS3DS_EYE_FRAMES 150
+@@ -1998,7 +1999,8 @@ static void SS3DS_AmbientTick(FieldSystem *fieldSystem, SS3DSWildState *S, int p
+         sSS3DS_RainbowT--;
+     } else if (sSS3DS_WasRain && !(env & 2) && !(env & 1) && outdoors && SS3DS_WildRand(S, 2) == 0) {
+         sSS3DS_RainbowT = SS3DS_RAINBOW_FRAMES;
+-        PSPNativeMemLog("[WILD] a rainbow after the rain");
++        sSS3DS_RainbowDouble = (S->anim % 3u) == 0;
++        PSPNativeMemLog("[WILD] a rainbow after the rain%s", sSS3DS_RainbowDouble ? " (double)" : "");
+     }
+     if (outdoors) {
+         sSS3DS_WasRain = (env & 2) != 0;
+@@ -4547,6 +4549,112 @@ static void SS3DS_WildDrawOne(FieldSystem *fieldSystem, SS3DSWildMon *m, int slo
+     G3_PopMtx(1);
+ }
+ 
++// 0319 "Weather look" NEW (L+R+Y > LOOK, config weather_fx, default 1; 0 = the 0305/0261 look, unchanged):
++// a soft rainbow and seasonal particles with shape and motion. Untextured, a few dozen small draws.
++extern int P3DS_WeatherFxCfg(void);
++static const s16 kSS3DS_FxSinQ[65] = {
++    0, 101, 201, 301, 401, 501, 601, 700, 799, 897, 995, 1092, 1189, 1285, 1380, 1474, 1567, 1660, 1751, 1842, 1931, 2019,
++    2106, 2191, 2276, 2359, 2440, 2520, 2598, 2675, 2751, 2824, 2896, 2967, 3035, 3102, 3166, 3229, 3290, 3349, 3406, 3461,
++    3513, 3564, 3612, 3659, 3703, 3745, 3784, 3822, 3857, 3889, 3920, 3948, 3973, 3996, 4017, 4036, 4052, 4065, 4076, 4085,
++    4091, 4095, 4096
++};
++// sine of a / 256 of a turn, in 1/4096
++static s32 SS3DS_FxSin(int a) {
++    a &= 255;
++    if (a < 64) return kSS3DS_FxSinQ[a];
++    if (a < 128) return kSS3DS_FxSinQ[128 - a];
++    if (a < 192) return -kSS3DS_FxSinQ[a - 128];
++    return -kSS3DS_FxSinQ[256 - a];
++}
++static s32 SS3DS_FxCos(int a) {
++    return SS3DS_FxSin(a + 64);
++}
++// a colour at num / 32 of its brightness (num above 32 lightens toward white)
++static GXRgb SS3DS_FxShade(GXRgb c, int num) {
++    int r = c & 31, g = (c >> 5) & 31, b = (c >> 10) & 31;
++    if (num <= 32) {
++        r = r * num / 32;
++        g = g * num / 32;
++        b = b * num / 32;
++    } else {
++        int k = num - 32 > 32 ? 32 : num - 32;
++        r += (31 - r) * k / 32;
++        g += (31 - g) * k / 32;
++        b += (31 - b) * k / 32;
++    }
++    return GX_RGB(r, g, b);
++}
++// one vertex at (x, y) in fx16, squeezed to sx / 4096 across, turned by (co, si) / 4096
++static void SS3DS_FxVtx(s32 x, s32 y, s32 sx, s32 co, s32 si) {
++    x = x * sx / 4096;
++    G3_Vtx((fx16)((x * co - y * si) / 4096), (fx16)((x * si + y * co) / 4096), 0);
++}
++static int SS3DS_FxSmooth(int t) { // 0..4096 -> eased 0..4096
++    if (t <= 0) return 0;
++    if (t >= 4096) return 4096;
++    return (int)(((s64)t * t / 4096) * (3 * 4096 - 2 * t) / 4096);
++}
++
++// One ring of the rainbow: n Gouraud strips between radii r[0] (outside) .. r[n] (inside), coloured col[0..n],
++// each strip with its own weight (alpha). The 16 segments go in 10 groups (single ones near the feet, which fade
++// out step by step); every (strip, group) is its own small draw (at most 18 vertices) with its own matrix (a 1/4096
++// step in depth), so the 60 fps in-between pairs each one and none of them moves its camera estimate.
++static void SS3DS_RainbowRing(int n, const s16 *r, const GXRgb *col, const u8 *w, int peak) {
++    static const u8 kFeet[10] = { 4, 8, 12, 15, 16, 16, 15, 12, 8, 4 };
++    static const u8 kFirst[11] = { 0, 1, 2, 3, 6, 8, 10, 13, 14, 15, 16 };
++    for (int s = 0; s < n; s++) {
++        for (int g = 0; g < 10; g++) {
++            int a = (peak * w[s] / 32) * kFeet[g] / 16 / 4096; // peak is alpha in 1/4096
++            if (a < 1) a = 1;
++            if (a > 30) a = 30;
++            G3_Translate(0, 0, 1); // a new matrix: ends the draw before this one
++            G3_PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 7, a, GX_POLYGON_ATTR_MISC_FOG);
++            G3_Begin(GX_BEGIN_QUADS);
++            for (int k = kFirst[g]; k < kFirst[g + 1]; k++) {
++                s32 c0 = SS3DS_FxCos(k * 8), s0 = SS3DS_FxSin(k * 8), c1 = SS3DS_FxCos(k * 8 + 8), s1 = SS3DS_FxSin(k * 8 + 8);
++                s32 ro = r[s], ri = r[s + 1]; // pixels; G3_Scale(32) below, so a vertex is r * cos / 32
++                G3_Color(col[s]);
++                G3_Vtx((fx16)(ro * c0 / 32), (fx16)(ro * s0 / 32), 0);
++                G3_Color(col[s + 1]);
++                G3_Vtx((fx16)(ri * c0 / 32), (fx16)(ri * s0 / 32), 0);
++                G3_Vtx((fx16)(ri * c1 / 32), (fx16)(ri * s1 / 32), 0);
++                G3_Color(col[s]);
++                G3_Vtx((fx16)(ro * c1 / 32), (fx16)(ro * s1 / 32), 0);
++            }
++            G3_End();
++        }
++    }
++}
++
++// 0319: the soft rainbow. Same place and timing as 0305 (an arc 9 tiles north of the player, 1800 frames),
++// smooth: 16 segments, colours blended across the band, soft outer and inner edges, the feet
++// fading into the ground, a slow fade in and out, and sometimes a faint second bow with the colours reversed.
++// 70 small draws (110 with the second bow), the 0305 one was 1.
++static void SS3DS_RainbowSoftDraw(const VecFx32 *v) {
++    static const s16 kR[8] = { 118, 114, 110, 106, 102, 98, 94, 90 };
++    static const GXRgb kCol[8] = { GX_RGB(24, 4, 10), GX_RGB(31, 6, 6), GX_RGB(31, 17, 3), GX_RGB(31, 29, 7),
++        GX_RGB(9, 28, 9), GX_RGB(5, 19, 31), GX_RGB(13, 8, 30), GX_RGB(22, 11, 30) };
++    static const u8 kW[7] = { 12, 26, 32, 32, 32, 26, 15 };
++    static const s16 kR2[5] = { 148, 143, 138, 133, 128 };
++    static const GXRgb kCol2[5] = { GX_RGB(22, 11, 30), GX_RGB(5, 19, 31), GX_RGB(9, 28, 9), GX_RGB(31, 22, 5), GX_RGB(31, 6, 6) };
++    static const u8 kW2[4] = { 8, 11, 11, 8 };
++    int t = sSS3DS_RainbowT, age = SS3DS_RAINBOW_FRAMES - t;
++    int env = SS3DS_FxSmooth(age * 4096 / 300) * SS3DS_FxSmooth(t * 4096 / 450) / 4096;
++    int peak = 14 * env; // in 1/4096
++    G3_MtxMode(GX_MTXMODE_POSITION_VECTOR);
++    G3_PushMtx();
++    G3_Identity();
++    G3_Translate(v->x, v->y, v->z);
++    G3_Scale(32 * FX32_ONE, 32 * FX32_ONE, 32 * FX32_ONE);
++    G3_TexImageParam(GX_TEXFMT_NONE, GX_TEXGEN_NONE, GX_TEXSIZE_S8, GX_TEXSIZE_T8, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0);
++    if (sSS3DS_RainbowDouble) {
++        SS3DS_RainbowRing(4, kR2, kCol2, kW2, peak);
++    }
++    SS3DS_RainbowRing(7, kR, kCol, kW, peak);
++    G3_Color(GX_RGB(31, 31, 31));
++    G3_PopMtx(1);
++}
++
+ // 0302: rings on the water (fish or a drink) and the night eyes in the grass
+ static void SS3DS_AmbientDraw(FieldSystem *fieldSystem, fx32 py, int dark) {
+     const MtxFx43 *cm = &NNS_G3dGlb.cameraMtx;
+@@ -4579,6 +4687,9 @@ static void SS3DS_AmbientDraw(FieldSystem *fieldSystem, fx32 py, int dark) {
+         c.z = pp->z - 9 * 16 * FX32_ONE;
+         c.y = py;
+         v = SS3DS_WildCam(cm, &c);
++        if (P3DS_WeatherFxCfg()) { // 0319
++            SS3DS_RainbowSoftDraw(&v);
++        } else {
+         G3_MtxMode(GX_MTXMODE_POSITION_VECTOR);
+         G3_PushMtx();
+         G3_Identity();
+@@ -4600,6 +4711,7 @@ static void SS3DS_AmbientDraw(FieldSystem *fieldSystem, fx32 py, int dark) {
+         }
+         G3_Color(GX_RGB(31, 31, 31));
+         G3_PopMtx(1);
++        } // 0319
+     }
+     if (sSS3DS_StarT > 0 && !dark) { // 0303: a bright head with a fading tail, sliding down across the sky
+         int age = SS3DS_STAR_FRAMES - sSS3DS_StarT;
+@@ -5036,6 +5148,178 @@ static BOOL SS3DS_SeasonNearFlowerShop(const VecFx32 *origin) {
+     return dx >= -5 * tile && dx <= 5 * tile && dz >= 0 && dz <= 7 * tile;
+ }
+ 
++// 0319 "Weather look" NEW: the same clear-day seasonal particles with shape and motion. Spring petals and
++// autumn leaves turn over as they fall (the back side darker), summer seed fluff floats with a slow spin, winter
++// flakes are six-pointed. Each drifts on a sway of its own, fades in and out and grows from half size. Up to 9;
++// each is one draw of at most 3 quads (18 vertices), never skipped while it lives.
++static unsigned sSS3DS_SeasonCalls; // every SS3DS_SeasonParticles call; a gap means the scene was left
++static void SS3DS_SeasonParticlesSoft(FieldSystem *fieldSystem, int season, int map, int baseCountOld) {
++    enum { MAX_PARTICLES = 9, LIFE = 168 };
++    static VecFx32 origin[MAX_PARTICLES];
++    static u32 seedOf[MAX_PARTICLES];
++    static unsigned frame, lastCall;
++    static int lastMap = -1, lastSeason = -1;
++    static const GXRgb kPetal[2][3] = { // tip, sides, base
++        { GX_RGB(31, 28, 29), GX_RGB(31, 20, 24), GX_RGB(27, 13, 19) },
++        { GX_RGB(31, 31, 31), GX_RGB(31, 25, 28), GX_RGB(29, 18, 23) }
++    };
++    static const GXRgb kLeaf[3] = { GX_RGB(29, 15, 4), GX_RGB(26, 7, 4), GX_RGB(30, 22, 6) };
++    static const int baseCount[] = { 5, 4, 6, 6 };
++    int count = baseCount[season];
++    if (SS3DS_SeasonWoodedRoute(map)) {
++        if (season == SEASON_SPRING || season == SEASON_AUTUMN) count = MAX_PARTICLES;
++    } else if ((map == MAP_ECRUTEAK && season == SEASON_AUTUMN)
++        || (map == MAP_GOLDENROD && season == SEASON_SPRING)) {
++        count = MAX_PARTICLES;
++    }
++    const BOOL entered = map != lastMap || season != lastSeason || lastCall + 1 != sSS3DS_SeasonCalls;
++    lastCall = sSS3DS_SeasonCalls;
++    if (entered) {
++        frame = 0;
++        lastMap = map;
++        lastSeason = season;
++        PSPNativeMemLog("[WEATHER] seasonal particles season %d map %d (soft)", season, map);
++    }
++    const int gustPhase = (frame + (unsigned)map * 53u) % 780;
++    const int gustRamp = gustPhase < 48 ? gustPhase : 96 - gustPhase;
++    const fx32 gustOffset = gustRamp > 0 ? gustRamp * (FX32_ONE / 12) : 0;
++    const VecFx32 *player = PlayerAvatar_GetPositionVector(fieldSystem->playerAvatar);
++    NNS_G3dGeFlushBuffer();
++    G3_MtxMode(GX_MTXMODE_POSITION_VECTOR);
++    G3_TexImageParam(GX_TEXFMT_NONE, GX_TEXGEN_NONE, GX_TEXSIZE_S8, GX_TEXSIZE_T8, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0);
++    for (int i = 0; i < count; i++) {
++        unsigned phase = frame + i * (LIFE / MAX_PARTICLES);
++        int age = phase % LIFE;
++        if (entered || age == 0) {
++            u32 seed = (phase / LIFE + i * 29u + map * 7u) * 2654435761u;
++            seedOf[i] = seed;
++            origin[i] = *player;
++            const int across = (i % 3 - 1) * 50 - 12;
++            const int depth = (i % 2 ? 32 : -32) - 4 + (i / 3 - 1) * 12;
++            origin[i].x += (across + (int)((seed >> 16) % 25) - 12) * FX32_ONE;
++            origin[i].z += (depth + (int)((seed >> 24) % 25) - 12) * FX32_ONE;
++            origin[i].y = SS3DS_WildGroundY(fieldSystem, origin[i].x, origin[i].z, player->y);
++            origin[i].y += (16 + (int)((seed >> 8) % 18)) * FX32_ONE;
++        }
++        if (map == MAP_GOLDENROD && season == SEASON_SPRING && i >= baseCountOld
++            && !SS3DS_SeasonNearFlowerShop(&origin[i])) {
++            continue; // as 0261: the extra petals only near the flower shop (decided per lifetime)
++        }
++        const u32 seed = seedOf[i];
++        const int ph = (int)(seed >> 3) & 255, variant = (int)(seed >> 11);
++        // drift with the season's wind, sway side to side, fall at the season's speed
++        static const s16 kDrift[4] = { 512, 384, 1024, 320 }, kFall[4] = { 400, 256, 560, 448 }; // FX32 per frame / 4096 units
++        static const u8 kSwayPx[4] = { 7, 5, 9, 4 }, kSwayRate[4] = { 3, 2, 4, 2 };
++        VecFx32 pos = origin[i];
++        const int sway = SS3DS_FxSin(ph + age * kSwayRate[season]);
++        pos.x += gustOffset + age * (kDrift[season] * (FX32_ONE / 4096)) + sway * kSwayPx[season] * (FX32_ONE / 4096);
++        pos.z += SS3DS_FxCos(ph * 3 + age * kSwayRate[season]) * 3 * (FX32_ONE / 4096);
++        pos.y -= age * (kFall[season] * (FX32_ONE / 4096));
++        if (season == SEASON_SUMMER) {
++            pos.y += SS3DS_FxSin(ph + age * 5) * 2 * (FX32_ONE / 4096); // fluff bobs on the air
++        }
++        VecFx32 camera = SS3DS_WildCam(&NNS_G3dGlb.cameraMtx, &pos);
++        // fade in and out, growing from half size
++        const int edge = age < LIFE / 2 ? age : LIFE - age;
++        int alpha = edge >= 20 ? 31 : 2 + edge * 29 / 20;
++        int size = edge >= 20 ? 4096 : 2048 + edge * 2048 / 20;
++        // turn: a slow spin, and for petals and leaves a tumble that shows the edge and then the back
++        const int spinDir = (seed & 1) ? 1 : -1;
++        const int spin = ph + spinDir * age * (season == SEASON_AUTUMN ? 2 : 1);
++        const s32 co = SS3DS_FxCos(spin), si = SS3DS_FxSin(spin);
++        s32 flip = 4096;
++        if (season == SEASON_SPRING || season == SEASON_AUTUMN) {
++            flip = SS3DS_FxCos(ph * 2 + age * (season == SEASON_AUTUMN ? 4 : 3));
++        }
++        const int back = flip < 0;
++        s32 sx = flip < 0 ? -flip : flip;
++        if (sx < 900) sx = 900; // never a zero-width sliver
++        const s32 u = FX16_ONE / 16 * size / 4096; // one pixel, scaled
++        G3_PushMtx();
++        G3_Identity();
++        G3_Translate(camera.x, camera.y, camera.z);
++        G3_Scale(16 * FX32_ONE, 16 * FX32_ONE, 16 * FX32_ONE);
++        G3_PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 0, alpha, GX_POLYGON_ATTR_MISC_FOG);
++        G3_Begin(GX_BEGIN_QUADS);
++        if (season == SEASON_SPRING) { // a petal: a narrow base widening to a rounded tip, lighter at the tip
++            const GXRgb *pc = kPetal[variant & 1];
++            const int sh = back ? 27 : 32;
++            G3_Color(SS3DS_FxShade(pc[2], sh)); // the base: a triangle (the 4th corner repeats the 1st)
++            SS3DS_FxVtx(0, -2 * u, sx, co, si);
++            G3_Color(SS3DS_FxShade(pc[1], sh));
++            SS3DS_FxVtx(-2 * u, u, sx, co, si);
++            SS3DS_FxVtx(2 * u, u, sx, co, si);
++            G3_Color(SS3DS_FxShade(pc[2], sh));
++            SS3DS_FxVtx(0, -2 * u, sx, co, si);
++            G3_Color(SS3DS_FxShade(pc[1], sh)); // the rounded top, edge to edge with the base
++            SS3DS_FxVtx(-2 * u, u, sx, co, si);
++            G3_Color(SS3DS_FxShade(pc[0], sh));
++            SS3DS_FxVtx(-u, 3 * u, sx, co, si);
++            SS3DS_FxVtx(u, 3 * u, sx, co, si);
++            G3_Color(SS3DS_FxShade(pc[1], sh));
++            SS3DS_FxVtx(2 * u, u, sx, co, si);
++        } else if (season == SEASON_AUTUMN) { // a leaf: two halves, one in shadow, a dark stem line down the middle
++            const GXRgb lc = kLeaf[variant % 3];
++            const int sh = back ? 22 : 32;
++            G3_Color(SS3DS_FxShade(lc, sh + 4));
++            SS3DS_FxVtx(0, 4 * u, sx, co, si);
++            G3_Color(SS3DS_FxShade(lc, sh + 8));
++            SS3DS_FxVtx(-3 * u, u, sx, co, si);
++            G3_Color(SS3DS_FxShade(lc, sh - 10));
++            SS3DS_FxVtx(0, -3 * u, sx, co, si);
++            G3_Color(SS3DS_FxShade(lc, sh - 6));
++            SS3DS_FxVtx(0, 0, sx, co, si);
++            G3_Color(SS3DS_FxShade(lc, sh - 4));
++            SS3DS_FxVtx(0, 4 * u, sx, co, si);
++            G3_Color(SS3DS_FxShade(lc, sh - 6));
++            SS3DS_FxVtx(0, 0, sx, co, si);
++            G3_Color(SS3DS_FxShade(lc, sh - 10));
++            SS3DS_FxVtx(0, -3 * u, sx, co, si);
++            G3_Color(SS3DS_FxShade(lc, sh - 12));
++            SS3DS_FxVtx(3 * u, u, sx, co, si);
++            G3_Color(SS3DS_FxShade(lc, sh - 14));
++            SS3DS_FxVtx(-u / 3, -3 * u, sx, co, si); // the stem
++            SS3DS_FxVtx(u / 3, -3 * u, sx, co, si);
++            SS3DS_FxVtx(u / 3, -5 * u, sx, co, si);
++            SS3DS_FxVtx(-u / 3, -5 * u, sx, co, si);
++        } else if (season == SEASON_SUMMER) { // seed fluff: a small beige seed with a soft white tuft
++            G3_Color(GX_RGB(31, 31, 30));
++            SS3DS_FxVtx(-3 * u, u / 2, 4096, co, si);
++            SS3DS_FxVtx(3 * u, u / 2, 4096, co, si);
++            G3_Color(GX_RGB(28, 28, 24));
++            SS3DS_FxVtx(3 * u, -u / 2, 4096, co, si);
++            SS3DS_FxVtx(-3 * u, -u / 2, 4096, co, si);
++            G3_Color(GX_RGB(31, 31, 30));
++            SS3DS_FxVtx(-u / 2, 3 * u, 4096, co, si);
++            SS3DS_FxVtx(u / 2, 3 * u, 4096, co, si);
++            G3_Color(GX_RGB(28, 28, 24));
++            SS3DS_FxVtx(u / 2, -3 * u, 4096, co, si);
++            SS3DS_FxVtx(-u / 2, -3 * u, 4096, co, si);
++            G3_Color(GX_RGB(25, 22, 14));
++            SS3DS_FxVtx(0, u, 4096, co, si);
++            SS3DS_FxVtx(-u, 0, 4096, co, si);
++            SS3DS_FxVtx(0, -u, 4096, co, si);
++            SS3DS_FxVtx(u, 0, 4096, co, si);
++        } else { // a snowflake: three crossing bars, white at one end and pale blue at the other (light from one side)
++            for (int k = 0; k < 3; k++) {
++                const s32 bc = SS3DS_FxCos(spin + k * 43), bs = SS3DS_FxSin(spin + k * 43); // 43/256 ~ a sixth of a turn
++                const s32 L = 3 * u, W = u / 2 + 1;
++                G3_Color(GX_RGB(23, 27, 31));
++                G3_Vtx((fx16)((-L * bc - (-W) * bs) / 4096), (fx16)((-L * bs + (-W) * bc) / 4096), 0);
++                G3_Color(GX_RGB(31, 31, 31));
++                G3_Vtx((fx16)((L * bc - (-W) * bs) / 4096), (fx16)((L * bs + (-W) * bc) / 4096), 0);
++                G3_Vtx((fx16)((L * bc - W * bs) / 4096), (fx16)((L * bs + W * bc) / 4096), 0);
++                G3_Color(GX_RGB(23, 27, 31));
++                G3_Vtx((fx16)((-L * bc - W * bs) / 4096), (fx16)((-L * bs + W * bc) / 4096), 0);
++            }
++        }
++        G3_End();
++        G3_PopMtx(1);
++    }
++    G3_Color(GX_RGB(31, 31, 31));
++    frame++;
++}
++
+ // Draw a few untextured particles in the normal field geometry so both
+ // stereo eyes and the wide strips see the same world-space positions.
+ static void SS3DS_SeasonParticles(FieldSystem *fieldSystem) {
+@@ -5044,6 +5328,7 @@ static void SS3DS_SeasonParticles(FieldSystem *fieldSystem) {
+     static unsigned frame;
+     static int lastMap = -1, lastSeason = -1;
+     const int season = sSS3DS_FieldSeason;
++    sSS3DS_SeasonCalls++; // 0319
+     if (season < 0 || !P3DS_AmbientWeatherCfg() || fieldSystem->location == NULL
+         || fieldSystem->playerAvatar == NULL || fieldSystem->unk4 == NULL
+         || fieldSystem->unk4->weatherManager == NULL) {
+@@ -5069,6 +5354,11 @@ static void SS3DS_SeasonParticles(FieldSystem *fieldSystem) {
+         { GX_RGB(31, 31, 31), GX_RGB(24, 28, 31) } // winter flakes
+     };
+     static const int baseCount[] = { 3, 3, 4, 4 };
++    if (P3DS_WeatherFxCfg()) { // 0319: "Weather look" NEW
++        lastMap = -1;
++        SS3DS_SeasonParticlesSoft(fieldSystem, season, map, baseCount[season]);
++        return;
++    }
+     int count = baseCount[season];
+     if (SS3DS_SeasonWoodedRoute(map)) {
+         if (season == SEASON_SPRING || season == SEASON_AUTUMN) count = MAX_PARTICLES;
+-- 
+2.43.0
+

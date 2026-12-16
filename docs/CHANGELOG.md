@@ -4,6 +4,8 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
+- Weather look (hook 0319, L+R+Y > LOOK > Weather look, default NEW): the rainbow after daytime rain is now soft and blended, fades out at its feet and sometimes has a faint second bow; the clear-day seasonal particles are now shaped petals, leaves, seed fluff and snowflakes that sway, spin and tumble as they fall. CLASSIC keeps the old look. Unbuilt on hardware; log lines `[WEATHER] weather_fx=`, `[WILD] a rainbow after the rain`.
+
 - 3D slider deadzone (from the Black 2 port): stereo turns on at 0.08 and off at 0.03 of the slider, strength re-mapped from there, so the lowest notch no longer switches 3D on. Platform only, unbuilt; log line `[STEREO] on`.
 
 - Move type hint on the doubles target screen (hook 0306, Settings > Battle "Move type hint"): when a move needs a target in a double battle, each legal target's button now shows the same SUPER / RESIST / NO EFFECT pill as the FIGHT menu, worked out from that target's own types. Read-only; neutral targets show nothing. Log line `[HINT] target menu:`. Unbuilt on hardware.
