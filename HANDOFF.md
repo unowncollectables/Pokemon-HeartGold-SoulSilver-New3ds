@@ -3,6 +3,10 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Daily task names wrap (2026-12-16)
+
+Testers said a long daily/weekly task name was cut off beside its reward on the achievements list, so they could not read the task. In `pgAchPanel` (ss3ds_pgmap.h) the title went through `pgFit` into the space left of the reward (about 55 px on the narrow panel). New `pgTaskWrap` puts the first line beside the reward and continues on full-width lines below it, up to 3 lines (".." only past that); each task row grows to fit, and the list scroll already handles mixed row heights. The bag-full note switches to "Done - bag full, reward waits" when the long form does not fit (it was cut too on the narrow panel). `tools/task_names_preview.cpp` wraps every title tasks.c can make with every reward at both panel widths in the game font: all whole, at most 2 lines. Platform only, no patch, no setting. Not built or device-tested yet. Note: tools/ui_polish_preview.cpp no longer compiles on main (needs p3ds_movenames.h since DexNav); unrelated.
+
 ## Battle menu on the GPU (2026-12-15)
 
 Run 1092 (fps60_battle=1) showed battles near 30 fps. Cause: every battle menu sets a sub-screen alpha blend (BG1 over BG0-3, EVA 8 / EVB 12, backdrop not a second target) and pulses a BG1 palette colour each frame. The GPU compositor rejected active alpha on engine B, so the bottom screen went to the CPU scanline renderer every tick ([BPERF] 30 draws/s, 12-16 ms each, worker wait 10-14 ms in [PERF4]), ticks went over 33 ms and the 60 fps step-down held battles at 30.

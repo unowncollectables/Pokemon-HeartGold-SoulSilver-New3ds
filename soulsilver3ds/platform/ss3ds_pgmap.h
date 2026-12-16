@@ -709,6 +709,23 @@ static int pgAchWrap(const SUiText &T, const char *s, int room, char out[][64]) 
   char probe[3][64]; if (n >= 2 && pgWrap(T, s, room, probe, 3) > 2) { char cut[68]; snprintf(cut, sizeof cut, "%s..", out[1]); pgFit(T, out[1], 64, cut, room); }
   for (int i = 0; i < n; i++) { char cut[64]; snprintf(cut, sizeof cut, "%s", out[i]); pgFit(T, out[i], 64, cut, room); }
   return n; }
+/* Daily/weekly task title (testers, Dec 16: long task names were cut to a few letters beside the reward). The first line
+   shares the row with the reward (room0); later lines use the full text width (room1). Up to 3 lines, so every title the
+   task list deals fits whole; anything longer ends in "..". If even the first word does not fit beside the reward, line 0
+   stays empty and the title starts on the next line. Returns the line count (1..3). */
+enum { kPgTaskLines = 3 };
+static int pgTaskWrap(const SUiText &T, const char *s, int room0, int room1, char out[][64]) {
+  int n = 0; char line[64] = ""; const char *q = s ? s : "";
+  while (*q) {
+    char word[40]; int k = 0; while (*q == ' ') q++; while (*q && *q != ' ' && k < 39) word[k++] = *q++; word[k] = 0; if (!k) break;
+    char tryl[112]; snprintf(tryl, sizeof tryl, "%s%s%s", line, line[0] ? " " : "", word);
+    if (T.width(tryl) <= (n ? room1 : room0)) { snprintf(line, sizeof line, "%s", tryl); continue; }
+    if (!line[0] && n) { snprintf(line, sizeof line, "%s", word); continue; } /* one word wider than a whole line: cut below */
+    if (n == kPgTaskLines - 1) { char rest[112]; snprintf(rest, sizeof rest, "%s%s", tryl, q); snprintf(line, sizeof line, "%s", rest); break; }
+    snprintf(out[n++], 64, "%s", line); snprintf(line, sizeof line, "%s", word); }
+  if (line[0] || !n) { snprintf(out[n], 64, "%s", line); n++; }
+  for (int i = 0; i < n; i++) { char f[64]; snprintf(f, sizeof f, "%s", out[i]); pgFit(T, out[i], 64, f, i ? room1 : room0); }
+  return n; }
 static void pgAchPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, int X1, int Y1) {
   const uint32_t ink = SUI_RGB(7, 33, 54), sh = SUI_RGB(236, 240, 248), dim = SUI_RGB(100, 116, 112), gold = SUI_RGB(226, 168, 36), green = SUI_RGB(60, 170, 80);
   const uint32_t wh = SUI_RGB(255, 255, 255);
@@ -756,17 +773,21 @@ static void pgAchPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, in
     char left[48], right[32]; snprintf(left, sizeof left, "%s TASKS  %d/%d", sc ? "WEEKLY" : "DAILY", tdone, tvn); P3DS_TaskResets(sc, right, sizeof right);
     catHeader(left, right);
     for (int i = 0; i < tvn; i++) { const P3DS_TaskView &v = tv[i];
-      const int rh = 2 + kPgAchLine + kPgAchLine + 2, y = top + off - p.achScroll; off += rh;
+      const int pw = T.width(v.reward); const int nameRoom = (textR - pw - 6) - textX;
+      char tl[kPgTaskLines][64]; const int tlines = pgTaskWrap(T, v.title, nameRoom > 8 ? nameRoom : 8, textR - textX, tl);
+      const int rh = 2 + tlines * kPgAchLine + kPgAchLine + 2, y = top + off - p.achScroll; off += rh;
       if (y + rh <= top || y >= Y1) continue;
       auto glyph = [&](int gy, int gh) { return gy + gh > top && gy < Y1; };
       if (glyph(y + 2, 12)) { const int ix = X0 + 5, iy = y + 2;
         for (int dy = 0; dy < 12; dy++) for (int dx = 0; dx < 12; dx++) suiPx(b, ix + dx, iy + dy, (dx == 0 || dy == 0 || dx == 11 || dy == 11) ? (v.state ? SUI_RGB(30, 120, 56) : SUI_RGB(120, 128, 136)) : (v.state ? green : SUI_RGB(244, 242, 232)));
         if (v.state) { const int ck[7][2] = { {3,6},{4,7},{5,8},{6,7},{7,6},{8,5},{9,4} }; for (auto &q : ck) { suiPx(b, ix + q[0], iy + q[1] - 1, wh); suiPx(b, ix + q[0], iy + q[1], wh); } } }
-      const int pw = T.width(v.reward); const int nameRoom = (textR - pw - 6) - textX;
-      if (glyph(y + 1, kPgAchLine)) { pgFit(T, nm, sizeof nm, v.title, nameRoom > 8 ? nameRoom : 8); T.draw(b, textX, y + 1, nm, v.state ? dim : ink, sh); T.draw(b, textR - pw, y + 1, v.reward, v.state ? dim : gold, sh); }
-      const int ly = y + 1 + kPgAchLine;
+      if (glyph(y + 1, kPgAchLine)) T.draw(b, textR - pw, y + 1, v.reward, v.state ? dim : gold, sh);
+      for (int ln = 0; ln < tlines; ln++) { const int ty = y + 1 + ln * kPgAchLine; if (tl[ln][0] && glyph(ty, kPgAchLine)) T.draw(b, textX, ty, tl[ln], v.state ? dim : ink, sh); }
+      const int ly = y + 1 + tlines * kPgAchLine;
       if (glyph(ly, kPgAchDate)) {
-        if (v.state) suiSDraw(T, b, textX, ly, v.state == 2 ? "Done - reward waits for a free bag slot" : "Done - reward in your bag", SUI_RGB(90, 110, 104), sh);
+        if (v.state) { const char *dn = v.state == 2 ? "Done - reward waits for a free bag slot" : "Done - reward in your bag";
+          if (v.state == 2 && suiSWidth(T, dn) > textR - textX) dn = "Done - bag full, reward waits";
+          suiSDraw(T, b, textX, ly, dn, SUI_RGB(90, 110, 104), sh); }
         else { char t2[24]; snprintf(t2, sizeof t2, "%u/%u", v.prog, v.goal);
           suiSDraw(T, b, textX, ly, v.diff == 0 ? "EASY" : v.diff == 1 ? "MEDIUM" : "HARD", v.diff == 0 ? green : v.diff == 1 ? gold : SUI_RGB(200, 60, 48), sh); const int lw = suiSWidth(T, t2), bw2 = 44, bx2 = textR - lw - bw2 - 4, f2 = v.goal ? (int)((unsigned long long)bw2 * v.prog / v.goal) : 0;
           if (bx2 > textX) for (int x = 0; x < bw2; x++) for (int yy = 0; yy < 3; yy++) suiPx(b, bx2 + x, ly + 3 + yy, x < f2 ? green : SUI_RGB(200, 192, 168));
