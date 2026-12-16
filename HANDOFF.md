@@ -3,6 +3,12 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Battle menu on the GPU (2026-12-15)
+
+Run 1092 (fps60_battle=1) showed battles near 30 fps. Cause: every battle menu sets a sub-screen alpha blend (BG1 over BG0-3, EVA 8 / EVB 12, backdrop not a second target) and pulses a BG1 palette colour each frame. The GPU compositor rejected active alpha on engine B, so the bottom screen went to the CPU scanline renderer every tick ([BPERF] 30 draws/s, 12-16 ms each, worker wait 10-14 ms in [PERF4]), ticks went over 33 ms and the 60 fps step-down held battles at 30.
+
+New L+R+Y > BATTLE > Battle menu on GPU (`gpu_b_alpha`, default ON, row 77 reused) composes those frames on the GPU without using the GPU's blend unit (its 8-bit factor maths can land a channel one level off). The GPU only copies pixels into two pictures: picture 1 = the layers below the blended layer over the backdrop (alpha 255 = layer, 0 = backdrop, own target `rtX` + readback `rbX`), picture 2 = the whole screen with the blended layer's pixels tagged alpha 128. `gcOutExact` then blends each tagged pixel with picture 1 using melonDS ColorBlend4 on 6-bit channels and applies master brightness, so the output equals the CPU path bit for bit (checked on a PC for every EVA/EVB/brightness and colour pair). Blended OBJs and the wide title screen stay on the CPU. Platform only, no pspoke patch. Not built or device-tested yet. Next log should show `[GCBALPHA] blend on the GPU: BLDCNT=0f42`, `[BPERF] ... CPU Engine B scanlines 0 draws` in battle, fewer `[GCB]` fade rejects, and a higher in-between share in battle `[FPS60]` lines. Also: `fps60_battle` and `gpu_b_alpha` are now in the `[CFG]` known-key list (no more UNLISTED).
+
 ## Field event notifications (2026-12-13)
 
 The Moon Viewing Night announcement used to stop after 23 characters. The shared notification buffer now holds 95 characters, and both fonts wrap to fit. Field notices start below the location banner. Messages longer than 23 characters stay up for three seconds. Short notices keep their 1.5-second duration. DexNav no longer trims at 23.
