@@ -223,6 +223,7 @@ static Tex*GetTexture(){u64 t=svcGetSystemTick();Tex*r=GetTextureImpl();if(r&&(r
 static bool DecodeTexTo(Tex*e,u32*o){if(!e||!o)return false;const unsigned fmt=e->fmt,w=e->w,h=e->h;
    stDecodes++;
    unsigned n=w*h;unsigned palN=0;
+   {const unsigned tb=fmt==7?n*2:(fmt==1||fmt==4||fmt==6)?n:fmt==3?n/2:fmt==5?n/4+16+(n/16)*2:n/4;if(tb>sizeof scratch)return false;} /* 2026-12-15 sweep: 1024x1024 textures overflowed scratch */
    switch(fmt){case 1:case 6:palN=fmt==1?32:8;break;case 2:palN=4;break;case 3:palN=16;break;case 4:palN=256;break;case 5:palN=0;break;default:break;}
    unsigned palAddr=e->pal;/* libntr already converts PLTT_BASE to bytes (<<3 for 4-colour, <<4 otherwise) */
    if(palN)Gather(palAddr,palN*2,true,(u8*)palbuf);

@@ -221,6 +221,9 @@ int P3DS_TasksOn(void) { if (onV < 0) { const int c = P3DS_CfgInt("daily_tasks",
 int P3DS_TasksMode(void) { P3DS_TasksOn(); return onV; }
 void P3DS_TasksSetOn(int v) { v = v < 0 ? 0 : v > 3 ? 1 : v; const int was = onV; onV = v; P3DS_CfgWrite("daily_tasks", onV); PSPNativeMemLog("[TASK] daily_tasks=%d from settings", onV);
   if (v == 2 && was != 2) { LOCK(); load(); gen(td, ND, 0); gen(tw, NW, 1); haveBase = 0; dirty(); UNLOCK(); }
+  /* the field hook stops calling P3DS_TaskStep while tasks are off, so prev[] goes stale; take a new baseline when they come
+     back on, or every step/catch made while off would count at once (2026-12-15 sweep) */
+  else if (v && was <= 0) { LOCK(); haveBase = 0; UNLOCK(); }
   P3DS_TaskFlush(1); } /* TEST deals a fresh tiny list at once */
 int P3DS_TaskCount(int scope) { return scope ? NW : ND; }
 static void title(const Task *t, char *o, int n) {

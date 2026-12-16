@@ -1,0 +1,59 @@
+From 677944a4f4494cb5b5c592c3a1a5daf5d94b0ce4 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Wed, 16 Dec 2026 17:00:00 +0000
+Subject: [PATCH] ss3ds: hook 0330 Gen 4 move class for the damage check
+ (battle_controller_player.c)
+
+Read-only: P3DS_DmgInfo[31] holds each move's physical/special/status class next to hook 0208's snapshot, so the damage check page picks Attack or Sp. Atk from the move itself, as Platinum's 2026-12-15 sweep does. Optional hook; logs skipped on failure. Not compiled or run on device.
+---
+ scripts/ss3ds_hooks.d/0330_dmgclass.py | 26 ++++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0330_dmgclass.sh |  4 ++++
+ 2 files changed, 30 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0330_dmgclass.py
+ create mode 100755 scripts/ss3ds_hooks.d/0330_dmgclass.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0330_dmgclass.py b/scripts/ss3ds_hooks.d/0330_dmgclass.py
+new file mode 100755
+index 0000000..45e57d9
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0330_dmgclass.py
+@@ -0,0 +1,26 @@
++#!/usr/bin/env python3
++"""ss3ds 0330: Gen 4 physical/special class of each of my moves for the damage check page (Settings > Battle "Damage check").
++Adds P3DS_DmgInfo[31] to hook 0208's read-only snapshot in battle_controller_player.c: bit 8 = valid, bits 2k..2k+1 = class of
++move k (CATEGORY_PHYSICAL 0, CATEGORY_SPECIAL 1, CATEGORY_STATUS 2; 2 for an empty slot). The port (ss3ds_catchui.h dmgRow) then
++picks Attack/Defense or Sp. Atk/Sp. Def from the move's own class instead of its type (the Gen 3 split was wrong for HGSS).
++Without this hook the port keeps the old type split. Read-only; game logic untouched. Same fix as Platinum's 2026-12-15 sweep.
++Idempotent ('SS3DS 0330'). Optional: when 0208's block is missing it says so and leaves the file alone."""
++import sys
++p = 'src/battle/battle_controller_player.c'
++s = open(p).read()
++if 'SS3DS 0330' in s:
++    sys.exit(0)
++old = '            P3DS_DmgInfo[1] = P3DS_DmgInfo[1] + 1;\n            P3DS_DmgInfo[0] = 1;\n'
++if 'SS3DS 0208' not in s or s.count(old) != 1:
++    sys.exit('0330_dmgclass: hook 0208 damage check block not in battle_controller_player.c, skipped')
++new = (
++ '            { /* SS3DS 0330: Gen 4 move class per move slot, for the damage check (read-only) */\n'
++ '                int cls = 0x100, k;\n'
++ '                for (k = 0; k < 4; k++) {\n'
++ '                    u16 cm = (u16)P3DS_DmgInfo[18 + k];\n'
++ '                    cls |= (cm ? ((int)GetMoveAttr(cm, MOVEATTR_CLASS) & 3) : 2) << (2 * k);\n'
++ '                }\n'
++ '                P3DS_DmgInfo[31] = cls;\n'
++ '            }\n') + old
++open(p, 'w').write(s.replace(old, new))
++print('0330_dmgclass: battle_controller_player.c hooked')
+diff --git a/scripts/ss3ds_hooks.d/0330_dmgclass.sh b/scripts/ss3ds_hooks.d/0330_dmgclass.sh
+new file mode 100755
+index 0000000..04c080d
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0330_dmgclass.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0330: Gen 4 move class for the damage check (after 0208, same object). Optional: without it the damage page uses the old type split.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0330_dmgclass.py" && bash rebuild_game_object.sh src/battle/battle_controller_player.c battle__battle_controller_player.o 12); then
++  log "ss3ds 0330 dmgclass hook skipped (see message above); the damage check page picks physical/special by move type"
++fi
+-- 
+2.43.0
+

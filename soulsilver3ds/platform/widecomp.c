@@ -100,7 +100,7 @@ int WC_Plan(WcPlan *p, const u8 *R, const short *parts, int n) {
                 const int ln = (t[1] & 0x10) ? y : py; if (ln >= t[2] && ln < t[3]) act[na++] = (uint8_t)k; }
             if (y && na == np && !memcmp(act, prev, na) && p->rowOf[i][y - 1] != 255) { p->rowOf[i][y] = p->rowOf[i][y - 1]; continue; }
             memcpy(prev, act, na); np = na;
-            if (p->nRows >= WC_ROWS) continue;
+            if (p->nRows >= WC_ROWS || p->nRows >= 255) continue; /* 2026-12-15 sweep: rowOf is a byte and 255 = none */
             buildRow(p, i, y, p->rows[p->nRows]);
             p->rowOf[i][y] = (uint8_t)p->nRows++; } }
     p->valid = 1; return 1;
