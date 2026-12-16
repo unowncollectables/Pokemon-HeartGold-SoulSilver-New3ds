@@ -562,6 +562,12 @@ daily_tasks=1  (2026-12-08, Settings > Play > Daily tasks, hook 0312 + platform 
   Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
   the weekend of each weekly season bring a toast on entering a town, confetti, summer/New Year night fireworks, and limited-time guest Pokemon among the
   visible wilds and town residents. Logs [SHOP] [PARTNER] [EVENT] [TOWNLIFE].
+weather_fx=1       L+R+Y > LOOK > Weather look. Press B to save. (2026-12-16, hook 0319)
+  NEW (1, default): the rainbow after daytime rain is a soft, blended bow that
+  fades out at its feet (1 in 3 also show a faint second bow), and the
+  clear-day seasonal particles (ambient_weather=1) are shaped petals, leaves,
+  seed fluff or snowflakes that sway, spin and tumble. CLASSIC (0): the old
+  look. Changes apply at once. Log: [WEATHER] weather_fx=.
 long_showers=1     L+R+Y > LOOK > Town showers. Press B to save.
   LONG (1, default) gives 2-3 minutes of rain with 5-11 dry minutes between
   showers in the same town. SHORT (0) restores the original 12-22 second

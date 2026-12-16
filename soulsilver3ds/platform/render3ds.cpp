@@ -1444,8 +1444,9 @@ static const MItem mItems[]={
  {"MENU BUTTON","menu_button",3,{"OFF","LEFT","RIGHT"}},
  /* 74: wide_battle (see wideBattleCfg) */
  {"WIDE BATTLES","wide_battle",2,{"OFF","ON"}},
- /* 75: retired (W-buffer depth); g3_wmode is read from config.txt only (g3gpu.c). Row kept so the indices below stay put; in no tab */
- {"W-BUFFER DEPTH","g3_wmode",3,{"OFF","PICA W","GPU Z"}},
+ /* 75: was W-BUFFER DEPTH (retired, in no tab; g3_wmode is still read from config.txt only, g3gpu.c); 2026-12-16 reused for
+    Weather look (weather_fx, hook 0319): NEW = soft rainbow and shaped seasonal particles, CLASSIC = the 0305/0261 look. LOOK tab, default NEW */
+ {"WEATHER LOOK","weather_fx",2,{"CLASSIC","NEW"}},
  /* 76: bottom_menu (ss3ds 0060), Start-menu tiles on the bottom screen in the overworld; Controls tab; default OFF */
  {"BOTTOM MENU","bottom_menu",2,{"OFF","ON"}},
  /* 77: was the retired CPU 3D W-frames row (g3_wcpu); since 2026-12-15 gpu_b_alpha (gpucomp.c), Battle tab; default ON */
@@ -1643,6 +1644,9 @@ enum{kDexNavItem=82};static_assert(kDexNavItem==kBottomMapItem,"DexNav reuses th
    (encounter_check.c SS3DS_WildMix). Read on the game thread each encounter table fill; the menu changes it live. Never the save. */
 enum{kWildMixItem=83};static_assert(kWildMixItem==kBottomLayoutItem,"Wild mix reuses the retired BOTTOM LAYOUT row");
 static int wildMixV=-1;extern "C" int P3DS_WildMixCfg(void){if(wildMixV<0){wildMixV=P3DS_CfgInt("wild_mix",0)!=0;PSPNativeMemLog("[WILDMIX] wild_mix=%d",wildMixV);}return wildMixV;}
+enum{kWeatherFxItem=75};static_assert(kWeatherFxItem==kWDepthItem,"Weather look reuses the retired W-BUFFER DEPTH row");
+/* 0319 Weather look: read by the field hook (rainbow + seasonal particles) every frame they draw; live from the menu */
+static int weatherFxV=-1;extern "C" int P3DS_WeatherFxCfg(void){if(weatherFxV<0){weatherFxV=P3DS_CfgInt("weather_fx",1)!=0;PSPNativeMemLog("[WEATHER] weather_fx=%d",weatherFxV);}return weatherFxV;}
 enum{kBAlphaItem=77};static_assert(kBAlphaItem==kWCpuItem,"Battle menu on GPU reuses the retired CPU 3D W-frames row");extern "C" {int P3DS_GcBAlphaCfg(void);void P3DS_GcBAlphaSet(int);} /* gpucomp.c gpu_b_alpha */extern "C" {int P3DS_DexNavCfg(void);void P3DS_DexNavSetCfg(int);void P3DS_DexNavTap(int);} /* ss3ds_dexnav.h (hook 0313) */
 extern "C" {extern volatile int P3DS_AudioGainV,P3DS_AudioLimiterV,P3DS_AudioStallFadeV;void P3DS_SetAudioGain(int);void P3DS_SetAudioLimiter(int);void P3DS_SetAudioStallFade(int);}
 static const int kVolGain[7]={4,5,6,7,8,9,10};
@@ -1742,6 +1746,7 @@ static int menuGet(int i){
  if(i==kBottomSizeItem)return bottom1xCfg();
  if(i==kDexNavItem)return P3DS_DexNavCfg();
  if(i==kWildMixItem)return P3DS_WildMixCfg();
+ if(i==kWeatherFxItem)return P3DS_WeatherFxCfg();
  if(i==kBAlphaItem)return P3DS_GcBAlphaCfg();
  if(i==kB2Item)return P3DS_B2Cfg();
  if(i==kSlot2Item)return P3DS_Slot2Cfg();
@@ -1792,6 +1797,7 @@ static void menuSet(int i,int v){
  }
  if(i==kDexNavItem){P3DS_DexNavSetCfg(v);BLINV;return;}
  if(i==kWildMixItem){wildMixV=v!=0;P3DS_CfgWrite(mItems[i].key,wildMixV);PSPNativeMemLog("[WILDMIX] wild_mix=%d from settings (live)",wildMixV);return;}
+ if(i==kWeatherFxItem){weatherFxV=v!=0;P3DS_CfgWrite(mItems[i].key,weatherFxV);PSPNativeMemLog("[WEATHER] weather_fx=%d from settings (live)",weatherFxV);return;}
  if(i==kBAlphaItem){P3DS_GcBAlphaSet(v);P3DS_CfgWrite(mItems[i].key,v);return;}
  if(i==kB2Item){P3DS_B2SetCfg(v);BLINV;return;}
  if(i==kSlot2Item){P3DS_Slot2SetCfg(v);BLINV;return;}
@@ -2020,12 +2026,13 @@ static const char*const kTabNm[kTotalTabs]={"LOOK","BATTLE","PLAY","SYSTEM","DEB
    Tap to Fly ON, Pokedex finder ON, Party in panel ON,
    Visible wild Pokemon ON, Alive wild Pokemon ON + TOWNS, Move type hint ON, Damage check ON, Roamer + breeding tracker ON, IV/EV on summary ON, Special date effects ON. */
 static const SAppTab kTabs[kTotalTabs]={
- {8,{{2,"Native wide","Top screen only. FIELD shows more scenery at 1x. ALL adds battles and menus."},
+ {9,{{2,"Native wide","Top screen only. FIELD shows more scenery at 1x. ALL adds battles and menus."},
      {kBottomSizeItem,"Bottom size","FULL fills the touch screen with sharp scaling. 1:1 centers the original DS pixels. Johto panels stay full size."},
      {9,"Camera zoom","Overworld camera distance. 0 is the original; minus is closer, plus is farther."},
      {kAmbientWeatherItem,"Ambient weather","Weekly seasons bring showers, snow and mist. Tap WX on the Johto map for the seasonal forecast."},
      {kTownShowerItem,"Town showers","With Ambient weather off, LONG gives 2-3 minutes of rain and longer dry breaks. SHORT restores brief showers."},
      {kSeasonalTreesItem,"Seasonal trees","Changes common outdoor tree colors. Applies when the area reloads."},
+     {kWeatherFxItem,"Weather look","NEW: a soft rainbow after daytime rain, and petals, leaves, seed fluff or snowflakes that turn as they fall on clear days. CLASSIC: the old look."},
      {10,"3D strength","How deep the 3D slider looks: 1X is normal, 2X is stronger."},
      {20,"Battle 3D depth","How far battle backgrounds sit behind the screen with the 3D slider up. FOE DEEPER: the foe and its platform sit further back, yours nearer."}}},
  {10,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},

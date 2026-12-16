@@ -4,6 +4,8 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
+- Weather look (hook 0319, L+R+Y > LOOK > Weather look, default NEW): the rainbow after daytime rain is now soft and blended, fades out at its feet and sometimes has a faint second bow; the clear-day seasonal particles are now shaped petals, leaves, seed fluff and snowflakes that sway, spin and tumble as they fall. CLASSIC keeps the old look. Unbuilt on hardware; log lines `[WEATHER] weather_fx=`, `[WILD] a rainbow after the rain`.
+
 - 3D slider deadzone (from the Black 2 port): stereo turns on at 0.08 and off at 0.03 of the slider, strength re-mapped from there, so the lowest notch no longer switches 3D on. Platform only, unbuilt; log line `[STEREO] on`.
 
 - Wild mix (hook 0320, L+R+Y > PLAY > Wild mix, default OFF): Hoenn and Sinnoh Pokemon join the wild, picked to fit each place (forest, field, rocky, snow, caves, sea and fresh water), in a few rare grass, cave, surf and Good/Super Rod slots. About 1 in 10 grass battles before the Hall of Fame, a little more after it, when rarer ones like Absol, Bagon, Beldum, Gible and Feebas join. Nothing the game already has there goes away. Not in the Safari Zone or Bug-Catching Contest. Gen 3 and 4 only: later generations are not in the HG/SS data. Never writes the save. Also fixes the PLAY tab count so the Town life row shows again. Unbuilt on hardware.
