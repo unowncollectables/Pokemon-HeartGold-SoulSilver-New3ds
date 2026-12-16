@@ -76,6 +76,7 @@ struct SPg {
   uint8_t subVis[24]; bool subDirty; int subX0, subY0, subX1, subY1; /* 2026-11-18 sub-areas: visited bits (by table index), AREAS chip rect (DS px, x1==x0 none) */
   bool achOpen; int achScroll, achX0, achY0, achX1, achY1; /* achievements list (achievements.c), button left of the dots */
   int achUpX0, achUpY0, achUpX1, achUpY1, achDnX0, achDnY0, achDnX1, achDnY1, achPage, achMax; /* UP/DN page the list; achMax is the clamp */
+  uint8_t taskOpen[2]; int taskHitN; struct { short y0, y1; uint8_t sc, ix; } taskHit[8]; int taskHitX0, taskHitX1; /* 2026-12-16: a long task name shows on one line ("..") and opens in full when its row is tapped; taskOpen = open rows per scope (bit = row), taskHit = tappable rows on screen (DS px) */
   int flyX0, flyY0, flyX1, flyY1; /* hook 0228 (pg_flytap): the FLY chip on the open info card, 0 size = none (screen px) */
   int pressX = -1, pressY = -1; /* 2026-11-18: finger down on the map panel (DS px), so the chip under it shows pressed at once; -1 none */
   int findList, findPage; /* where-to-catch list over the map (finder LIST chip) and its page */
@@ -704,6 +705,11 @@ static int pgAchBtnHit(const SPg &p, int x, int y) {
   if (pgIn(x, y, p.achUpX0, p.achUpY0, p.achUpX1, p.achUpY1, 2, 4)) return 1;
   if (pgIn(x, y, p.achDnX0, p.achDnY0, p.achDnX1, p.achDnY1, 2, 4)) return 2;
   return 0; }
+/* the task row under a tap on the open achievements list: returns scope*8+row, or -1 (no long task name there) */
+static int pgTaskHit(const SPg &p, int x, int y) {
+  if (!p.achOpen || x < p.taskHitX0 || x >= p.taskHitX1) return -1;
+  for (int i = 0; i < p.taskHitN; i++) if (y >= p.taskHit[i].y0 && y < p.taskHit[i].y1) return p.taskHit[i].sc * 8 + p.taskHit[i].ix;
+  return -1; }
 static int pgAchWrap(const SUiText &T, const char *s, int room, char out[][64]) {
   int n = pgWrap(T, s, room, out, 2); if (n < 1) { out[0][0] = 0; return 0; }
   char probe[3][64]; if (n >= 2 && pgWrap(T, s, room, probe, 3) > 2) { char cut[68]; snprintf(cut, sizeof cut, "%s..", out[1]); pgFit(T, out[1], 64, cut, room); }
@@ -765,6 +771,7 @@ static void pgAchPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, in
       const int rw = T.width(right), room = textR - (X0 + 5) - 8;
       if (rw + 8 < room) { pgFit(T, nm, sizeof nm, left, room - rw - 8); T.draw(b, X0 + 5, hy, nm, ink, SUI_RGB(218, 240, 232)); T.draw(b, textR - rw, hy, right, dim, SUI_RGB(206, 232, 222)); }
       else { pgFit(T, nm, sizeof nm, left, room); T.draw(b, X0 + 5, hy, nm, ink, SUI_RGB(218, 240, 232)); } } };
+  p.taskHitN = 0; p.taskHitX0 = X0; p.taskHitX1 = X1;
   /* daily and weekly tasks (tasks.c, hook 0312): two blocks above the achievements, same list and scroll */
   if (P3DS_TasksOn()) for (int sc = 0; sc < 2; sc++) {
     const int tn = P3DS_TaskCount(sc); int tdone = 0; P3DS_TaskView tv[4]; int tvn = 0;
@@ -773,9 +780,13 @@ static void pgAchPanel(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, in
     char left[48], right[32]; snprintf(left, sizeof left, "%s TASKS  %d/%d", sc ? "WEEKLY" : "DAILY", tdone, tvn); P3DS_TaskResets(sc, right, sizeof right);
     catHeader(left, right);
     for (int i = 0; i < tvn; i++) { const P3DS_TaskView &v = tv[i];
-      const int pw = T.width(v.reward); const int nameRoom = (textR - pw - 6) - textX;
-      char tl[kPgTaskLines][64]; const int tlines = pgTaskWrap(T, v.title, nameRoom > 8 ? nameRoom : 8, textR - textX, tl);
+      const int pw = T.width(v.reward); const int nameRoom = (textR - pw - 6) - textX > 8 ? (textR - pw - 6) - textX : 8;
+      /* a name that does not fit beside the reward shows cut ("..") until its row is tapped, then wraps in full under the reward */
+      const bool longName = T.width(v.title) > nameRoom, open = longName && (p.taskOpen[sc] >> i & 1);
+      char tl[kPgTaskLines][64]; int tlines = 1;
+      if (open) tlines = pgTaskWrap(T, v.title, nameRoom, textR - textX, tl); else pgFit(T, tl[0], 64, v.title, nameRoom);
       const int rh = 2 + tlines * kPgAchLine + kPgAchLine + 2, y = top + off - p.achScroll; off += rh;
+      if (longName && p.taskHitN < 8 && y + rh > top && y < Y1) { auto &h = p.taskHit[p.taskHitN++]; h.y0 = (short)(y < top ? top : y); h.y1 = (short)(y + rh > Y1 ? Y1 : y + rh); h.sc = (uint8_t)sc; h.ix = (uint8_t)i; }
       if (y + rh <= top || y >= Y1) continue;
       auto glyph = [&](int gy, int gh) { return gy + gh > top && gy < Y1; };
       if (glyph(y + 2, 12)) { const int ix = X0 + 5, iy = y + 2;

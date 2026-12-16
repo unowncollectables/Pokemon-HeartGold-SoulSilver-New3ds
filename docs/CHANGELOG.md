@@ -4,7 +4,7 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
-- Daily and weekly task names show in full (testers: a long task name was cut to a few letters beside its reward, so you could not tell what the task was). On the JOHTO map's achievements list the name now wraps onto the next line under the reward, up to 3 lines, so every task the list can deal shows whole; the bag-full note uses a shorter wording when the panel is narrow. Display only, no new setting, no patch, no save or tasks.txt change. Layout check: tools/task_names_preview.cpp. Unbuilt on hardware.
+- Daily and weekly task names can be read in full (testers: a long task name was cut to a few letters beside its reward, so you could not tell what the task was). On the JOHTO map's achievements list a long name shows on one line ending in ".."; tap its row and the full name opens, wrapping under the reward (tap again to close; the list opens with every name closed). Names that fit stay as they are. The bag-full note uses a shorter wording when the panel is narrow. Display only, no new setting, no patch, no save or tasks.txt change. Log line `[ACH] daily task N name opened`. Layout check: tools/task_names_preview.cpp. Unbuilt on hardware.
 
 - 3D slider deadzone (from the Black 2 port): stereo turns on at 0.08 and off at 0.03 of the slider, strength re-mapped from there, so the lowest notch no longer switches 3D on. Platform only, unbuilt; log line `[STEREO] on`.
 

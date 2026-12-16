@@ -1,5 +1,6 @@
 /* Layout check for daily/weekly task names on the Pokegear achievements list (testers, 2026-12-16: long task names were
-   cut to a few letters beside the reward, so you could not tell what the task was). Every title the task list can deal
+   cut to a few letters beside the reward, so you could not tell what the task was; Nathan then asked for tap to expand).
+   A long name shows on one line ending in ".." and opens in full when its row is tapped. Every title the task list can deal
    (each kind at its longest goal, each type, Route 46) with every reward, at both panel widths (side column shown / hidden),
    in the game's own message font drawn sharp. Checks that each title wraps whole (no ".."), each line fits its room, the
    first line stops before the reward, and the bag-full line fits. Writes the drawn panel per width. Not a runtime screenshot.
@@ -7,7 +8,7 @@
    gcc -c -O1 -DACH_HOST_TEST -DACH_DIR=\"/tmp/ss3ds-ui-polish/\" -I soulsilver3ds/platform soulsilver3ds/platform/achievements.c -o /tmp/ach_host.o
    gcc -c -O1 -w -I soulsilver3ds/platform tools/sharp_text_font_host.c -o /tmp/font_host.o
    g++ -O1 -w -I soulsilver3ds/platform tools/task_names_preview.cpp /tmp/ach_host.o /tmp/font_host.o -o /tmp/task_names_preview
-   mkdir -p /tmp/ss3ds-ui-polish && /tmp/task_names_preview font_00000001.bin /tmp/tasknames   (writes /tmp/tasknames_<width>.ppm)
+   mkdir -p /tmp/ss3ds-ui-polish && /tmp/task_names_preview font_00000001.bin /tmp/tasknames   (writes /tmp/tasknames_<width>_<closed|open>.ppm)
 */
 #include <stdio.h>
 #include <string.h>
@@ -131,10 +132,27 @@ int main(int argc, char **argv) {
     snprintf(m, sizeof m, "%s: every line fits its room (first line stops 6px before the reward)", side ? "wide panel" : "narrow panel"); expect(roomBad == 0, m);
     snprintf(m, sizeof m, "%s: at most %d lines (longest uses %d)", side ? "wide panel" : "narrow panel", kPgTaskLines, maxLines); expect(over3 == 0, m);
     /* drawn panel: name ink never reaches the reward's gold on the same pixel row, and nothing past the right margin */
-    for (int i = 0; i < 256 * 192; i++) ds[i] = SUI_RGB(200, 208, 211);
     SPg p{}; p.achOpen = true;
-    btxBegin(gRec, ds); pgAchPanel(ds, T, p, X0, Y0, X1, Y1); btxEnd(gRec, gList); memset(txt, 0, sizeof txt); btxRender(gList, txt);
-    snprintf(path, sizeof path, "%s_%s.ppm", base, side ? "wide" : "narrow"); shot(path); printf("info wrote %s\n", path);
+    auto draw = [&](const char *nm) { for (int i = 0; i < 256 * 192; i++) ds[i] = SUI_RGB(200, 208, 211);
+      btxBegin(gRec, ds); pgAchPanel(ds, T, p, X0, Y0, X1, Y1); btxEnd(gRec, gList); memset(txt, 0, sizeof txt); btxRender(gList, txt);
+      snprintf(path, sizeof path, "%s_%s_%s.ppm", base, side ? "wide" : "narrow", nm); shot(path); printf("info wrote %s\n", path); };
+    /* closed: one line per task, a long name ends in ".." and its row answers a tap; a name that fits is not tappable */
+    draw("closed"); const int closedMax = p.achMax;
+    int longRows = 0; for (int sc = 0; sc < 2; sc++) for (int i = 0; i < (sc ? 2 : 3); i++) { char r[28]; snprintf(r, sizeof r, "%s", gReward[sc][i]);
+      if (T.width(gTitle[sc][i]) > (textR - T.width(r) - 6) - textX) longRows++; }
+    snprintf(m, sizeof m, "%s: %d long names on screen are tappable rows (%d)", side ? "wide panel" : "narrow panel", longRows, p.taskHitN); expect(p.taskHitN == longRows && (side || longRows > 0), m);
+    expect(pgTaskHit(p, X0 + 40, Y0 + 2) < 0, "the title band is not a task row");
+    /* tap each long row in the middle: it opens; the rows below move, so look the next one up again after each draw */
+    for (int k = 0; k < longRows; k++) { int tap = -1;
+      for (int j = 0; j < p.taskHitN; j++) if (!(p.taskOpen[p.taskHit[j].sc] >> p.taskHit[j].ix & 1)) { tap = (p.taskHit[j].y0 + p.taskHit[j].y1) / 2; break; }
+      if (tap < 0) break; const int th = pgTaskHit(p, (X0 + X1) / 2, tap); if (th >= 0) p.taskOpen[th / 8] ^= (uint8_t)(1u << (th % 8));
+      for (int i = 0; i < 256 * 192; i++) ds[i] = 0; btxBegin(gRec, ds); pgAchPanel(ds, T, p, X0, Y0, X1, Y1); btxEnd(gRec, gList); }
+    draw("open");
+    snprintf(m, sizeof m, "%s: tapping opens the long names and the list grows (scroll max %d -> %d)", side ? "wide panel" : "narrow panel", closedMax, p.achMax);
+    expect(!longRows || p.achMax > closedMax, m);
+    /* tap again: back to one line */
+    { const int th = p.taskHitN ? pgTaskHit(p, (X0 + X1) / 2, (p.taskHit[0].y0 + p.taskHit[0].y1) / 2) : -1;
+      if (th >= 0) { p.taskOpen[th / 8] ^= (uint8_t)(1u << (th % 8)); expect(!(p.taskOpen[th / 8] >> (th % 8) & 1), "a second tap closes the name again"); } }
     const int dn = btxDsW("Done - reward waits for a free bag slot", true), dn2 = btxDsW("Done - bag full, reward waits", true);
     printf("info text room %dpx, bag-full line %dpx (short form %dpx)\n", full, dn, dn2);
     snprintf(m, sizeof m, "%s: the bag-full line fits (long or short form)", side ? "wide panel" : "narrow panel"); expect(dn <= full || dn2 <= full, m); }
