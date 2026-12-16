@@ -8,6 +8,8 @@ Short summary of what the port can do. The full per-run development log (every f
 
 - 3D slider deadzone (from the Black 2 port): stereo turns on at 0.08 and off at 0.03 of the slider, strength re-mapped from there, so the lowest notch no longer switches 3D on. Platform only, unbuilt; log line `[STEREO] on`.
 
+- Wild mix (hook 0320, L+R+Y > PLAY > Wild mix, default OFF): Hoenn and Sinnoh Pokemon join the wild, picked to fit each place (forest, field, rocky, snow, caves, sea and fresh water), in a few rare grass, cave, surf and Good/Super Rod slots. About 1 in 10 grass battles before the Hall of Fame, a little more after it, when rarer ones like Absol, Bagon, Beldum, Gible and Feebas join. Nothing the game already has there goes away. Not in the Safari Zone or Bug-Catching Contest. Gen 3 and 4 only: later generations are not in the HG/SS data. Never writes the save. Also fixes the PLAY tab count so the Town life row shows again. Unbuilt on hardware.
+
 - Move type hint on the doubles target screen (hook 0306, Settings > Battle "Move type hint"): when a move needs a target in a double battle, each legal target's button now shows the same SUPER / RESIST / NO EFFECT pill as the FIGHT menu, worked out from that target's own types. Read-only; neutral targets show nothing. Log line `[HINT] target menu:`. Unbuilt on hardware.
 
 - Reset logging trimmed (Nathan confirmed ~20 resets with sound): the per-boot thread-count lines, the audio start/exit diagnostics, the "dsp alive" / "first sound grain" / "ndspInit ok" lines and the start-up memory line are no longer written on a healthy boot. Failure lines stay (sound thread could not start, DSP not running, ndspInit retries, not enough memory after a reset, crashes and stalls).
