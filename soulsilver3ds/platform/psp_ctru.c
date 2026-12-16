@@ -496,6 +496,8 @@ static const struct { const char *key; int def; } kCfgDefaults[] = {
     /* 2026-11-25 Black 2 battle sprites (hook 0298, b2sprites.c): must stay OFF when the key is absent. */
     { "b2_sprites", 0 },
     { "long_showers", 1 },
+    /* 2026-12-16 Weather look (hook 0319): soft rainbow + shaped seasonal particles; CLASSIC (0) is the old look. */
+    { "weather_fx", 1 },
 };
 /* The default a missing key gets: this table if it lists the key, else the caller's `def`. logring.c reports with it, so the two cannot drift. */
 int P3DS_CfgDefault(const char *key, int def) { for (unsigned i = 0; i < sizeof kCfgDefaults / sizeof kCfgDefaults[0]; i++) if (!strcmp(key, kCfgDefaults[i].key)) return kCfgDefaults[i].def; return def; }

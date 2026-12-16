@@ -562,6 +562,12 @@ daily_tasks=1  (2026-12-08, Settings > Play > Daily tasks, hook 0312 + platform 
   Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
   the weekend of each weekly season bring a toast on entering a town, confetti, summer/New Year night fireworks, and limited-time guest Pokemon among the
   visible wilds and town residents. Logs [SHOP] [PARTNER] [EVENT] [TOWNLIFE].
+weather_fx=1       L+R+Y > LOOK > Weather look. Press B to save. (2026-12-16, hook 0319)
+  NEW (1, default): the rainbow after daytime rain is a soft, blended bow that
+  fades out at its feet (1 in 3 also show a faint second bow), and the
+  clear-day seasonal particles (ambient_weather=1) are shaped petals, leaves,
+  seed fluff or snowflakes that sway, spin and tumble. CLASSIC (0): the old
+  look. Changes apply at once. Log: [WEATHER] weather_fx=.
 long_showers=1     L+R+Y > LOOK > Town showers. Press B to save.
   LONG (1, default) gives 2-3 minutes of rain with 5-11 dry minutes between
   showers in the same town. SHORT (0) restores the original 12-22 second
@@ -601,6 +607,24 @@ dexnav=1  (2026-12-08, Settings > BATTLE > DexNav search, hook 0313 + 0110 block
   Switching species starts a new chain. Chains, best chains and search levels live in sdmc:/3ds/soulsilver3ds/dexnav.txt,
   never the save. Not in the Safari Zone or the Bug-Catching Contest. 0 = OFF (no DEXNAV button). Log: [DEXNAV]. Reuses the
   retired bottom_map row (82).
+wild_mix=0  (2026-12-16, L+R+Y > PLAY > Wild mix, hook 0320 in encounter_check.c, default 0 until tested)
+  Hoenn and Sinnoh Pokemon (Gen 3 and 4, National Dex 252-493) join the wild. Gen 5 and later are not in the HG/SS data, so
+  they can't be added. After the game fills a wild table (grass and caves, Sweet Scent, surfing, Good Rod, Super Rod) a few of
+  its rarest slots get a Pokemon that fits the place. The place comes from the Pokemon already there: bugs and grass types =
+  forest, rock/ground/fighting/steel = rocky, ice = snow, caves, ice caves, sea water (Tentacool, Krabby, Mantine...) or fresh
+  water. Examples: forest Seedot, Shroomish, Kricketot, Combee (day), Volbeat/Illumise (night); field Zigzagoon, Poochyena,
+  Starly (day), Shinx, Ralts, Drifloon (night); rocky Makuhita, Numel, Trapinch, Hippopotas; caves Aron, Sableye, Mawile,
+  Bronzor; snow Snorunt, Spheal, Snover; surf Wingull, Wailmer, Shellos, Buizel, Lotad; rods Carvanha, Barboach, Corphish.
+  Before the Hall of Fame about 1 grass/cave battle in 10 (1 in 20 surfing or fishing). After it about 3 in 20 (1 in 10
+  surfing, 3 in 20 fishing) and rarer ones join: Zangoose, Seviper, Absol, Riolu, Chimecho, Tropius, Bagon, Beldum, Gible,
+  Lunatone/Solrock, Feebas, Relicanth, Clamperl. Levels are the slot's own; species past an evolution level come evolved.
+  Only slots whose Pokemon also appears in another slot are used, so nothing the game has there goes away; swarm (0-1) and
+  radio (2-5) grass slots are never used. The pick is fixed per map, slot and time of day, so visible wild Pokemon, DexNav
+  and battles agree. Not in the Safari Zone, Bug-Catching Contest, Ruins of Alph rooms, towers or other indoor maps that are
+  not caves, Old Rod, Rock Smash or Headbutt. The Pokedex area map, the Johto map wild list and the DexNav list only show the
+  game's own Pokemon. Nothing is written to the save; a caught one is a normal Pokemon (like a Safari Zone catch before the
+  National Dex). 0 = OFF. Applies at the next encounter. Log: [WILDMIX] wild_mix=, and one [WILDMIX] map N <grass|surf|fish>
+  <place> line per table (slot>species, 0 = slot kept). Reuses the retired bottom_layout row (83).
 gpu_b_alpha=1  (2026-12-15, L+R+Y > BATTLE > Battle menu on GPU, platform only: gpucomp.c, no pspoke patch)
   The battle menus on the touch screen (FIGHT / BAG / POKEMON / RUN, moves, targets) use a see-through layer
   (BLDCNT BG1 over BG0-3, EVA 8 / EVB 12, backdrop not a second target) and pulse a palette colour every frame. Before,
