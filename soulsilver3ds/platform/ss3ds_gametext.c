@@ -62,8 +62,8 @@ static unsigned gGlCur;
 static u8 gScratch[kScratch] __attribute__((aligned(4))), gScratchR[kScratch] __attribute__((aligned(4)));
 static unsigned gGen = 1, gStamp, gErased, gPlain, gRecorded, gFull, gNoMem, gStale, gSyncOn, gSyncOff, gChanged;
 static volatile unsigned gOkBits; static volatile int gReady[2];
-static LightLock gLk; static int gLkInit;
-static void lk(void) { if (!gLkInit) { LightLock_Init(&gLk); gLkInit = 1; } LightLock_Lock(&gLk); }
+static LightLock gLk = 1; /* 2026-12-15 sweep: unlocked from the start (what LightLock_Init stores); the lazy init could race between the game and render threads */
+static void lk(void) { LightLock_Lock(&gLk); }
 static void ulk(void) { LightLock_Unlock(&gLk); }
 
 static unsigned reg16(unsigned o) { return *(volatile u16 *)(PSPNative_GfxRegisters + o); }

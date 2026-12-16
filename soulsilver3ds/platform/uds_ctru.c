@@ -142,16 +142,19 @@ static void worker(void *arg)
 			LightLock_Unlock(&sLock);
 			if (!found) { WLOG("[WIRELESS] uds: connect target not in the scan list or its 20 s cache"); sState = P3U_FAILED; break; }
 			if (found == 2) WLOG("[WIRELESS] uds: connect target not in the latest scan, using its cached beacon");
-			Result r = 0;
+			Result r = 0; int aborted = 0;
 			for (int t = 0; t < 20; t++) {
 				r = udsConnectNetwork(&net, kPass, sizeof kPass, &sBind, UDS_BROADCAST_NETWORKNODEID, UDSCONTYPE_Client,
 				                      DATA_CHANNEL, UDS_DEFAULT_RECVBUFSIZE);
 				if (R_SUCCEEDED(r)) break;
+				/* 2026-12-15 sweep: stop retrying when the game moved on (wm_uds gave up after 8 s) or we are quitting */
+				if (sQuit || __atomic_load_n(&sCmd, __ATOMIC_SEQ_CST) != CMD_NONE) { aborted = 1; break; }
 				if (t == 0 || t == 19) WLOG("[WIRELESS] uds: connect attempt %d failed %08lx", t + 1, r);
 				svcSleepThread(150000000);
 				doScan(); /* the host may have just restarted its network (new beacon data): refresh before retrying */
 				LightLock_Lock(&sLock); findTarget(&net); LightLock_Unlock(&sLock);
 			}
+			if (aborted) { WLOG("[WIRELESS] uds: connect abandoned (new command or quit)"); break; }
 			if (R_FAILED(r)) { WLOG("[WIRELESS] uds: connect failed %08lx", r); sState = P3U_FAILED; break; }
 			sRole = 2; sState = P3U_CLIENT;
 			pollStatus();

@@ -3,6 +3,10 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+
+## Platinum bug sweep carried over (2026-12-16)
+
+The fixes from Platinum's 2026-12-15 sweep that also apply here, platform only plus hook 0330. No new settings, no save change. Full list: docs/PLATINUM_SYNC.md. To check in the next log: build output shows `0330_dmgclass: battle_controller_player.c hooked`; the damage check page shows physical moves like Shadow Ball as special now; `[WIRELESS] bad welcome aid` / `uds: connect abandoned` only on bad packets or a cancelled connect; `[GHTTP] reply cut short` only on a short online reply; DexNav chain survives stopping and restarting the same species.
 ## Battle menu on the GPU (2026-12-15)
 
 Run 1092 (fps60_battle=1) showed battles near 30 fps. Cause: every battle menu sets a sub-screen alpha blend (BG1 over BG0-3, EVA 8 / EVB 12, backdrop not a second target) and pulses a BG1 palette colour each frame. The GPU compositor rejected active alpha on engine B, so the bottom screen went to the CPU scanline renderer every tick ([BPERF] 30 draws/s, 12-16 ms each, worker wait 10-14 ms in [PERF4]), ticks went over 33 ms and the 60 fps step-down held battles at 30.

@@ -175,7 +175,7 @@ struct DmgRow { int id, ty, lo, hi, pctLo, pctHi, mult; bool valid, noDmg, varie
 static DmgRow dmgRow(const Dmg &o, int k) {
   const int *d = o.d; DmgRow r{}; r.id = d[18 + k]; r.ty = d[22 + k]; const int pw = d[26 + k]; r.valid = r.id > 0 && r.id < o.nMoves; if (!r.valid) return r;
   if (pw <= 0 || r.ty >= 18) { r.noDmg = true; return r; } if (pw == 1) { r.varies = true; return r; }
-  const bool phys = r.ty < 9; const int A = phys ? d[3] / ((d[6] & 0x10) ? 2 : 1) : d[4]; int D = phys ? d[10] : d[11]; const int t1 = d[14], t2 = d[15];
+  const bool phys = (d[31] & 0x100) ? ((d[31] >> (2 * k)) & 3) == 0 : r.ty < 9; /* Gen 4 move class from hook 0330 (2026-12-16, as Platinum's sweep); old type split only as a fallback */ const int A = phys ? d[3] / ((d[6] & 0x10) ? 2 : 1) : d[4]; int D = phys ? d[10] : d[11]; const int t1 = d[14], t2 = d[15];
   int m = o.mult(r.ty, t1) * (t2 < 18 && t2 != t1 ? o.mult(r.ty, t2) : 2); r.mult = m; if (m == 0) return r; if (D < 1) D = 1;
   int base = ((2 * d[2] / 5 + 2) * pw * A / D) / 50 + 2; if (r.ty == d[7] || r.ty == d[8]) base = base * 3 / 2;
   r.hi = base * m / 4; r.lo = r.hi * 85 / 100; const int hp = d[13]; r.pctLo = hp > 0 ? r.lo * 100 / hp : 0; r.pctHi = hp > 0 ? r.hi * 100 / hp : 0; return r; }

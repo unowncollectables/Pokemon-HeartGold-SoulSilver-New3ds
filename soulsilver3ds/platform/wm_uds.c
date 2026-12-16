@@ -180,7 +180,8 @@ static void deliver(int aid, u16 port, u8 *data, u16 len) {
 		return;
 	}
 	if (port == PORT_WELCOME && role == 2) {           /* parent -> child: our aid */
-		u16 a; memcpy(&a, data, sizeof a);
+		u16 a; if (len < sizeof a) return; memcpy(&a, data, sizeof a);
+		if (a == 0 || a >= PEERS) { PSPNativeMemLog("[WIRELESS] bad welcome aid %u, ignored", a); return; } /* 2026-12-15 sweep */
 		/* Our link is to the parent (aid 0); peers[0] keeps it, myAid is the game's id for us. */
 		myAid = a; p->hello = TRUE; connecting = 0; stConnects++;
 		PSPNativeMemLog("[WIRELESS] joined parent as aid %u", a);
@@ -385,7 +386,7 @@ static void fillScan(WMResult*r,const P3UNet*n,u16 channel){
  WMGameInfo gi;memset(&gi,0,sizeof gi);
  gi.magicNumber=WM_GAMEINFO_MAGIC_NUMBER;gi.ggid=b->ggid;gi.tgid=b->tgid;gi.userGameInfoLength=b->userLen;gi.attribute=b->attribute;
  gi.parentMaxSize=b->parentMaxSize;gi.childMaxSize=b->childMaxSize;memcpy(gi.userGameInfo,b->user,b->userLen<=WM_SIZE_USER_GAMEINFO?b->userLen:0);
- const u16 giLen=(u16)(offsetof(WMGameInfo,userGameInfo)+b->userLen);
+ const u16 giLen=(u16)(offsetof(WMGameInfo,userGameInfo)+(b->userLen<=WM_SIZE_USER_GAMEINFO?b->userLen:0)); /* 2026-12-15 sweep: same clamp as the copy */
  r->scan.state=WM_STATECODE_PARENT_FOUND;memcpy(r->scan.macAddress,n->mac,6);r->scan.channel=channel;r->scan.linkLevel=WM_LINK_LEVEL_3;
  r->scan.gameInfoLength=giLen;r->scan.gameInfo=gi;
  if(scanBuf){memset(scanBuf,0,sizeof *scanBuf);scanBuf->length=(u16)(sizeof *scanBuf/2);scanBuf->rssi=40;memcpy(scanBuf->bssid,n->mac,6);
