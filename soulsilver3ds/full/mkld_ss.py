@@ -7,6 +7,23 @@ ld, ranges, out = sys.argv[1:4]
 s = open(ld).read()
 n = sorted({int(x) for x in re.findall(r'ss_ov_(\d+)_data_start', open(ranges).read())})
 if not n: sys.exit('mkld_ss: no overlays in ' + ranges)
+# mi_hwaddr.c redirects 0x027ffc00..0x027fffff to DS system RAM, even
+# for native pointers. Run 1119 put oamCache_ there, so sprite clears
+# missed their target and ran into palette RAM. Keep this window empty.
+# Defer two large SDK loader buffers so the gap costs ~150 KiB today.
+# Both halves stay in the normal zeroed BSS. Fail the link if the low
+# half grows into the window instead of silently shipping another overlap.
+bss = '*(.bss.*)'
+if s.count(bss) != 1:
+    sys.exit('mkld_ss: cannot locate BSS in ' + ld)
+s = s.replace(bss, '''*(EXCLUDE_FILE (*g2d_NOB_load.c.o *g2d_NCL_load.c.o) .bss.*)
+        __ss_low_bss_end = ABSOLUTE(.);
+        . = MAX(ABSOLUTE(.), 0x02800000);
+        *(.bss.*)''')
+s += '''
+ASSERT(__ss_low_bss_end <= 0x027ffc00,
+       "BSS overlaps DS system RAM; move more buffers above 0x02800000 in mkld_ss.py")
+'''
 sec = []
 for kind in ('data', 'bss'):
     for i in n:
