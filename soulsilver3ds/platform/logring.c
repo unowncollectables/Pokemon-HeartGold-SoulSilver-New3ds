@@ -232,6 +232,10 @@ static const CfgEnt cfgTab[] = {
     { "b2_sprites", 0, 0 },
     { "dexnav", 1, 0 },
     { "wild_mix", 0, 0 }, /* ss3ds 0320 */
+    /* read by this build but missing from this list until the Dec 17 sweep (run 1092 log tagged some UNLISTED) */
+    { "ach_toasts", 1, 0 }, { "audio_ceiling", 14000, 0 }, { "fps_leanflush", 0, 0 }, { "g3_batchcull", 1, 0 }, { "g3_guardclip", 0, 0 }, { "gc_direct", 1, 0 },
+    { "menu_grey_unsupported", 1, 0 }, { "panel_handles", 1, 0 }, { "panel_live", 0, 0 }, { "pokewalker_trace", 0, 0 }, { "save_backup_bg", 1, 0 }, { "slot2", 0, 0 },
+    { "union_guard", 1, 0 }, { "bl_side_hide", 0, 0 }, { "bl_top_hide", 0, 0 },
     { "wide_menus", 1, 0 }, { "wide_weather", 1, 0 }, { "ambient_weather", 0, 0 }, { "long_showers", NODEF, 0 }, { "weather_fx", 1, 0 }, { "seasonal_trees", 1, 0 }, { "zl_run", 1, 0 }, { "auto_run", 0, 0 }, { "sprite_depth", 1, 0 }, { "bottom_bump", 1, 0 }, { "pm_shortcuts", 1, 0 }, { "panel_party", 1, 0 }, { "tracker", 1, 0 }, { "pg_flytap", 1, 0 }, { "pg_find", 1, 0 }, { "breed_tab", 1, 0 }, { "mobile_pc", 0, 0 }, { "mobile_pc_dev", 0, 0 }, { "pokewalker", 1, 0 }, { "gts_picker", 1, 0 }, { "gts_server", 0, 0 }, { "wifi_dns", NODEF, 0 }, { "wireless", 2, 0 }, { "wild_vis", 1, 0 }, { "wild_vis_count", 6, 0 }, { "wild_vis_shiny", 1, 0 }, { "wild_vis_replace", 0, 0 }, { "wild_vis_cries", 1, 0 }, { "wild_vis_alive", 2, 0 }, { "town_life", 1, 0 }, { "daily_tasks", 1, 0 }, { "event_any_mon", 1, 0 }, { "contest_helper", 1, 0 }, { "steady_music", 1, 0 }, { "audio_even", 1, 0 }, { "audio_even_level", NODEF, 0 }, { "zr_item", 0, 0 }, { "log_level", 1, 0 }, { "pg_kanto", 0, 0 }, { "fast_tabs", 1, 0 },
     /* read with their own parsers: listed so they are not flagged, no single default shown */
     { "async2d", NODEF, 0 }, { "audio_gain", NODEF, 0 }, { "audio_interp", NODEF, 0 }, { "audio_lead", NODEF, 0 }, { "audio_limiter", NODEF, 0 },
@@ -252,6 +256,7 @@ static const CfgEnt cfgTab[] = {
     { "follower_emotes", NODEF, 0 }, { "follower_sidefix", NODEF, 0 }, { "follower_debug", NODEF, 0 }, { "dw_depth", NODEF, "Platinum Distortion World only" },
     /* dead / ignored keys: still accepted in config.txt, nothing in this build reads them */
     { "settings_app", NODEF, "DEAD: the settings app is the only settings screen (ignored)" }, { "bottom_layout", NODEF, "DEAD: the 4x2 Bottom menu is deleted, JOHTO is the only layout (ignored)" }, { "bottom_map", NODEF, "DEAD: the INFO/WORLD/LOCAL panels are deleted (ignored)" }, { "g3_wcpu", NODEF, "DEAD: CPU 3D W-frames removed (ignored)" }, { "g3_wpersp", NODEF, "DEAD: CPU W raster is always perspective-correct (ignored)" },
+    { "g3_raw_split", NODEF, "DEAD: legacy, one 3D worker now (ignored)" }, { "g3_xf_map", NODEF, "DEAD: legacy, transform cache is list replay only (ignored)" },
     { "g3_wdepth", NODEF, "DEAD: replaced by g3_wmode (ignored since run 3)" }, { "scale", NODEF, "DEAD: old key, use gpuscale (ignored)" },
     { "cstick_poketch", NODEF, "DEAD: use cstick_mode (ignored)" },
     { "g3_shot", NODEF, "DEAD: debug option removed 2026-11-12" }, { "tex_trace", NODEF, "DEAD: debug option removed 2026-11-12" }, { "dump_eyes", NODEF, "DEAD: debug option removed 2026-11-12" }, { "vram_trace", NODEF, "DEAD: debug option removed 2026-11-12" }, { "heap_watch", NODEF, "DEAD: debug option removed 2026-11-12" }, { "lid_test", NODEF, "DEAD: debug option removed 2026-11-12" }, { "celeb_test", NODEF, "DEAD: debug option removed 2026-11-12" }, { "fps60_probe", NODEF, "DEAD: debug option removed 2026-11-12" }, { "g3_reuse_verify", NODEF, "DEAD: debug option removed 2026-11-12" },
