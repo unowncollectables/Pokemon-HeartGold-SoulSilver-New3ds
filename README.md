@@ -127,7 +127,7 @@
 - **A livelier world.** Visible wild Pokémon can form groups, react to one another, step aside for NPCs, and scatter after a battle. There are ambient town Pokémon and visible encounters in the Safari Zone too.
 - **Animated Black 2 battle sprites (optional).** Every battler, yours and the foe's, can use the animated Black 2 / White 2 sprites, including female forms, with slower motion at low HP and a still sprite when asleep or frozen. Turn on **Black 2 sprites** under BATTLE in Settings. The sprite pack is made on your own PC from your own Black 2 ROM, so nothing from that game is shipped here. See [Black 2 sprites](#black-2-battle-sprites-optional).
 - **Pal Park from a GBA cart (optional).** An optional virtual GBA Slot 2 lets the game's own Pal Park migrate read your own GBA dump and a copy of its save. See [Experimental features](#status).
-- **Mobile PC boxes.** After the Hall of Fame, the party screen gets a BOXES chip for the Mobile PC.
+- **Mobile PC boxes.** Turn on Mobile PC and the party screen gets a BOXES chip that opens your PC boxes from anywhere in the overworld, no Hall of Fame needed.
 - **Less menu-hopping.** Pan and fling the map, switch tabs more quickly, check party and bag, follow roamers and eggs, or use Tap to Fly and the Bug-Catching Contest helper.
 
 Open Settings with <kbd>L</kbd> + <kbd>R</kbd> + <kbd>Y</kbd>. Recent additions and their remaining hardware checks are under [Status](#status).

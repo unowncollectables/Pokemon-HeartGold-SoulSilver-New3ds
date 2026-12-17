@@ -45,7 +45,7 @@ static const char *const kPxName[75] = {
 
 enum { kPxRowH = 17, kPxSubH = 14 };
 struct SPx {
-  int pane;                       /* 0 MAP, 1 PHONE, 2 RADIO, 3 PARTY, 4 BAG, 5 EGGS (breed_tab), 6 PC (mobile_pc, always last) */
+  int pane;                       /* 0 MAP, 1 PHONE, 2 RADIO, 3 PARTY, 4 BAG, 5 EGGS (breed_tab); the 2026-11-22 7th PC tab became the party BOXES chip */
   unsigned brSeen; bool brLogged; int brLast[8]; /* BREED: last data tick, first-open logged, last logged facts */
   int bagLX0, bagLX1, bagRX0, bagRX1; /* BAG pocket arrows, set while drawing */
   int bag, bagN, bagList[165]; unsigned vwSeen; int vwWait; bool vwLogged; /* BAG pocket (0..7), its non-empty slots, last data tick, frames waiting for data */
