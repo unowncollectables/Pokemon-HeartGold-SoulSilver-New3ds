@@ -540,39 +540,47 @@ void P3DS_CfgWrite(const char *key, int val) {
     f = full ? NULL : fopen("sdmc:/3ds/soulsilver3ds/config.txt", "w"); int ok = f != NULL; if (f) { ok = fwrite(buf, 1, n, f) == n; if (fclose(f)) ok = 0; }
     P3DS_CfgInvalidate();
     if (ok) PSPNativeMemLog("[MENU] config.txt: %s=%d (saved)", key, val); else PSPNativeMemLog("[MENU] config.txt: %s=%d WRITE FAILED (setting lost on restart)", key, val); }
-/* SS3DS mobile PC: config (default OFF) and unlock sidecar. Never writes the .sav. */
+/* SS3DS mobile PC: config (default OFF) and unlock sidecar. Never writes the .sav.
+   2026-12-17: no Hall of Fame gate any more (hook 0331): the BOXES chip works on any save with mobile_pc on. */
 #include "ss3ds_mobilepc.h"
 volatile int P3DS_MobilePcReq, P3DS_MobilePcPreviewReq, P3DS_MobilePcUnlockPlay, P3DS_GameClear;
-static int sMpOn = -1, sMpDev = -1, sMpAnim = -1, sMpPending, sMpUnlockSeen, sMpZoom = -1;
+static int sMpOn = -1, sMpAnim = -1, sMpPending, sMpUnlockSeen, sMpZoom = -1;
 volatile int P3DS_InPartyMenu, P3DS_MobilePcCloseThenLaunch;
 int P3DS_MobilePcCfg(void) {
-    if (sMpOn < 0) { sMpOn = P3DS_CfgInt("mobile_pc", 0) != 0; PSPNativeMemLog("[MPC] mobile_pc=%d (party BOXES chip, hook 0293, default OFF)", sMpOn); }
+    if (sMpOn < 0) { sMpOn = P3DS_CfgInt("mobile_pc", 0) != 0; PSPNativeMemLog("[MPC] mobile_pc=%d (party BOXES chip, hooks 0293+0331, no Hall of Fame needed, default OFF)", sMpOn); }
     return sMpOn;
 }
-int P3DS_MobilePcDevCfg(void) {
-    if (sMpDev < 0) { sMpDev = P3DS_CfgInt("mobile_pc_dev", 0) != 0; PSPNativeMemLog("[MPC] mobile_pc_dev=%d (DEBUG: skip HoF gate at runtime only, never writes flags)", sMpDev); }
-    return sMpDev;
-}
+/* 2026-12-17: the Hall of Fame gate is gone, so hook 0293's "dev bypass" check always passes (the box app also opens if
+   hook 0331 did not apply). mobile_pc_dev in config.txt is ignored and its DEBUG row is retired. */
+int P3DS_MobilePcDevCfg(void) { return 1; }
 void P3DS_MobilePcSetCfg(int on) { sMpOn = on != 0; P3DS_CfgWrite("mobile_pc", sMpOn); PSPNativeMemLog("[MPC] mobile_pc=%d from settings", sMpOn); }
-void P3DS_MobilePcSetDev(int on) { sMpDev = on != 0; P3DS_CfgWrite("mobile_pc_dev", sMpDev); PSPNativeMemLog("[MPC] mobile_pc_dev=%d from settings (runtime gate only)", sMpDev); }
-int P3DS_MobilePcOn(void) { return P3DS_MobilePcCfg() && (P3DS_GameClear || P3DS_MobilePcDevCfg()); }
+int P3DS_MobilePcOn(void) { return P3DS_MobilePcCfg(); } /* 2026-12-17: no Hall of Fame needed (P3DS_GameClear is only read for the log) */
 int P3DS_MobilePcChipOn(void) { return P3DS_MobilePcCfg() && (P3DS_MobilePcOn() || P3DS_MobilePcUnlockPlay || sMpAnim >= 0 || sMpPending); }
 #define MPC_SIDECAR "sdmc:/3ds/soulsilver3ds/mobile_pc.txt"
 #define MPC_SIDECAR_TMP "sdmc:/3ds/soulsilver3ds/mobile_pc.tmp"
+/* 2026-12-17: the answer is cached per trainer ID. Hook 0293/0331 asks on every idle overworld frame, and this used to
+   open and read mobile_pc.txt on the SD card each of those frames. */
+static unsigned sMpShownTid;
+static int sMpShownVal = -1;
 int P3DS_MobilePcUnlockShown(unsigned tid) {
-    FILE *f; char line[128]; unsigned v;
+    FILE *f; char line[128]; unsigned v; int shown = 0;
     if (!tid) return 0;
+    if (sMpShownVal >= 0 && sMpShownTid == tid) return sMpShownVal;
     f = fopen(MPC_SIDECAR, "r");
-    if (!f) return 0;
-    while (fgets(line, sizeof line, f)) {
-        if (sscanf(line, "shown_tid=%u", &v) == 1 && v == tid) { fclose(f); return 1; }
+    if (f) {
+        while (fgets(line, sizeof line, f)) {
+            if (sscanf(line, "shown_tid=%u", &v) == 1 && v == tid) { shown = 1; break; }
+        }
+        fclose(f);
     }
-    fclose(f);
-    return 0;
+    sMpShownTid = tid; sMpShownVal = shown;
+    PSPNativeMemLog("[MPC] unlock message for trainer %u: %s", tid, shown ? "already shown" : "not shown yet");
+    return shown;
 }
 void P3DS_MobilePcUnlockMarkShown(unsigned tid) {
     FILE *f; char buf[4096]; size_t n = 0; unsigned v; int have = 0; char line[128];
     if (!tid) return;
+    sMpShownTid = tid; sMpShownVal = 1; /* never again this session, even if the SD write below fails */
     f = fopen(MPC_SIDECAR, "r");
     if (f) {
         while (fgets(line, sizeof line, f)) {

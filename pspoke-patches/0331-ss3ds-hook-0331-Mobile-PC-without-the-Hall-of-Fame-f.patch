@@ -1,0 +1,90 @@
+From 7d16c656f08b00c6eb3f446eb72d11cbd8a54b53 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Thu, 17 Dec 2026 17:00:00 +0000
+Subject: [PATCH] ss3ds: hook 0331 Mobile PC without the Hall of Fame
+ (field_control.c)
+
+After 0293: the party BOXES chip opens the box app (PCBox_LaunchApp mode 2) on any save once the party has a Pokemon, and the unlock message plays once per trainer ID with Mobile PC on, no Hall of Fame needed. Flags still read only; never writes the save. Optional hook, logs when skipped. Not compiled or run on device.
+---
+ scripts/ss3ds_hooks.d/0331_mobilepc_nogate.py | 55 +++++++++++++++++++
+ scripts/ss3ds_hooks.d/0331_mobilepc_nogate.sh |  6 ++
+ 2 files changed, 61 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0331_mobilepc_nogate.py
+ create mode 100755 scripts/ss3ds_hooks.d/0331_mobilepc_nogate.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0331_mobilepc_nogate.py b/scripts/ss3ds_hooks.d/0331_mobilepc_nogate.py
+new file mode 100755
+index 0000000..7c8a32b
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0331_mobilepc_nogate.py
+@@ -0,0 +1,55 @@
++#!/usr/bin/env python3
++"""ss3ds 0331: Mobile PC without the Hall of Fame (Settings > SYSTEM "Mobile PC", default OFF).
++
++Hook 0293 opened the party BOXES chip's box app only after the Hall of Fame (CheckGameClearFlag) or with the
++DEBUG "Skip HoF gate" row, and played its unlock message only on a cleared save. This hook, applied after 0293
++in field_control.c, drops that gate:
++
++  * the box app (PCBox_LaunchApp mode 2, Move Pokemon) opens on any save once the party has at least one
++    Pokemon; with an empty party (before the starter) the request is dropped and logged;
++  * the unlock message (SEQ_ME_ITEM + DialogBox) plays once per trainer ID, the first safe idle overworld with
++    Mobile PC on and at least one Pokemon in the party. "Already shown" is still the port sidecar
++    sdmc:/3ds/soulsilver3ds/mobile_pc.txt (shown_tid), never the .sav; trainers already in it never see it again;
++  * one log line says the hook is in: "[MPC] hook 0331: no Hall of Fame needed".
++
++Every 0293 safety check stays (safe idle overworld only; not Safari, Bug Contest, Pal Park, Mystery Zone or the
++Wi-Fi rooms; no auto-save). Flags are still read only; nothing writes FLAG_GAME_CLEAR or the save.
++Idempotent ('SS3DS 0331'). Needs 0293; without it this hook says so and leaves the file alone.
++"""
++import sys
++
++def sub1(s, old, new):
++    if s.count(old) != 1:
++        sys.exit('0331_mobilepc_nogate: anchor not found exactly once: ' + old[:80].replace('\n', ' / '))
++    return s.replace(old, new)
++
++p = 'src/field/field_control.c'
++s = open(p).read()
++if 'SS3DS 0331' in s:
++    sys.exit(0)
++if 'SS3DS 0293' not in s:
++    sys.exit('0331_mobilepc_nogate: hook 0293 is not in field_control.c')
++
++s = sub1(s, 'void SS3DS_MobilePcStep(FieldSystem *fieldSystem) {\n',
++         '/* SS3DS 0331: the box app and the unlock message need a Pokemon in the party, not the Hall of Fame. */\n'
++         'static BOOL SS3DS_MobilePcHasMon(FieldSystem *fieldSystem) {\n'
++         '    return Party_GetCount(SaveArray_Party_Get(fieldSystem->saveData)) > 0;\n'
++         '}\n\n'
++         'void SS3DS_MobilePcStep(FieldSystem *fieldSystem) {\n')
++
++s = sub1(s, '        P3DS_MobilePcPreviewReq = 0;\n        return;\n    }\n    if (!SS3DS_MobilePcSafe(fieldSystem)) return;\n',
++         '        P3DS_MobilePcPreviewReq = 0;\n        return;\n    }\n'
++         '    { static int logged0331; /* SS3DS 0331 */\n'
++         '      if (!logged0331) { logged0331 = 1; PSPNativeMemLog("[MPC] hook 0331: no Hall of Fame needed (this save cleared=%d)", clear); } }\n'
++         '    if (!SS3DS_MobilePcSafe(fieldSystem)) return;\n')
++
++s = sub1(s, '    if (clear && tid && !P3DS_MobilePcUnlockShown(tid) && !P3DS_MobilePcUnlockPlay) {\n',
++         '    if (tid && !P3DS_MobilePcUnlockPlay && SS3DS_MobilePcHasMon(fieldSystem) && !P3DS_MobilePcUnlockShown(tid)) { /* SS3DS 0331: any save, once per trainer */\n')
++
++s = sub1(s, '        if (clear || P3DS_MobilePcDevCfg()) SS3DS_MobilePcStartLaunch(fieldSystem);\n'
++            '        else PSPNativeMemLog("[MPC] open ignored: not cleared and dev bypass off");\n',
++         '        if (SS3DS_MobilePcHasMon(fieldSystem)) SS3DS_MobilePcStartLaunch(fieldSystem); /* SS3DS 0331: no Hall of Fame gate */\n'
++         '        else PSPNativeMemLog("[MPC] open ignored: no Pokemon in the party yet");\n')
++
++open(p, 'w').write(s)
++print('0331_mobilepc_nogate: field_control.c hooked (Mobile PC without the Hall of Fame)')
+diff --git a/scripts/ss3ds_hooks.d/0331_mobilepc_nogate.sh b/scripts/ss3ds_hooks.d/0331_mobilepc_nogate.sh
+new file mode 100755
+index 0000000..94d4163
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0331_mobilepc_nogate.sh
+@@ -0,0 +1,6 @@
++# ss3ds 0331: Mobile PC without the Hall of Fame (after 0293, same object). Not fatal: without it the box app still opens
++# (the port's mobile_pc_dev check always passes since 2026-12-17), but the unlock message keeps waiting for the Hall of Fame
++# and an empty party is not checked.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0331_mobilepc_nogate.py" && bash rebuild_game_object.sh src/field/field_control.c field__field_control.o 1); then
++  log "ss3ds 0331 Mobile PC no-gate hook NOT applied (see message above); the unlock message still waits for the Hall of Fame"
++fi
+-- 
+2.43.0
+

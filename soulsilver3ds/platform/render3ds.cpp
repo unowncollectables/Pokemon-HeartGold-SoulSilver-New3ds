@@ -1613,6 +1613,7 @@ static const MItem mItems[]={
  {"SHARP GAME TEXT","sharp_game_text",2,{"OFF","ON"}},
  /* 2026-11-22 mobile PC (hook 0293): party BOXES chip opens the game's box app (mode 2). Default OFF. Never writes the .sav. */
  {"MOBILE PC","mobile_pc",2,{"OFF","ON"}},
+ /* 2026-12-17 (hook 0331): no Hall of Fame gate, so "Skip HoF gate" and "Preview unlock" are retired: rows kept so the indices stay put, in no tab, mobile_pc_dev is ignored */
  {"MOBILE PC DEV","mobile_pc_dev",2,{"OFF","ON"}},
  {"PREVIEW MOBILE PC","mobile_pc_preview",2,{"A: PREVIEW","WILL PLAY IN THE OVERWORLD"}},
  /* 2026-11-22 visual Slot 2 prototype: GBA SLOT button on the continue menu. Default OFF. Never writes a save. */
@@ -1758,8 +1759,7 @@ static int menuGet(int i){
  if(i==kB2Item)return P3DS_B2Cfg();
  if(i==kSlot2Item)return P3DS_Slot2Cfg();
  if(i==kMobilePcItem)return P3DS_MobilePcCfg();
- if(i==kMobilePcDevItem)return P3DS_MobilePcDevCfg();
- if(i==kMobilePcPreviewItem)return 0; /* action row: A arms the unlock preview; it plays in the overworld, no sidecar write */
+ if(i==kMobilePcDevItem||i==kMobilePcPreviewItem)return 0; /* retired 2026-12-17 (hook 0331: no Hall of Fame gate); rows kept so the indices stay put; in no tab */
  if(i==kGtsPickerItem)return P3DS_CfgInt("gts_picker",0)!=0;
  if(i==kFastTabsItem)return fastTabsCfg()?1:0;
  if(i==kHandlesItem)return panelHandlesCfg()?1:0;
@@ -1810,8 +1810,7 @@ static void menuSet(int i,int v){
  if(i==kB2Item){P3DS_B2SetCfg(v);BLINV;return;}
  if(i==kSlot2Item){P3DS_Slot2SetCfg(v);BLINV;return;}
  if(i==kMobilePcItem){P3DS_MobilePcSetCfg(v);BLINV;return;}
- if(i==kMobilePcDevItem){P3DS_MobilePcSetDev(v);BLINV;return;}
- if(i==kMobilePcPreviewItem){if(v){P3DS_MobilePcRequestPreview();P3DS_Toast("WILL PLAY IN THE OVERWORLD");}return;}
+ if(i==kMobilePcDevItem||i==kMobilePcPreviewItem)return; /* retired 2026-12-17, in no tab */
  if(i==kGtsPickerItem){P3DS_CfgWrite("gts_picker",v);return;}
  if(i==kSharpGameItem){sharpGameV=v!=0;P3DS_CfgWrite("sharp_game_text",sharpGameV);PSPNativeMemLog("[GTEXT] sharp_game_text=%d from settings (applies at once)",sharpGameV);return;}
  if(i==kTasksItem){P3DS_TasksSetOn(v);return;}
@@ -2072,13 +2071,11 @@ static const SAppTab kTabs[kTotalTabs]={
      {114,"Auto run","Run by default; B walks instead. ZL or the RUN tile still flip it."},
      {109,"Export save","Press A, then close this menu: copies your save to the SD export folder."},
      {kHandlesItem,"Panel handles","Thin strip beside the map: middle slides the buttons away (map gets wider), top hides the tabs. Tap again to bring them back."},
-     {kMobilePcItem,"Mobile PC","BOXES chip on the party screen opens the Pokemon Storage System after the Hall of Fame. Default OFF."},
+     {kMobilePcItem,"Mobile PC","BOXES chip on the party screen opens the Pokemon Storage System from the overworld, any time you have a Pokemon. No Hall of Fame needed. Default OFF."},
      {kSlot2Item,"GBA SLOT","Continue menu: pick a GBA Game Pak from the SD. Official migrate uses a work copy of that .sav, never the original. Default OFF."}}},
- {5,{{0,"FPS counter","Shows the frame rate on screen."},
+ {3,{{0,"FPS counter","Shows the frame rate on screen."},
      {51,"Save backups","Keeps 8 rotating copies of your save: at launch, after each save, at exit."},
-     {kGtsPickerItem,"GTS server picker","Adds Online Settings to the title menu."},
-     {kMobilePcDevItem,"Skip HoF gate","Lets the party BOXES chip work before the Hall of Fame. Runtime only: never writes a save flag."},
-     {kMobilePcPreviewItem,"Preview unlock","Press A: plays the Mobile PC unlock message in the overworld; the BOXES chip pops in the next time the party is opened. Does not write the sidecar."}}},
+     {kGtsPickerItem,"GTS server picker","Adds Online Settings to the title menu."}}},
 };
 static void prettyLab(char*d,const char*s,int n){/* run 64: "WIDE VIEW FX" -> "Wide view FX" (acronyms kept) */
  static const char*const acr[]={"FPS","GPU","ZL","ZR","FX","3D","1X","2X","25X","5X","ROM","IV","EV","TM","HM","LED","UI","OK","KB","MB","Y","X","A","B","L","R"};
