@@ -562,6 +562,14 @@ daily_tasks=1  (2026-12-08, Settings > Play > Daily tasks, hook 0312 + platform 
   Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
   the weekend of each weekly season bring a toast on entering a town, confetti, summer/New Year night fireworks, and limited-time guest Pokemon among the
   visible wilds and town residents. Logs [SHOP] [PARTNER] [EVENT] [TOWNLIFE].
+stereo_look=0      L+R+Y > LOOK > 3D look. Press B to save. (2026-12-17)
+  Overworld 3D depth with the 3D slider up. CLASSIC (0, default): the old
+  look, the scene sits close to one depth behind the screen. DEEP (1): real
+  depth, the nearest things at the screen and the rest stepping back, flat
+  ground stays flat between the eyes. POP (2): the player at the screen, the
+  ground in front comes out of it (at most half the 3D shift). The range
+  follows each scene. Battles keep their own depth. Changes apply at once.
+  Log: [STEREO] stereo_look= and [STEREO] look ...
 weather_fx=1       L+R+Y > LOOK > Weather look. Press B to save. (2026-12-16, hook 0319)
   NEW (1, default): the rainbow after daytime rain is a soft, blended bow that
   fades out at its feet (1 in 3 also show a faint second bow), and the
