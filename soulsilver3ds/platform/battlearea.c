@@ -1012,7 +1012,1065 @@ static void hillsBack(float H, float rise, RGB col, const Tod *p, u32 seed) { fa
 static void treeLine(float base, RGB col, const Tod *p, u32 seed, float haze) { paintTrees(base, 8, 15, 14, col, p, seed + 80, 0, haze); }
 static void pines(float base, RGB col, const Tod *p, u32 seed, float haze) { paintTrees(base, 16, 30, 12, col, p, seed + 50, 1, haze); }
 
+/* ---------------------------------------------------------------- detailed places (2026-12-18, Nathan: "if you just put more
+   effort into each picture it would be good"). Each of these is drawn by hand for one place: layered depth, light from the upper
+   left, textured wood, tile and plaster, soft shadows, reflections. Original drawings, no Pokemon or people, no game art. */
+typedef RGB (*Shader)(int x, int y, const void *u);
+static float covRow[PW + 2];
+/* anti-aliased polygon: 4 sub-rows, exact span cover across x; sh gives the colour at each pixel */
+static void polyFill(const float *v, int n, Shader sh, const void *u, float alpha) {
+    float y0 = 1e9f, y1 = -1e9f, x0 = 1e9f, x1 = -1e9f;
+    for (int i = 0; i < n; i++) { const float x = v[2 * i], y = v[2 * i + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; if (x < x0) x0 = x; if (x > x1) x1 = x; }
+    int ya = (int)floorf(y0), yb = (int)ceilf(y1), xa = (int)floorf(x0), xb = (int)ceilf(x1);
+    ya = ya < 0 ? 0 : ya; yb = yb > 192 ? 192 : yb; xa = xa < PX0 ? PX0 : xa; xb = xb > PX1 ? PX1 : xb;
+    if (xa >= xb) return;
+    for (int y = ya; y < yb; y++) {
+        for (int x = xa; x < xb; x++) covRow[x - PX0] = 0;
+        for (int s = 0; s < 4; s++) {
+            const float sy = y + (s + 0.5f) * 0.25f; float xs[32]; int m = 0;
+            for (int i = 0; i < n && m < 32; i++) {
+                const float ax = v[2 * i], ay = v[2 * i + 1], bx = v[2 * ((i + 1) % n)], by = v[2 * ((i + 1) % n) + 1];
+                if ((ay <= sy && sy < by) || (by <= sy && sy < ay)) xs[m++] = ax + (sy - ay) * (bx - ax) / (by - ay);
+            }
+            for (int i = 1; i < m; i++) for (int j = i; j > 0 && xs[j - 1] > xs[j]; j--) { const float t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t; }
+            for (int i = 0; i + 1 < m; i += 2) {
+                float a = xs[i], b = xs[i + 1]; if (a < xa) a = (float)xa; if (b > xb) b = (float)xb; if (b <= a) continue;
+                for (int x = (int)floorf(a); x < (int)ceilf(b) && x < xb; x++) {
+                    const float l = a > x ? a : (float)x, r = b < x + 1 ? b : (float)(x + 1);
+                    if (r > l) covRow[x - PX0] += (r - l) * 0.25f;
+                }
+            }
+        }
+        for (int x = xa; x < xb; x++) { const float c = covRow[x - PX0]; if (c > 0.002f) blend(x, y, sh(x, y, u), clampf(c, 0, 1) * alpha); }
+    }
+}
+typedef struct { RGB c; } Flat;
+static RGB shFlat(int x, int y, const void *u) { (void)x; (void)y; return ((const Flat *)u)->c; }
+static void polyC(const float *v, int n, RGB c, float a) { Flat f = { c }; polyFill(v, n, shFlat, &f, a); }
+static void quadC(float ax, float ay, float bx, float by, float cx, float cy, float dx, float dy, RGB c, float a) { const float v[8] = { ax, ay, bx, by, cx, cy, dx, dy }; polyC(v, 4, c, a); }
+/* soft shadow: darkens what is there */
+static void shadowEll(float cx, float cy, float rx, float ry, float a) {
+    for (int y = (int)(cy - ry - 1); y <= (int)(cy + ry + 1); y++) for (int x = (int)(cx - rx - 1); x <= (int)(cx + rx + 1); x++) {
+        if (x < PX0 || x >= PX1 || y < 0 || y >= 192) continue;
+        const float dx = (x - cx) / rx, dy = (y - cy) / ry, r = dx * dx + dy * dy; if (r >= 1) continue;
+        const RGB o = get(x, y); put(x, y, mixc(o, shade(o, 0.55f), a * (1 - r) * (1 - r)));
+    }
+}
+static void lineAA(float ax, float ay, float bx, float by, float w, RGB c, float a) {
+    const float dx = bx - ax, dy = by - ay, l = sqrtf(dx * dx + dy * dy); if (l < 0.01f) return;
+    const float nx = -dy / l * w * 0.5f, ny = dx / l * w * 0.5f;
+    quadC(ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny, ax - nx, ay - ny, c, a);
+}
+
+/* cumulus: puffs along a flat base, lit from above-left, grey-blue underside */
+static void cloud(float cx, float base, float w, float h, const Tod *p, int tod, u32 seed) {
+    if (tod == 3) return;
+    const RGB hi = tod == 2 ? rgb(255, 214, 190) : tod == 0 ? rgb(255, 244, 232) : rgb(255, 255, 255);
+    const RGB lo = tod == 2 ? rgb(170, 120, 150) : tod == 0 ? rgb(200, 196, 214) : rgb(186, 200, 222);
+    const int np = 9; float px[9], py[9], pr[9];
+    for (int i = 0; i < np; i++) { const float t = (i + 0.5f) / np, bulge = sinf(t * 3.14159f);
+        pr[i] = h * (0.35f + 0.55f * bulge) * (0.8f + 0.4f * rnd2(i, 1, seed)); px[i] = cx - w * 0.5f + t * w + (rnd2(i, 2, seed) - 0.5f) * w * 0.08f; py[i] = base - pr[i] * 0.75f - bulge * h * 0.25f; }
+    for (int y = (int)(base - h * 1.6f); y <= (int)base + 1; y++) for (int x = (int)(cx - w * 0.6f - h); x <= (int)(cx + w * 0.6f + h); x++) {
+        if (x < PX0 || x >= PX1 || y < 0 || y >= 192) continue;
+        float d = 0, ly = 0;
+        for (int i = 0; i < np; i++) { const float dx = (x - px[i]) / pr[i], dy = (y - py[i]) / pr[i], r = dx * dx + dy * dy;
+            const float k = clampf(1.0f - r, 0, 1); if (k > d) { d = k; ly = clampf(-dx * 0.45f - dy * 0.8f, -1, 1); } }
+        const float edge = fbm(x * 0.12f, y * 0.12f, seed + 5, 3);
+        float a = clampf((d - 0.08f + (edge - 0.5f) * 0.22f) * 6, 0, 1) * clampf((base + 1 - y) * 0.6f, 0, 1);
+        if (a <= 0) continue;
+        const float under = clampf((y - (base - h * 0.45f)) / (h * 0.45f), 0, 1);
+        RGB c = mixc(hi, lo, clampf(0.55f - ly * 0.55f + under * 0.5f, 0, 1));
+        c = mixc(c, p->bot, 0.12f);
+        blend(x, y, c, a * 0.96f);
+    }
+}
+/* one round tree crown: sphere light from the upper left, clumps of leaves, darker underside */
+static void crown(float cx, float cy, float r, RGB leaf, const Tod *p, float hz, u32 seed) {
+    for (int y = (int)(cy - r - 2); y <= (int)(cy + r + 2); y++) for (int x = (int)(cx - r - 2); x <= (int)(cx + r + 2); x++) {
+        if (x < PX0 || x >= PX1 || y < 0 || y >= 192) continue;
+        const float dx = (x - cx) / r, dy = (y - cy) / r, rr = dx * dx + dy * dy;
+        const float n = fbm(x * 0.35f, y * 0.35f, seed, 2), edge = 1 - sqrtf(rr) + (n - 0.5f) * 0.35f;
+        if (edge <= 0) continue;
+        const float nz = sqrtf(clampf(1 - rr, 0, 1)), l = clampf(-dx * 0.5f - dy * 0.6f + nz * 0.6f, 0, 1.4f);
+        const float clump = fbm(x * 0.55f + 9, y * 0.55f, seed + 3, 2);
+        RGB c = shade(leaf, 0.55f + 0.55f * l + (clump - 0.5f) * 0.35f);
+        if (clump > 0.68f && l > 0.6f) c = mixc(c, rgb(200, 230, 140), 0.25f);
+        blend(x, y, lit(c, p, hz), clampf(edge * r * 0.9f, 0, 1));
+    }
+}
+static void conifer(float cx, float base, float h, RGB leaf, const Tod *p, float hz, u32 seed) {
+    const float w = h * 0.36f;
+    for (int y = (int)(base - h); y < (int)base; y++) {
+        const float t = (y - (base - h)) / h, tier = fmodf(t * 5.0f, 1.0f), half = w * (0.12f + 0.88f * t) * (0.7f + 0.3f * tier);
+        for (int x = (int)(cx - half - 1); x <= (int)(cx + half + 1); x++) {
+            if (x < PX0 || x >= PX1 || y < 0 || y >= 192) continue;
+            const float e = half - fabsf(x - cx) + (rnd2(x, y, seed) - 0.5f) * 1.6f; if (e <= 0) continue;
+            const float side = (x - cx) / (half + 0.01f);
+            RGB c = shade(leaf, 0.95f - side * 0.3f - tier * 0.25f + rnd2(x, y, seed + 1) * 0.12f);
+            blend(x, y, lit(c, p, hz), clampf(e, 0, 1));
+        }
+    }
+    fillRect(cx - 1, base - 2, cx + 1, base + 2, lit(rgb(80, 56, 40), p, hz), 1);
+}
+
+typedef struct { RGB base; float x0, x1, y0, y1; u32 seed; int kind; const Tod *p; float hz; } Mat;
+/* wood: vertical boards with grain, light from the left; kind 1 = plaster between dark timbers; kind 2 = stone blocks */
+static RGB shMat(int x, int y, const void *u) {
+    const Mat *m = (const Mat *)u; const float fx = (x - m->x0) / (m->x1 - m->x0 + 0.001f);
+    RGB c = m->base;
+    if (m->kind == 0) {
+        const float board = fmodf((x - m->x0) / 3.0f, 1.0f), grain = fbm(x * 0.6f, y * 0.08f, m->seed, 2);
+        c = shade(c, 0.88f + grain * 0.22f - (board < 0.2f ? 0.18f : 0));
+    } else if (m->kind == 1) {
+        c = shade(c, 0.95f + 0.06f * fbm(x * 0.3f, y * 0.3f, m->seed, 2));
+    } else {
+        const int row = (int)floorf((y - m->y0) / 3.0f), off = (row & 1) * 3;
+        const float bx = fmodf((x - m->x0 + off) / 6.0f, 1.0f), by = fmodf((y - m->y0) / 3.0f, 1.0f);
+        c = shade(c, 0.85f + 0.2f * rnd2((int)((x - m->x0 + off) / 6), row, m->seed) - ((bx < 0.15f || by < 0.3f) ? 0.2f : 0));
+    }
+    c = shade(c, 1.06f - fx * 0.22f);   /* light from the left */
+    return lit(c, m->p, m->hz);
+}
+static void matRect(float x0, float y0, float x1, float y1, RGB c, int kind, const Tod *p, float hz, u32 seed) {
+    Mat m = { c, x0, x1, y0, y1, seed, kind, p, hz }; const float v[8] = { x0, y0, x1, y0, x1, y1, x0, y1 }; polyFill(v, 4, shMat, &m, 1);
+}
+/* tile roof seen from the front: rows of round tiles running down to an eave that sweeps up at both ends */
+typedef struct { RGB c; float cx, top, bot, half; const Tod *p; float hz; } Roof;
+static RGB shRoof(int x, int y, const void *u) {
+    const Roof *r = (const Roof *)u; const float fx = (x - r->cx) / r->half, t = clampf((y - r->top) / (r->bot - r->top + 0.01f), 0, 1);
+    const float lane = fmodf((x - r->cx) / 2.6f + 100.0f, 1.0f);
+    RGB c = shade(r->c, 0.85f + 0.3f * (1 - t) - (lane < 0.28f ? 0.2f : 0) + (lane > 0.5f && lane < 0.75f ? 0.08f : 0));
+    c = shade(c, 1.08f - (fx + 1) * 0.14f);
+    return lit(c, r->p, r->hz);
+}
+/* eave line y(x): flat in the middle, sweeping up at the tips */
+static float eaveY(float x, float cx, float half, float y, float lift) { const float e = clampf(fabsf(x - cx) / half, 0, 1); return y - lift * powf(e, 3.2f); }
+static void tileRoof(float cx, float ridge, float ridgeHalf, float eave, float half, float lift, RGB c, const Tod *p, float hz) {
+    float v[2 * 44]; int n = 0;
+    v[n++] = cx - ridgeHalf; v[n++] = ridge; v[n++] = cx + ridgeHalf; v[n++] = ridge;
+    for (int i = 0; i <= 20; i++) { const float x = cx + half - i * (2 * half / 20); v[n++] = x; v[n++] = eaveY(x, cx, half, eave, lift); }
+    Roof r = { c, cx, ridge, eave, half, p, hz }; polyFill(v, n / 2, shRoof, &r, 1);
+    /* the eave's edge tiles and the dark gap under them */
+    for (int i = 0; i < 40; i++) { const float x = cx - half + (i + 0.5f) * (2 * half / 40), ey = eaveY(x, cx, half, eave, lift);
+        fillRect(x - 0.6f, ey - 1.2f, x + 0.6f, ey + 0.4f, lit(shade(c, 1.25f), p, hz), 0.8f); }
+    for (int x = (int)(cx - half); x <= (int)(cx + half); x++) { const float ey = eaveY(x + 0.5f, cx, half, eave, lift);
+        fillRect((float)x, ey, (float)x + 1, ey + 1.6f, lit(rgb(34, 28, 30), p, hz * 0.5f), 0.9f); }
+    fillRect(cx - ridgeHalf - 1, ridge - 1.5f, cx + ridgeHalf + 1, ridge + 0.8f, lit(shade(c, 0.7f), p, hz), 1);   /* ridge cap */
+}
+/* stone lantern (toro): base, post, fire box (lit at night), cap */
+static void toro(float cx, float base, float s, int night, const Tod *p, float hz) {
+    const RGB st = rgb(170, 166, 156);
+    matRect(cx - 3 * s, base - 2 * s, cx + 3 * s, base, st, 2, p, hz, 11);
+    matRect(cx - 1.2f * s, base - 9 * s, cx + 1.2f * s, base - 2 * s, st, 1, p, hz, 12);
+    matRect(cx - 3 * s, base - 10.5f * s, cx + 3 * s, base - 9 * s, st, 1, p, hz, 13);
+    matRect(cx - 2.4f * s, base - 15 * s, cx + 2.4f * s, base - 10.5f * s, st, 1, p, hz, 14);
+    fillRect(cx - 1.2f * s, base - 14 * s, cx + 1.2f * s, base - 11.5f * s, night ? rgb(255, 210, 120) : lit(rgb(50, 44, 40), p, hz), 1);
+    quadC(cx - 5 * s, base - 15 * s, cx + 5 * s, base - 15 * s, cx + 2 * s, base - 18 * s, cx - 2 * s, base - 18 * s, lit(shade(st, 0.85f), p, hz), 1);
+    blob(cx, base - 18.8f * s, 1.2f * s, 1.2f * s, lit(st, p, hz), 1, 0.4f);
+    if (night) blob(cx, base - 12.7f * s, 9 * s, 7 * s, rgb(255, 196, 110), 0.18f, 0);
+}
+
+/* Violet City: Sprout Tower over its pond in the middle, old tile-roofed houses either side, woods all round, violets in the grass */
+static void paintVioletHi(int kind, int tod, u32 seed) {
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3;
+    const int wet = kind == K_WATER || kind == K_LAKE || kind == K_SAND;
+    const float H = 100;   /* ground line behind the pond */
+    paintSky(p, tod, H, (int)H + 2);
+    for (int y = 0; y < (int)H + 2; y++) for (int x = PX0; x < PX1; x++) { RGB c = get(x, y);   /* clear the old noise clouds a little */
+        c = mixc(c, mixc(p->top, p->bot, powf(clampf(y / H, 0, 1), 1.4f)), 0.5f); put(x, y, c); }
+    cloud(28, 30, 120, 22, p, tod, seed + 1); cloud(226, 22, 96, 16, p, tod, seed + 2); cloud(150, 54, 60, 9, p, tod, seed + 3);
+
+    /* far blue hills, then the woods around the town in three rows */
+    for (int x = PX0; x < PX1; x++) yr[x - PX0] = 70 - 16 * fbm(x * 0.012f, 1, seed + 7, 3) - 6 * sinf(x * 0.02f + 1);
+    ridge(yr, H, rgb(120, 146, 186), 0.1f, p, 0.55f);
+    for (int x = PX0; x < PX1; x++) yr[x - PX0] = 80 - 9 * fbm(x * 0.02f, 2, seed + 8, 3);
+    ridge(yr, H, rgb(96, 136, 128), 0.15f, p, 0.4f);
+    for (int i = 0; i < 46; i++) { const float x = PX0 + i * 7.2f + rnd2(i, 1, seed) * 5; crown(x, 82 + rnd2(i, 2, seed) * 4, 7 + rnd2(i, 3, seed) * 4, rgb(88, 136, 104), p, 0.35f, seed + i); }
+    for (int i = 0; i < 9; i++) { const float x = PX0 + 12 + i * 37 + rnd2(i, 4, seed) * 10; conifer(x, 96, 26 + rnd2(i, 5, seed) * 12, rgb(52, 98, 74), p, 0.25f, seed + 40 + i); }
+    for (int i = 0; i < 34; i++) { const float x = PX0 + i * 9.6f + rnd2(i, 6, seed) * 6; crown(x, 92 + rnd2(i, 7, seed) * 4, 8 + rnd2(i, 8, seed) * 5, rgb(76, 140, 76), p, 0.18f, seed + 90 + i); }
+
+    /* ---- Sprout Tower: stone base, three wooden storeys, curved tile roofs, the swaying pillar's spire on top */
+    const float tx = 128; const RGB wood = rgb(120, 78, 50), post = rgb(70, 44, 30), roof = rgb(70, 76, 96);
+    matRect(tx - 36, H - 6, tx + 36, H + 1, rgb(176, 170, 158), 2, p, 0.08f, 21);
+    const float tierY[4] = { H - 6, H - 28, H - 46, H - 60 }, tierW[3] = { 30, 23, 17 }, roofH[3] = { 44, 35, 27 };
+    for (int i = 0; i < 3; i++) {
+        const float yb = tierY[i], yt = tierY[i + 1] + 4, w = tierW[i];
+        matRect(tx - w, yt, tx + w, yb, wood, 0, p, 0.08f, 30 + i);
+        for (int k = 0; k <= 4; k++) { const float x = tx - w + k * (2 * w / 4); fillRect(x - 1.2f, yt, x + 1.2f, yb, lit(shade(post, k > 2 ? 0.8f : 1), p, 0.08f), 1); }
+        fillRect(tx - w, yt + 2, tx + w, yt + 3.5f, lit(post, p, 0.08f), 1);   /* rail */
+        for (int k = 0; k < 4; k++) {   /* lattice windows in each bay */
+            const float bx0 = tx - w + k * (2 * w / 4) + 3, bx1 = bx0 + 2 * w / 4 - 6, by0 = yt + 6, by1 = yb - 4;
+            if (bx1 - bx0 < 3 || by1 - by0 < 3) continue;
+            fillRect(bx0, by0, bx1, by1, night && ((k + i) & 1) ? rgb(255, 200, 110) : lit(rgb(40, 26, 20), p, 0.08f), 1);
+            for (float lx = bx0 + 1.5f; lx < bx1; lx += 2.5f) fillRect(lx, by0, lx + 0.7f, by1, lit(rgb(150, 110, 70), p, 0.08f), 0.9f);
+            for (float ly = by0 + 1.5f; ly < by1; ly += 2.5f) fillRect(bx0, ly, bx1, ly + 0.7f, lit(rgb(150, 110, 70), p, 0.08f), 0.9f);
+        }
+        for (int x = (int)(tx - w); x < (int)(tx + w); x++) for (int y = (int)yt; y < (int)yt + 5; y++) { const RGB o = get(x, y); put(x, y, shade(o, 0.6f + (y - yt) * 0.08f)); }   /* eave shadow */
+        const float ridge = tierY[i + 1] - (i == 2 ? 10 : 6), eave = tierY[i + 1] + 4;
+        tileRoof(tx, ridge, w * 0.55f, eave, roofH[i], 7 - i, roof, p, 0.08f);
+        for (int k = 0; k < 2; k++) { const float sx = k ? tx + roofH[i] : tx - roofH[i];   /* bells at the roof tips */
+            const float ey = eaveY(sx, tx, roofH[i], eave, 7 - i);
+            lineAA(sx, ey, sx, ey + 3, 0.6f, lit(rgb(60, 50, 40), p, 0.08f), 1); blob(sx, ey + 4, 1.2f, 1.5f, lit(rgb(196, 160, 70), p, 0.05f), 1, 0.5f); }
+    }
+    {   /* spire: the swaying pillar's top, nine rings, a gold jewel */
+        const float sb = tierY[3] - 10, st = sb - 24;
+        fillRect(tx - 1.0f, st, tx + 1.0f, sb, lit(rgb(70, 60, 50), p, 0.06f), 1);
+        for (int k = 0; k < 9; k++) { const float y = sb - 5 - k * 2.2f, hw = 3.0f - k * 0.14f;
+            fillRect(tx - hw, y, tx + hw, y + 1.0f, lit(rgb(186, 150, 70), p, 0.05f), 1); fillRect(tx - hw, y, tx - hw + 1, y + 1.0f, lit(rgb(240, 210, 130), p, 0.05f), 1); }
+        blob(tx, st - 2, 2.4f, 3, lit(rgb(230, 196, 90), p, 0.04f), 1, 0.7f);
+        quadC(tx - 6, sb, tx + 6, sb, tx + 3, sb - 4, tx - 3, sb - 4, lit(shade(roof, 0.9f), p, 0.08f), 1);
+    }
+
+    /* ---- left: an old town house (white plaster, dark timbers, violet-grey tiles), a pine beside it */
+    conifer(-14, H + 2, 52, rgb(46, 92, 66), p, 0.1f, seed + 300);
+    {   const float x0 = -6, x1 = 66, yb = H + 2, yt = H - 20;
+        matRect(x0, yt, x1, yb, rgb(236, 230, 214), 1, p, 0.06f, 41);
+        for (int k = 0; k <= 5; k++) { const float x = x0 + k * (x1 - x0) / 5; fillRect(x - 1.2f, yt, x + 1.2f, yb, lit(rgb(70, 50, 40), p, 0.06f), 1); }
+        fillRect(x0, yt + 8, x1, yt + 9.5f, lit(rgb(70, 50, 40), p, 0.06f), 1);
+        fillRect(x0, yb - 6, x1, yb, lit(rgb(110, 76, 54), p, 0.06f), 1);   /* wooden skirting */
+        for (int k = 0; k < 5; k++) { const float wx = x0 + 4 + k * (x1 - x0) / 5, wy = yt + 11;
+            fillRect(wx, wy, wx + 7, wy + 5, night ? rgb(255, 208, 120) : lit(rgb(60, 50, 46), p, 0.06f), 1);
+            for (float lx = wx + 1.5f; lx < wx + 7; lx += 2) fillRect(lx, wy, lx + 0.6f, wy + 5, lit(rgb(200, 180, 150), p, 0.06f), 0.8f); }
+        for (int x = (int)x0; x < (int)x1; x++) for (int y = (int)yt; y < (int)yt + 4; y++) { const RGB o = get(x, y); put(x, y, shade(o, 0.6f + (y - yt) * 0.1f)); }
+        tileRoof((x0 + x1) * 0.5f, yt - 16, 18, yt + 2, 44, 5, rgb(92, 82, 110), p, 0.06f);
+        shadowEll(x1 + 10, yb + 2, 18, 3, 0.6f);
+    }
+    /* ---- right: the gym's long hall behind a hedge, a tall pine, a smaller house */
+    {   const float x0 = 194, x1 = 296, yb = H + 2, yt = H - 16;
+        matRect(x0, yt, x1, yb, rgb(130, 90, 62), 0, p, 0.08f, 51);
+        for (int k = 0; k <= 8; k++) { const float x = x0 + k * (x1 - x0) / 8; fillRect(x - 1, yt, x + 1, yb, lit(rgb(66, 42, 30), p, 0.08f), 1); }
+        for (int k = 0; k < 8; k++) { const float wx = x0 + 3 + k * (x1 - x0) / 8, wy = yt + 6;
+            fillRect(wx, wy, wx + 7, wy + 6, night ? rgb(255, 206, 120) : lit(rgb(236, 226, 200), p, 0.08f), 1);
+            for (float lx = wx + 1.6f; lx < wx + 7; lx += 2.2f) fillRect(lx, wy, lx + 0.6f, wy + 6, lit(rgb(90, 64, 44), p, 0.08f), 0.9f);
+            fillRect(wx, wy + 2.8f, wx + 7, wy + 3.4f, lit(rgb(90, 64, 44), p, 0.08f), 0.9f); }
+        for (int x = (int)x0; x < (int)x1; x++) for (int y = (int)yt; y < (int)yt + 4; y++) { const RGB o = get(x, y); put(x, y, shade(o, 0.6f + (y - yt) * 0.1f)); }
+        tileRoof((x0 + x1) * 0.5f, yt - 14, 36, yt + 2, 58, 6, rgb(96, 70, 118), p, 0.08f);
+    }
+    conifer(176, H + 4, 58, rgb(44, 90, 64), p, 0.08f, seed + 301);
+    for (int i = 0; i < 12; i++) { crown(70 + i * 1.6f + (i & 1) * 3, H - 6 - (i % 3) * 3, 7 + (i % 3), rgb(70, 128, 74), p, 0.1f, seed + 400 + i); }   /* trees between the house and the tower */
+    for (int i = 0; i < 4; i++) crown(66 + i * 7, H - 2, 6, rgb(80, 140, 76), p, 0.06f, seed + 420 + i);
+    for (int x = PX0; x < 74; x += 4) crown((float)x + 2, H + 1, 4.2f, rgb(64, 124, 66), p, 0.05f, seed + 440 + x);   /* clipped hedges */
+    for (int x = 190; x < PX1; x += 4) crown((float)x + 2, H + 1, 4.2f, rgb(64, 124, 66), p, 0.05f, seed + 460 + x);
+
+    /* ---- ground: the town's grass, a stone path to the pond, violets */
+    for (int y = (int)H; y < 192; y++) {
+        const float d = (y - H + 1) / (192 - H), z = 1.0f / (d + 0.06f);
+        for (int x = PX0; x < PX1; x++) {
+            const float wx = (x - 128) * z * 0.02f, wz = z * 1.3f;
+            const float n = fbm(wx * 1.4f, wz * 1.4f, seed + 60, 3), fine = rnd2(x, y, seed + 61);
+            RGB c = mixc(rgb(112, 168, 88), rgb(92, 160, 76), d);
+            c = shade(c, 0.84f + 0.3f * n + (fine - 0.5f) * 0.08f * d);
+            const float mow = sinf(wx * 1.3f + sinf(wz * 0.3f)) ; c = shade(c, 1 + 0.04f * mow * d);
+            c = mixc(c, p->haze, (1 - d) * 0.3f);
+            put(x, y, mulc(c, p->tint));
+        }
+    }
+    /* the pond in front of the tower: sky and tower reflected, ripples, a stone rim */
+    if (!wet) {
+        const float py0 = H + 2, py1 = H + 16, pcx = 128, prx = 92;
+        for (int y = (int)py0; y < (int)py1; y++) {
+            const float t = (y - py0) / (py1 - py0), half = prx * sqrtf(clampf(1 - powf(t * 2 - 1, 2) * 0.55f - t * 0.2f, 0, 1));
+            for (int x = (int)(pcx - half - 1); x <= (int)(pcx + half + 1); x++) {
+                if (x < PX0 || x >= PX1) continue;
+                const float e = half - fabsf(x - pcx); if (e <= 0) continue;
+                const float rip = sinf(x * 0.25f + y * 2.1f) * 0.7f + (fbm(x * 0.2f, y * 0.8f, seed + 70, 2) - 0.5f) * 2;
+                const int sy = (int)(2 * py0 - y - 2 + rip * 0.3f), sx = x + (int)(rip * 0.8f);
+                RGB refl = get(sx, sy < 0 ? 0 : sy);
+                RGB c = mixc(shade(refl, 0.78f), mulc(rgb(60, 110, 150), p->tint), 0.32f + t * 0.2f);
+                if (((int)(x * 0.7f + y * 3) % 23) == 0 && rip > 0.6f) c = mixc(c, mulc(rgb(250, 250, 255), p->tint), 0.5f);
+                blend(x, y, c, clampf(e, 0, 1));
+            }
+            for (int k = 0; k < 2; k++) { const float rx = k ? pcx + half : pcx - half;   /* rim stones */
+                blob(rx, (float)y, 2.2f, 1.6f, lit(shade(rgb(160, 154, 144), 0.8f + rnd2(y, k, seed) * 0.3f), p, 0.05f), 1, 0.6f); }
+        }
+        for (int x = (int)(pcx - prx * 0.74f); x <= (int)(pcx + prx * 0.74f); x += 3)
+            blob((float)x, py1 - 0.6f, 2.0f, 1.4f, lit(shade(rgb(170, 164, 152), 0.8f + rnd2(x, 9, seed) * 0.35f), p, 0.05f), 1, 0.6f);
+        for (int i = 0; i < 6; i++) { const float lx = pcx - 70 + rnd2(i, 1, seed + 71) * 140, ly = py0 + 4 + rnd2(i, 2, seed + 71) * 8;   /* lily pads */
+            blob(lx, ly, 3, 1.1f, lit(rgb(70, 140, 70), p, 0.05f), 0.95f, 0.5f); if (i & 1) blob(lx + 1, ly - 0.6f, 0.9f, 0.7f, lit(rgb(250, 200, 220), p, 0.05f), 1, 0.3f); }
+    } else if (kind != K_SAND) paintWater(H + 2, p, seed + 3);
+    if (!wet || kind == K_SAND) {
+        /* stepping stones from the bottom up to the pond, a lantern either side */
+        for (int i = 0; i < 9; i++) { const float t = i / 8.0f, y = H + 22 + t * t * 66, s = 0.35f + t * 1.1f, x = 128 + sinf(i * 1.3f) * 6 * s;
+            shadowEll(x + 2 * s, y + 1.5f * s, 9 * s, 2.6f * s, 0.5f);
+            blob(x, y, 8 * s, 2.4f * s, lit(rgb(178, 172, 160), p, 0.04f), 1, 0.8f); }
+        toro(84, H + 24, 1.0f, night, p, 0.05f); toro(172, H + 24, 1.0f, night, p, 0.05f);
+        shadowEll(90, H + 25, 7, 1.6f, 0.6f); shadowEll(178, H + 25, 7, 1.6f, 0.6f);
+        /* violets: clumps of small purple flowers with dark leaves, bigger nearer */
+        for (int i = 0; i < 1600; i++) {
+            const float d = powf(rnd2(i, 1, seed + 80), 0.7f), y = H + 18 + d * (192 - H - 18), s = 0.6f + d * 1.8f;
+            const float cx = PX0 + rnd2(i, 2, seed + 80) * PW; if (fabsf(cx - 128) < 14 + d * 30) continue;
+            const float cl = fbm(cx * 0.03f, y * 0.06f, seed + 81, 2); if (cl < 0.47f) continue;
+            blob(cx, y + s, 1.6f * s, 0.9f * s, lit(rgb(56, 110, 56), p, 0.05f), 0.9f, 0.4f);
+            const RGB pet = (i % 5) == 0 ? rgb(246, 240, 250) : (i % 3) == 0 ? rgb(170, 120, 220) : rgb(128, 84, 196);
+            blob(cx, y, 1.0f * s, 0.8f * s, lit(pet, p, 0.03f), 1, 0.6f);
+            if (s > 1) blend((int)cx, (int)(y - 0.3f * s), lit(rgb(250, 230, 120), p, 0), 0.8f);
+        }
+        /* grass blades near the bottom */
+        for (int i = 0; i < 260; i++) {
+            const float d = 0.35f + 0.65f * rnd2(i, 1, seed + 90), y = H + d * (192 - H), x = PX0 + rnd2(i, 2, seed + 90) * PW, l = 3 + d * 7;
+            const float lean = (rnd2(i, 3, seed + 90) - 0.5f) * 3;
+            lineAA(x, y, x + lean, y - l, 0.5f + d * 0.6f, lit(shade(rgb(96, 168, 74), 0.8f + rnd2(i, 4, seed + 90) * 0.4f), p, 0), 0.9f);
+        }
+    }
+    /* bushes framing both lower corners */
+    for (int i = 0; i < 7; i++) { crown(PX0 + 6 + i * 9, 186 - (i % 3) * 5, 12 + (i % 2) * 4, rgb(70, 132, 70), p, 0, seed + 200 + i); crown(PX1 - 6 - i * 9, 188 - (i % 3) * 5, 12 + (i & 1) * 4, rgb(66, 128, 72), p, 0, seed + 220 + i); }
+    if (night) for (int y = 0; y < 192; y++) for (int x = PX0; x < PX1; x++) { const RGB o = get(x, y); put(x, y, mixc(o, mulc(o, rgb(150, 160, 220)), 0.15f)); }
+}
+
+/* ---- kit for the detailed places (same hand as Violet City) */
+static void hiSky(const Tod *p, int tod, float H, u32 seed, int clouds) {
+    paintSky(p, tod, H, (int)H + 2);
+    for (int y = 0; y < (int)H + 2; y++) for (int x = PX0; x < PX1; x++) { RGB c = get(x, y);
+        c = mixc(c, mixc(p->top, p->bot, powf(clampf(y / H, 0, 1), 1.4f)), 0.5f); put(x, y, c); }
+    if (clouds == 1) { cloud(28, 30, 120, 22, p, tod, seed + 1); cloud(226, 22, 96, 16, p, tod, seed + 2); cloud(150, 54, 60, 9, p, tod, seed + 3); }
+    if (clouds == 2) { cloud(-4, 20, 90, 16, p, tod, seed + 4); cloud(250, 36, 110, 20, p, tod, seed + 5); }
+    if (clouds == 3) { cloud(60, 46, 70, 10, p, tod, seed + 6); cloud(200, 40, 60, 8, p, tod, seed + 7); }
+}
+/* a ridge of hills or mountains: y = base line, amp = height of the bumps */
+static void hiRidge(float H, float y, float amp, float freq, RGB col, float dk, float hz, const Tod *p, u32 seed) {
+    for (int x = PX0; x < PX1; x++) yr[x - PX0] = y - amp * fbm(x * freq, 1.5f, seed, 4);
+    ridge(yr, H + 2, col, dk, p, hz);
+}
+static void hiCrowns(float x0, float x1, float y, float jitY, float r0, float r1, float step, RGB leaf, float hz, const Tod *p, u32 seed) {
+    int i = 0; for (float x = x0; x < x1; x += step, i++) crown(x + rnd2(i, 1, seed) * step * 0.6f, y + rnd2(i, 2, seed) * jitY, r0 + rnd2(i, 3, seed) * (r1 - r0), leaf, p, hz, seed + (u32)i * 7u);
+}
+static void hiPines(float x0, float x1, float base, float h0, float h1, float step, RGB leaf, float hz, const Tod *p, u32 seed) {
+    int i = 0; for (float x = x0; x < x1; x += step, i++) conifer(x + rnd2(i, 4, seed) * step * 0.5f, base + rnd2(i, 6, seed) * 3, h0 + rnd2(i, 5, seed) * (h1 - h0), leaf, p, hz, seed + (u32)i * 13u);
+}
+/* ground: 0 meadow, 1 flagstones, 2 dirt and stones, 3 snow, 4 sand, 5 autumn grass */
+static void hiGround(float H, int kind, const Tod *p, u32 seed) {
+    for (int y = (int)H; y < 192; y++) {
+        const float d = (y - H + 1) / (192 - H), z = 1.0f / (d + 0.06f);
+        for (int x = PX0; x < PX1; x++) {
+            const float wx = (x - 128) * z * 0.02f, wz = z * 1.3f;
+            const float n = fbm(wx * 1.4f, wz * 1.4f, seed + 60, 3), fine = rnd2(x, y, seed + 61);
+            RGB c;
+            if (kind == 1) {
+                const float gx = fmodf(wx * 2.2f + 50.0f + ((int)floorf(wz * 1.6f) & 1) * 0.5f, 1.0f), gz = fmodf(wz * 1.6f, 1.0f);
+                c = shade(rgb(196, 190, 178), 0.9f + 0.16f * rnd2((int)floorf(wx * 2.2f + 50.0f + ((int)floorf(wz * 1.6f) & 1) * 0.5f), (int)floorf(wz * 1.6f), seed));
+                if ((gx < 0.05f || gz < 0.08f) && d > 0.08f) c = shade(c, 0.78f);
+                c = shade(c, 0.94f + 0.1f * n);
+            } else if (kind == 2) { c = shade(mixc(rgb(170, 146, 112), rgb(150, 128, 98), d), 0.82f + 0.32f * n + (fine - 0.5f) * 0.1f * d); }
+            else if (kind == 3) { c = shade(mixc(rgb(226, 232, 246), rgb(244, 248, 255), d), 0.9f + 0.12f * n); if (fine > 0.995f) c = rgb(255, 255, 255); }
+            else if (kind == 4) { c = shade(mixc(rgb(222, 204, 160), rgb(236, 216, 168), d), 0.9f + 0.14f * n + 0.03f * sinf(wz * 5 + wx));
+                if (fine > 0.992f) c = shade(c, 0.8f); }
+            else { RGB g0 = kind == 5 ? rgb(150, 156, 86) : rgb(112, 168, 88), g1 = kind == 5 ? rgb(140, 150, 76) : rgb(92, 160, 76);
+                c = shade(mixc(g0, g1, d), 0.84f + 0.3f * n + (fine - 0.5f) * 0.08f * d);
+                c = shade(c, 1 + 0.04f * sinf(wx * 1.3f + sinf(wz * 0.3f)) * d); }
+            c = mixc(c, p->haze, (1 - d) * 0.3f);
+            put(x, y, mulc(c, p->tint));
+        }
+    }
+}
+/* a worn path from the horizon to the bottom: cx at the far end, bend, widths */
+static void hiPath(float H, float cx, float bend, float w0, float w1, RGB c, const Tod *p, u32 seed) {
+    for (int y = (int)H; y < 192; y++) {
+        const float t = (y - H) / (192 - H), mid = cx + bend * t * t, half = w0 + (w1 - w0) * t;
+        for (int x = (int)(mid - half - 3); x <= (int)(mid + half + 3); x++) {
+            if (x < PX0 || x >= PX1) continue;
+            const float e = half - fabsf(x - mid) + (fbm(x * 0.2f, y * 0.4f, seed, 2) - 0.5f) * (2 + 4 * t); if (e <= 0) continue;
+            const float n = fbm(x * 0.15f / (0.3f + t), y * 0.3f, seed + 1, 2);
+            RGB k = shade(c, 0.86f + 0.24f * n); if (rnd2(x, y, seed + 2) > 0.985f) k = shade(k, 0.75f);
+            blend(x, y, mulc(mixc(k, p->haze, (1 - t) * 0.3f), p->tint), clampf(e * 0.5f, 0, 1));
+        }
+    }
+}
+/* the sea from y0 to y1: sky colour far, deeper blue near, wave lines and glints */
+static void hiSea(float y0, float y1, const Tod *p, int tod, u32 seed) {
+    for (int y = (int)y0; y < (int)y1; y++) {
+        const float t = (y - y0) / (y1 - y0 + 0.01f), z = 1 / (t + 0.08f);
+        for (int x = PX0; x < PX1; x++) {
+            const float wx = (x - 128) * z * 0.02f;
+            const float w = sinf(z * 4.0f + wx * 0.6f + 2 * fbm(wx * 0.4f, z * 0.6f, seed, 2)) * 0.5f + 0.5f;
+            RGB c = mixc(mixc(p->bot, rgb(60, 130, 196), 0.45f), rgb(30, 96, 160), t);
+            c = shade(c, 0.9f + 0.18f * w);
+            if (w > 0.9f && rnd2(x, y, seed + 1) > 0.6f) c = mixc(c, rgb(240, 248, 255), 0.45f * (1 - t * 0.5f));
+            if (tod != 3) { const float gd = fabsf((float)(x - (tod == 2 ? 230 : tod == 0 ? 40 : 150))) / (30 * (1 - t) + 8);   /* sun glitter, soft at its edges */
+                if (gd < 1 && w > 0.7f && rnd2(x, y, seed + 2) > 0.35f + gd * 0.5f) c = mixc(c, tod == 2 ? rgb(255, 200, 140) : rgb(255, 250, 230), 0.45f * (1 - gd)); }
+            put(x, y, mulc(c, p->tint));
+        }
+    }
+    for (int x = PX0; x < PX1; x++) blend(x, (int)y0, mulc(mixc(p->bot, rgb(255, 255, 255), 0.3f), p->tint), 0.6f);
+}
+/* mirror what is above y0 into the band y0..y1 between x0 and x1 (lake, pond), tinted by water */
+static void hiMirror(float y0, float y1, float x0, float x1, RGB water, float amt, const Tod *p, u32 seed) {
+    for (int y = (int)y0; y < (int)y1; y++) {
+        const float t = (y - y0) / (y1 - y0 + 0.01f);
+        for (int x = (int)x0; x < (int)x1; x++) {
+            if (x < PX0 || x >= PX1) continue;
+            const float rip = sinf(x * 0.21f + y * 1.9f) * 0.6f + (fbm(x * 0.2f, y * 0.7f, seed, 2) - 0.5f) * 2;
+            const int sy = (int)(2 * y0 - y - 1 + rip * 0.4f), sx = x + (int)(rip * (0.6f + t));
+            RGB c = mixc(shade(sy < 2 ? mulc(p->top, p->tint) : get(sx, sy), 0.8f), mulc(water, p->tint), amt + t * 0.25f);
+            if (rip > 1.0f && rnd2(x, y, seed + 3) > 0.7f) c = mixc(c, mulc(rgb(250, 252, 255), p->tint), 0.35f);
+            put(x, y, c);
+        }
+    }
+}
+static void hiBlades(float H, int n, RGB col, const Tod *p, u32 seed) {
+    for (int i = 0; i < n; i++) {
+        const float d = 0.35f + 0.65f * rnd2(i, 1, seed), y = H + d * (192 - H), x = PX0 + rnd2(i, 2, seed) * PW, l = 3 + d * 7;
+        const float lean = (rnd2(i, 3, seed) - 0.5f) * 3;
+        lineAA(x, y, x + lean, y - l, 0.5f + d * 0.6f, lit(shade(col, 0.8f + rnd2(i, 4, seed) * 0.4f), p, 0), 0.9f);
+    }
+}
+/* clumps of flowers: cols picked at random, gap = empty width round the middle (the platforms) */
+static void hiFlowers(float H, int n, const RGB *cols, int nc, float gap, float thr, const Tod *p, u32 seed) {
+    for (int i = 0; i < n; i++) {
+        const float d = powf(rnd2(i, 1, seed), 0.7f), y = H + 14 + d * (192 - H - 14), s = 0.6f + d * 1.8f;
+        const float cx = PX0 + rnd2(i, 2, seed) * PW; if (fabsf(cx - 128) < gap * (0.4f + d)) continue;
+        if (fbm(cx * 0.03f, y * 0.06f, seed + 1, 2) < thr) continue;
+        blob(cx, y + s, 1.6f * s, 0.9f * s, lit(rgb(56, 110, 56), p, 0.05f), 0.9f, 0.4f);
+        blob(cx, y, 1.0f * s, 0.8f * s, lit(cols[i % nc], p, 0.03f), 1, 0.6f);
+        if (s > 1) blend((int)cx, (int)(y - 0.3f * s), lit(rgb(250, 230, 120), p, 0), 0.8f);
+    }
+}
+static void hiBushes(RGB col, const Tod *p, u32 seed) {
+    for (int i = 0; i < 7; i++) { crown(PX0 + 6 + i * 9, 186 - (i % 3) * 5, 12 + (i % 2) * 4, col, p, 0, seed + 200 + i); crown(PX1 - 6 - i * 9, 188 - (i % 3) * 5, 12 + (i & 1) * 4, shade(col, 0.95f), p, 0, seed + 220 + i); }
+}
+static void hiNight(int night) { if (night) for (int y = 0; y < 192; y++) for (int x = PX0; x < PX1; x++) { const RGB o = get(x, y); put(x, y, mixc(o, mulc(o, rgb(150, 160, 220)), 0.15f)); } }
+static void eaveShade(float x0, float x1, float yt, float depth) {
+    for (int x = (int)x0; x < (int)x1; x++) for (int y = (int)yt; y < (int)(yt + depth); y++) { if (x < PX0 || x >= PX1 || y < 0 || y >= 192) continue; const RGB o = get(x, y); put(x, y, shade(o, 0.6f + (y - yt) / depth * 0.4f)); }
+}
+static RGB winC(int night, u32 h, const Tod *p, float hz, RGB day) { return night && (h & 3) ? rgb(255, 208, 120) : lit(night ? rgb(36, 40, 60) : day, p, hz); }
+/* framed window: frame colour, glass with a sky glint, a cross bar */
+static void hiWindow(float x, float y, float w, float h, RGB frame, int night, const Tod *p, float hz, u32 sd) {
+    fillRect(x - 1, y - 1, x + w + 1, y + h + 1, lit(frame, p, hz), 1);
+    const RGB g = winC(night, hash2((int)x, (int)y, sd), p, hz, rgb(120, 160, 196));
+    for (int yy = (int)y; yy < (int)(y + h); yy++) for (int xx = (int)x; xx < (int)(x + w); xx++) {
+        const float t = (yy - y) / h + (xx - x) / w * 0.3f; blend(xx, yy, night ? g : mixc(g, lit(rgb(220, 236, 250), p, hz), t < 0.35f ? 0.5f - t : 0), 1); }
+    fillRect(x + w * 0.5f - 0.4f, y, x + w * 0.5f + 0.4f, y + h, lit(frame, p, hz), 0.9f);
+    fillRect(x, y + h * 0.5f - 0.4f, x + w, y + h * 0.5f + 0.4f, lit(frame, p, hz), 0.9f);
+    fillRect(x - 1.5f, y + h + 0.6f, x + w + 1.5f, y + h + 1.8f, lit(shade(frame, 1.15f), p, hz), 1);   /* sill */
+}
+/* western roof: shingle rows */
+typedef struct { RGB c; float cx, top, bot, half; const Tod *p; float hz; } Shg;
+static RGB shShingle(int x, int y, const void *u) {
+    const Shg *r = (const Shg *)u; const float t = clampf((y - r->top) / (r->bot - r->top + 0.01f), 0, 1);
+    const int row = (int)floorf((y - r->top) / 2.2f); const float bx = fmodf((x - r->cx + (row & 1) * 2.0f + 200.0f) / 4.0f, 1.0f);
+    const float ry = fmodf((y - r->top) / 2.2f, 1.0f);
+    RGB c = shade(r->c, 0.88f + 0.22f * (1 - t) + (rnd2((int)((x - r->cx + (row & 1) * 2.0f + 200.0f) / 4.0f), row, 7) - 0.5f) * 0.12f);
+    if (ry > 0.72f) c = shade(c, 0.72f);
+    if (bx < 0.12f) c = shade(c, 0.85f);
+    c = shade(c, 1.06f - (x - (r->cx - r->half)) / (2 * r->half) * 0.2f);
+    return lit(c, r->p, r->hz);
+}
+static void hiShingleRoof(float cx, float ridge, float ridgeHalf, float eave, float half, RGB c, const Tod *p, float hz) {
+    const float v[8] = { cx - ridgeHalf, ridge, cx + ridgeHalf, ridge, cx + half, eave, cx - half, eave };
+    Shg r = { c, cx, ridge, eave, half, p, hz }; polyFill(v, 4, shShingle, &r, 1);
+    fillRect(cx - half, eave - 0.6f, cx + half, eave + 1.2f, lit(shade(c, 0.6f), p, hz), 1);
+    fillRect(cx - ridgeHalf - 0.5f, ridge - 1.2f, cx + ridgeHalf + 0.5f, ridge + 0.6f, lit(shade(c, 0.75f), p, hz), 1);
+}
+/* a western house: plank or plaster wall, shingle roof, chimney, framed windows, door with a step */
+static void hiHouse(float x0, float x1, float yb, float h, RGB wall, RGB roof, int night, const Tod *p, float hz, u32 sd) {
+    const float w = x1 - x0, yt = yb - h, cx = (x0 + x1) * 0.5f;
+    shadowEll(x1 + 6, yb + 1.5f, w * 0.35f, 3, 0.55f);
+    matRect(x1 - w * 0.18f, yt - h * 0.75f, x1 - w * 0.08f, yt, rgb(170, 110, 90), 2, p, hz, sd + 1);   /* chimney */
+    matRect(x0, yt, x1, yb, wall, 1, p, hz, sd);
+    for (float y = yt + 2; y < yb; y += 2.6f) fillRect(x0, y, x1, y + 0.5f, lit(shade(wall, 0.9f), p, hz), 0.6f);   /* siding */
+    fillRect(x0, yb - 2.5f, x1, yb, lit(rgb(150, 140, 128), p, hz), 1);   /* footing */
+    const float dw = w * 0.14f, dh = h * 0.55f;
+    fillRect(cx - dw * 0.5f - 1, yb - dh - 1, cx + dw * 0.5f + 1, yb, lit(rgb(250, 246, 236), p, hz), 1);
+    matRect(cx - dw * 0.5f, yb - dh, cx + dw * 0.5f, yb, rgb(130, 84, 56), 0, p, hz, sd + 2);
+    blend((int)(cx + dw * 0.3f), (int)(yb - dh * 0.45f), lit(rgb(240, 210, 120), p, 0), 1);
+    fillRect(cx - dw * 0.8f, yb, cx + dw * 0.8f, yb + 1.5f, lit(rgb(190, 184, 172), p, hz), 1);
+    const float ww = w * 0.13f, wh = h * 0.34f;
+    hiWindow(x0 + w * 0.12f, yt + h * 0.28f, ww, wh, rgb(246, 244, 236), night, p, hz, sd + 3);
+    hiWindow(x1 - w * 0.12f - ww, yt + h * 0.28f, ww, wh, rgb(246, 244, 236), night, p, hz, sd + 4);
+    eaveShade(x0, x1, yt, 3);
+    hiShingleRoof(cx, yt - h * 0.62f, w * 0.34f, yt + 1.5f, w * 0.5f + 4, roof, p, hz);
+}
+/* a Japanese town house: white plaster, dark timbers, latticed windows, tile roof */
+static void hiTownHouse(float x0, float x1, float yb, float h, RGB roof, int night, const Tod *p, float hz, u32 sd) {
+    const float yt = yb - h, w = x1 - x0;
+    shadowEll(x1 + 8, yb + 1.5f, w * 0.3f, 3, 0.55f);
+    matRect(x0, yt, x1, yb, rgb(236, 230, 214), 1, p, hz, sd);
+    const int bays = (int)(w / 14) < 2 ? 2 : (int)(w / 14);
+    for (int k = 0; k <= bays; k++) { const float x = x0 + k * w / bays; fillRect(x - 1.1f, yt, x + 1.1f, yb, lit(rgb(70, 50, 40), p, hz), 1); }
+    fillRect(x0, yt + h * 0.38f, x1, yt + h * 0.38f + 1.4f, lit(rgb(70, 50, 40), p, hz), 1);
+    fillRect(x0, yb - h * 0.28f, x1, yb, lit(rgb(110, 76, 54), p, hz), 1);
+    for (int k = 0; k < bays; k++) { const float wx = x0 + k * w / bays + 3, wy = yt + h * 0.46f, ww = w / bays - 6, wh = h * 0.22f;
+        fillRect(wx, wy, wx + ww, wy + wh, night && (hash2(k, (int)x0, sd) & 1) ? rgb(255, 208, 120) : lit(rgb(60, 50, 46), p, hz), 1);
+        for (float lx = wx + 1.5f; lx < wx + ww; lx += 2) fillRect(lx, wy, lx + 0.6f, wy + wh, lit(rgb(200, 180, 150), p, hz), 0.8f); }
+    eaveShade(x0, x1, yt, 4);
+    tileRoof((x0 + x1) * 0.5f, yt - h * 0.8f, w * 0.26f, yt + 2, w * 0.5f + 8, 4, roof, p, hz);
+}
+/* the healing centre (red roof) or the shop (blue roof): glass doors, a sign band; no logo */
+static void hiCentre(float x0, float x1, float yb, float h, int mart, int night, const Tod *p, float hz, u32 sd) {
+    const float w = x1 - x0, yt = yb - h, cx = (x0 + x1) * 0.5f; const RGB rc = mart ? rgb(66, 110, 196) : rgb(214, 62, 54);
+    shadowEll(x1 + 6, yb + 1.5f, w * 0.35f, 3, 0.55f);
+    matRect(x0, yt, x1, yb, rgb(244, 240, 228), 1, p, hz, sd);
+    fillRect(x0, yb - 3, x1, yb, lit(rgb(170, 166, 158), p, hz), 1);
+    const float dw = w * 0.24f;
+    fillRect(cx - dw * 0.5f - 1.5f, yb - h * 0.62f - 1.5f, cx + dw * 0.5f + 1.5f, yb, lit(rgb(150, 150, 156), p, hz), 1);
+    for (int y = (int)(yb - h * 0.62f); y < (int)yb; y++) for (int x = (int)(cx - dw * 0.5f); x < (int)(cx + dw * 0.5f); x++) {
+        const float t = (x - (cx - dw * 0.5f)) / dw + (y - yb) * 0.04f; RGB g = night ? rgb(255, 230, 160) : lit(mixc(rgb(110, 170, 210), rgb(220, 240, 250), clampf(0.6f - fabsf(t - 0.3f) * 2, 0, 1)), p, hz); blend(x, y, g, 1); }
+    fillRect(cx - 0.4f, yb - h * 0.62f, cx + 0.4f, yb, lit(rgb(150, 150, 156), p, hz), 1);
+    hiWindow(x0 + w * 0.08f, yt + h * 0.3f, w * 0.2f, h * 0.3f, rgb(230, 226, 220), night, p, hz, sd + 2);
+    hiWindow(x1 - w * 0.08f - w * 0.2f, yt + h * 0.3f, w * 0.2f, h * 0.3f, rgb(230, 226, 220), night, p, hz, sd + 3);
+    eaveShade(x0, x1, yt, 3);
+    const float v[8] = { x0 + w * 0.12f, yt - h * 0.42f, x1 - w * 0.12f, yt - h * 0.42f, x1 + 4, yt + 2, x0 - 4, yt + 2 };
+    Shg r = { rc, cx, yt - h * 0.42f, yt + 2, w * 0.5f + 4, p, hz }; polyFill(v, 4, shShingle, &r, 1);
+    fillRect(x0 - 4, yt + 1, x1 + 4, yt + 3.5f, lit(shade(rc, 0.7f), p, hz), 1);
+    fillRect(x0 - 4, yt + 1, x1 + 4, yt + 1.8f, lit(shade(rc, 1.25f), p, hz), 1);
+    fillRect(cx - w * 0.22f, yt - h * 0.28f, cx + w * 0.22f, yt - h * 0.08f, lit(rgb(250, 250, 248), p, hz), 1);   /* sign board */
+    fillRect(cx - w * 0.18f, yt - h * 0.22f, cx + w * 0.18f, yt - h * 0.14f, lit(rc, p, hz), 1);
+}
+/* a pagoda: n storeys, heights and half widths per storey, roof half widths; burned = charred, top storeys gone */
+static void hiPagoda(float tx, float base, int n, const float *th, const float *tw, const float *rw, RGB wood, RGB roof, RGB trim, int burned, int night, const Tod *p, float hz, u32 sd) {
+    float yb = base; const RGB post = shade(wood, 0.55f);
+    matRect(tx - tw[0] - 6, base, tx + tw[0] + 6, base + 6, rgb(176, 170, 158), 2, p, hz, sd);
+    for (int i = 0; i < n; i++) {
+        const float w = tw[i], yt = yb - th[i];
+        matRect(tx - w, yt, tx + w, yb, wood, 0, p, hz, sd + i);
+        const int bays = w > 20 ? 4 : 3;
+        for (int k = 0; k <= bays; k++) { const float x = tx - w + k * (2 * w / bays); fillRect(x - 1.1f, yt, x + 1.1f, yb, lit(shade(post, k > bays / 2 ? 0.8f : 1), p, hz), 1); }
+        fillRect(tx - w, yt + 2, tx + w, yt + 3.4f, lit(post, p, hz), 1);
+        for (int k = 0; k < bays; k++) {
+            const float bx0 = tx - w + k * (2 * w / bays) + 2.5f, bx1 = bx0 + 2 * w / bays - 5, by0 = yt + 5.5f, by1 = yb - 3;
+            if (bx1 - bx0 < 2 || by1 - by0 < 2) continue;
+            fillRect(bx0, by0, bx1, by1, burned ? lit(rgb(20, 16, 14), p, hz) : night && ((k + i) & 1) ? rgb(255, 200, 110) : lit(rgb(40, 26, 20), p, hz), 1);
+            if (!burned) { for (float lx = bx0 + 1.5f; lx < bx1; lx += 2.5f) fillRect(lx, by0, lx + 0.7f, by1, lit(shade(trim, 0.9f), p, hz), 0.9f);
+                for (float ly = by0 + 1.5f; ly < by1; ly += 2.5f) fillRect(bx0, ly, bx1, ly + 0.7f, lit(shade(trim, 0.9f), p, hz), 0.9f); }
+        }
+        eaveShade(tx - w, tx + w, yt, 4);
+        if (burned && i == n - 1) {   /* broken top: jagged charred posts, no roof */
+            for (int k = 0; k < 9; k++) { const float x = tx - w + k * (2 * w / 8), hh = 4 + rnd2(k, 1, sd) * 12;
+                quadC(x - 1.4f, yt, x + 1.4f, yt, x + 0.8f, yt - hh, x - 0.6f, yt - hh + 1.5f, lit(rgb(34, 26, 22), p, hz), 1); }
+            for (int k = 0; k < 4; k++) lineAA(tx - w + 4 + k * 9, yt - 6 - k, tx - w + 14 + k * 9, yt + 2, 1.6f, lit(rgb(40, 30, 24), p, hz), 1);
+            break;
+        }
+        const float lift = 7 - i * 0.6f;
+        tileRoof(tx, yt - (i == n - 1 ? 9 : 5), w * 0.55f, yt + 3, rw[i], lift, roof, p, hz);
+        for (int k = 0; k < 2; k++) { const float sx = k ? tx + rw[i] : tx - rw[i], ey = eaveY(sx, tx, rw[i], yt + 3, lift);
+            lineAA(sx, ey, sx, ey + 3, 0.6f, lit(rgb(60, 50, 40), p, hz), 1); blob(sx, ey + 4, 1.2f, 1.5f, lit(trim, p, hz * 0.6f), 1, 0.5f); }
+        yb = yt - (i == n - 1 ? 9 : 5) + 4;
+    }
+    if (!burned) { const float sb = yb - 3, st = sb - th[n - 1] * 1.3f;
+        fillRect(tx - 1.0f, st, tx + 1.0f, sb, lit(rgb(70, 60, 50), p, hz), 1);
+        for (int k = 0; k < 7; k++) { const float y = sb - 4 - k * 2.2f, hw = 2.8f - k * 0.15f; if (y < st + 2) break;
+            fillRect(tx - hw, y, tx + hw, y + 1.0f, lit(trim, p, hz * 0.6f), 1); }
+        blob(tx, st - 2, 2.2f, 2.8f, lit(trim, p, hz * 0.5f), 1, 0.7f); }
+}
+/* a mountain: profile from noise, sunlit left faces, gullies, snow above snowY */
+static void hiMountain(float cx, float base, float h, float halfw, RGB rock, float snowY, float hz, const Tod *p, u32 sd) {
+    /* ridges run down from the peak: the left faces catch the light, the right faces fall into shade */
+    const float peakY = base - h;
+    for (int x = (int)(cx - halfw - 4); x <= (int)(cx + halfw + 4); x++) {
+        if (x < PX0 || x >= PX1) continue;
+        const float u = (x - cx) / halfw; if (fabsf(u) > 1.05f) continue;
+        const float prof = (1 - powf(fabsf(u), 1.3f)) * h + (fbm(x * 0.035f, 3, sd, 3) - 0.5f) * h * 0.22f, top = base - (prof < 0 ? 0 : prof);
+        for (int y = (int)top; y < (int)base + 1; y++) {
+            if (y < 0 || y >= 192) continue;
+            const float dx = x - cx, dy = y - peakY + 4, ang = atan2f(dx, dy), dist = sqrtf(dx * dx + dy * dy);
+            const float rib = fbm(ang * 9.0f + 40, dist * 0.025f, sd + 1, 3);          /* ribs and gullies down the slope */
+            const float face = sinf(rib * 18.0f), rough = fbm(x * 0.15f, y * 0.15f, sd + 2, 2);
+            float lightk = (dx < 0 ? 0.98f : 0.74f) + face * 0.13f + (rough - 0.5f) * 0.18f;
+            lightk -= clampf((dy / (h + 1)) * 0.12f, 0, 0.12f);
+            RGB c = shade(rock, lightk);
+            const float sline = snowY + (rib - 0.5f) * 30 + (fbm(x * 0.05f, 7, sd + 3, 2) - 0.5f) * 10;
+            if (y < sline) { const RGB sn = shade(rgb(246, 248, 255), (dx < 0 ? 1.0f : 0.8f) + face * 0.06f);
+                c = mixc(c, sn, clampf((sline - y) * 0.35f, 0, 1) * (face > -0.6f ? 1 : 0.55f)); }
+            const float depth = clampf((y - top) / (base - top + 1), 0, 1);
+            c = mixc(c, p->haze, hz * (1 - depth * 0.4f) + depth * 0.12f);
+            blend(x, y, mulc(c, p->tint), clampf(y + 1 - top, 0, 1));
+        }
+    }
+}
+/* a rock cliff wall between x0 and x1 with a ragged top at about top: strata, cracks, light from the left */
+static void hiCliff(float x0, float x1, float top, float base, RGB rock, float hz, const Tod *p, u32 sd) {
+    for (int x = (int)x0; x < (int)x1; x++) {
+        if (x < PX0 || x >= PX1) continue;
+        const float edge = clampf(fminf(x - x0, x1 - x) / 10, 0, 1);
+        const float ty = top + (fbm(x * 0.07f, 1, sd, 3) - 0.5f) * 18 + (1 - edge) * (base - top) * 0.6f;
+        for (int y = (int)ty; y < (int)base; y++) {
+            if (y < 0 || y >= 192) continue;
+            const float n = fbm(x * 0.12f, y * 0.12f, sd + 1, 3), strata = sinf(y * 0.7f + fbm(x * 0.05f, y * 0.02f, sd + 2, 2) * 6);
+            const float fx = x * 0.07f + fbm(x * 0.02f, y * 0.03f, sd + 4, 2) * 3, fi = floorf(fx), fr = fx - fi;   /* vertical rock faces, lit on their left */
+            const float facek = 0.86f + (rnd2((int)fi, 0, sd + 3) - 0.5f) * 0.25f + (fr < 0.25f ? 0.16f : fr > 0.85f ? -0.22f : 0);
+            RGB c = shade(rock, facek + (n - 0.5f) * 0.3f + strata * 0.06f - clampf((y - ty) / (base - ty + 1), 0, 1) * 0.12f);
+            if (fr > 0.86f && fr < 0.9f) c = shade(c, 0.84f);
+            if (y < ty + 3) c = mixc(c, rgb(104, 150, 84), y < ty + 2 ? 0.75f : 0.35f);
+            blend(x, y, lit(c, p, hz), clampf(y + 1 - ty, 0, 1));
+        }
+    }
+}
+static void hiFalls(float cx, float top, float base, float w, const Tod *p, u32 sd) {
+    for (int y = (int)top; y < (int)base; y++) for (int x = (int)(cx - w); x < (int)(cx + w); x++) {
+        if (x < PX0 || x >= PX1 || y < 0 || y >= 192) continue;
+        const float e = w - fabsf(x - cx), streak = fbm(x * 0.6f, y * 0.05f - 0.0f, sd, 2);
+        blend(x, y, lit(mixc(rgb(170, 210, 236), rgb(250, 252, 255), streak), p, 0.05f), clampf(e, 0, 1) * 0.92f);
+    }
+    for (int i = 0; i < 40; i++) blob(cx + (rnd2(i, 1, sd) - 0.5f) * w * 3, base - rnd2(i, 2, sd) * 6, 3 + rnd2(i, 3, sd) * 3, 2, lit(rgb(250, 252, 255), p, 0), 0.5f, 0);
+}
+
+/* foreground for a battle on water or a beach in a town (the town stays behind) */
+static int hiFore(float H, int ground, int kind, const Tod *p, int tod, u32 seed) {
+    if (kind == K_WATER || kind == K_LAKE) { hiSea(H, 192, p, tod, seed + 5); return 1; }
+    if (kind == K_SAND) { hiSea(H, H + 14, p, tod, seed + 5); hiGround(H + 14, 4, p, seed);
+        for (int x = PX0; x < PX1; x++) blend(x, (int)(H + 14 + 1.5f * sinf(x * 0.09f)), mulc(rgb(255, 255, 255), p->tint), 0.8f);
+        return 1; }
+    hiGround(H, ground, p, seed); return 0;
+}
+static void leavesWind(int n, RGB a, RGB b, const Tod *p, u32 sd) {
+    for (int i = 0; i < n; i++) { const float x = PX0 + rnd2(i, 1, sd) * PW, y = 8 + rnd2(i, 2, sd) * 150, r = 0.8f + rnd2(i, 3, sd) * 1.4f;
+        blob(x, y, r * 1.6f, r * 0.8f, lit(mixc(a, b, rnd2(i, 4, sd)), p, 0), 0.9f, 0.4f); }
+}
+static void fencePicket(float x0, float x1, float yb, float h, const Tod *p, float hz) {
+    const RGB w = rgb(244, 242, 236);
+    for (float x = x0; x < x1; x += 4) { quadC(x, yb, x + 2, yb, x + 2, yb - h + 1, x, yb - h + 1, lit(shade(w, 0.96f), p, hz), 1); quadC(x, yb - h + 1, x + 2, yb - h + 1, x + 1, yb - h - 0.5f, x + 1, yb - h - 0.5f, lit(w, p, hz), 1);
+        shadowEll(x + 2.5f, yb + 0.5f, 1.6f, 0.6f, 0.5f); }
+    fillRect(x0, yb - h * 0.75f, x1, yb - h * 0.62f, lit(shade(w, 0.85f), p, hz), 1); fillRect(x0, yb - h * 0.35f, x1, yb - h * 0.22f, lit(shade(w, 0.85f), p, hz), 1);
+}
+static void streetLamp(float x, float yb, float h, int night, const Tod *p, float hz) {
+    fillRect(x - 0.8f, yb - h, x + 0.8f, yb, lit(rgb(60, 66, 76), p, hz), 1);
+    blob(x, yb - h - 1.5f, 2.4f, 2.0f, night ? rgb(255, 230, 160) : lit(rgb(236, 236, 226), p, hz), 1, 0.4f);
+    if (night) blob(x, yb - h, 10, 8, rgb(255, 210, 130), 0.16f, 0);
+    shadowEll(x + 3, yb + 0.5f, 4, 1, 0.5f);
+}
+
+/* a big leafy tree close by, to frame a corner */
+static void frameTree(float x, float yb, float r, RGB leaf, const Tod *p, u32 sd) {
+    shadowEll(x + r * 0.5f, yb + 1, r * 1.1f, r * 0.18f, 0.5f);
+    quadC(x - r * 0.16f, yb, x + r * 0.16f, yb, x + r * 0.09f, yb - r * 1.3f, x - r * 0.09f, yb - r * 1.3f, lit(rgb(104, 74, 54), p, 0), 1);
+    fillRect(x - r * 0.16f, yb - r * 1.3f, x - r * 0.04f, yb, lit(rgb(130, 96, 70), p, 0), 0.6f);
+    crown(x - r * 0.55f, yb - r * 1.45f, r * 0.8f, shade(leaf, 0.92f), p, 0, sd);
+    crown(x + r * 0.5f, yb - r * 1.5f, r * 0.85f, shade(leaf, 0.86f), p, 0, sd + 1);
+    crown(x, yb - r * 1.95f, r, leaf, p, 0, sd + 2);
+}
+static void bench(float x, float yb, const Tod *p, float hz) {
+    shadowEll(x + 3, yb + 1, 12, 1.6f, 0.5f);
+    for (int k = 0; k < 3; k++) fillRect(x - 10, yb - 7 + k * 1.6f, x + 10, yb - 6 + k * 1.6f, lit(shade(rgb(170, 112, 66), 1 - k * 0.08f), p, hz), 1);
+    fillRect(x - 10, yb - 12, x + 10, yb - 10.8f, lit(rgb(176, 118, 70), p, hz), 1);
+    fillRect(x - 9, yb - 7, x - 8, yb, lit(rgb(60, 64, 70), p, hz), 1); fillRect(x + 8, yb - 7, x + 9, yb, lit(rgb(60, 64, 70), p, hz), 1);
+    fillRect(x - 9, yb - 12, x - 8, yb - 7, lit(rgb(60, 64, 70), p, hz), 1); fillRect(x + 8, yb - 12, x + 9, yb - 7, lit(rgb(60, 64, 70), p, hz), 1);
+}
+static void fountain(float cx, float yb, float r, const Tod *p, int tod, u32 sd) {
+    shadowEll(cx + 3, yb + 1, r + 3, r * 0.28f + 1, 0.5f);
+    for (int y = (int)(yb - r * 0.55f); y <= (int)yb; y++) for (int x = (int)(cx - r - 1); x <= (int)(cx + r + 1); x++) {
+        const float dx = (x - cx) / r, dy = (y - (yb - r * 0.25f)) / (r * 0.28f), rr = dx * dx + dy * dy;
+        if (rr > 1) continue;
+        RGB c = rr > 0.7f ? shade(rgb(214, 208, 196), 0.85f + 0.3f * (dy < 0 ? 1 : 0.4f) - dx * 0.1f) : mixc(rgb(90, 150, 196), p->top, 0.3f + dy * 0.2f);
+        if (rr <= 0.7f && rnd2(x, y, sd) > 0.94f) c = rgb(236, 246, 255);
+        blend(x, y, lit(c, p, 0), clampf((1 - rr) * r, 0, 1)); }
+    matRect(cx - r - 0.5f, yb - r * 0.25f, cx + r + 0.5f, yb + 0.5f, rgb(206, 200, 188), 2, p, 0, sd);
+    fillRect(cx - 1.6f, yb - r * 1.3f, cx + 1.6f, yb - r * 0.4f, lit(rgb(214, 208, 196), p, 0), 1);
+    blob(cx, yb - r * 1.3f, r * 0.4f, r * 0.12f, lit(rgb(214, 208, 196), p, 0), 1, 0.5f);
+    for (int i = 0; i < 30; i++) { const float a = rnd2(i, 1, sd) * 6.28f, t = rnd2(i, 2, sd);   /* the spray falling back */
+        blob(cx + cosf(a) * r * 0.45f * t, yb - r * 1.4f - sinf(t * 3.14f) * r * 0.5f + t * r * 0.9f, 1.2f, 1.6f, lit(rgb(230, 244, 255), p, 0), 0.55f, 0); }
+    (void)tod;
+}
+static void paintNewBarkHi(int kind, int tod, u32 seed) {   /* quiet town where the wind blows: Elm's lab, homes, sea to the south-west */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 104;
+    hiSky(p, tod, H, seed, 2);
+    hiRidge(H, 82, 18, 0.012f, rgb(120, 146, 186), 0.1f, 0.55f, p, seed + 7);
+    hiSea(88, H - 4, p, tod, seed + 9);
+    for (int y = 88; y < (int)H; y++) for (int x = 70; x < PX1; x++) blend(x, y, mulc(rgb(110, 160, 110), p->tint), clampf((x - 70) / 30.0f, 0, 1));
+    hiCrowns(60, PX1, 90, 4, 7, 11, 8, rgb(88, 140, 100), 0.3f, p, seed + 10);
+    hiCrowns(PX0, 40, 96, 3, 6, 9, 9, rgb(82, 138, 96), 0.25f, p, seed + 11);
+    /* Elm's lab: long white building, grey-blue roof, many windows, a satellite dish */
+    {   const float x0 = 132, x1 = 262, yb = H + 2, yt = H - 28;
+        shadowEll(x1 + 8, yb + 2, 30, 3, 0.55f);
+        matRect(x0, yt, x1, yb, rgb(240, 240, 236), 1, p, 0.06f, 101);
+        fillRect(x0, yb - 3, x1, yb, lit(rgb(160, 160, 166), p, 0.06f), 1);
+        for (int k = 0; k < 7; k++) hiWindow(x0 + 6 + k * 18, yt + 8, 10, 8, rgb(200, 204, 212), night, p, 0.06f, 110 + k);
+        fillRect(x0 + 52, yb - 14, x0 + 66, yb, lit(rgb(110, 150, 190), p, 0.06f), 1); fillRect(x0 + 58.6f, yb - 14, x0 + 59.4f, yb, lit(rgb(200, 204, 212), p, 0.06f), 1);
+        eaveShade(x0, x1, yt, 3);
+        hiShingleRoof((x0 + x1) * 0.5f, yt - 12, 52, yt + 1.5f, (x1 - x0) * 0.5f + 4, rgb(96, 112, 140), p, 0.06f);
+        fillRect(x0 + 100, yt - 22, x0 + 101.2f, yt - 8, lit(rgb(150, 150, 160), p, 0.06f), 1); blob(x0 + 100.5f, yt - 23, 4.5f, 2.2f, lit(rgb(226, 228, 232), p, 0.06f), 1, 0.6f);
+    }
+    hiHouse(-20, 30, H + 3, 22, rgb(246, 238, 220), rgb(200, 82, 66), night, p, 0.06f, 120);
+    hiHouse(50, 104, H + 4, 22, rgb(240, 234, 222), rgb(220, 140, 70), night, p, 0.06f, 130);
+    hiCrowns(104, 132, H - 4, 3, 7, 9, 8, rgb(70, 132, 76), 0.08f, p, seed + 12);
+    hiFore(H, 0, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE) {
+        hiPath(H + 4, 80, 40, 6, 40, rgb(206, 184, 140), p, seed + 13);
+        fencePicket(-32, 40, H + 12, 7, p, 0.04f); fencePicket(196, 288, H + 12, 7, p, 0.04f);
+        static const RGB fl[3] = { { 1, 1, 1 }, { 0.98f, 0.84f, 0.3f }, { 0.94f, 0.42f, 0.4f } };
+        hiFlowers(H, 1700, fl, 3, 26, 0.46f, p, seed + 14); hiBlades(H, 320, rgb(96, 168, 74), p, seed + 15);
+        for (int i = 0; i < 4; i++) { const float bx = 220 + i * 12, by = H + 26 + i * 5; matRect(bx - 5, by - 3, bx + 5, by, rgb(150, 110, 76), 0, p, 0.02f, 140 + i);   /* the lab's garden boxes */
+            for (int k = 0; k < 6; k++) blob(bx - 4 + k * 1.6f, by - 4.5f, 1.3f, 1.2f, lit(k & 1 ? rgb(250, 210, 70) : rgb(90, 160, 80), p, 0), 1, 0.6f); }
+        frameTree(-8, 180, 26, rgb(72, 140, 78), p, seed + 17); hiBushes(rgb(70, 132, 70), p, seed);
+    }
+    if (!night) leavesWind(26, rgb(120, 190, 90), rgb(200, 220, 120), p, seed + 16);
+    hiNight(night);
+}
+
+static void paintCherrygroveHi(int kind, int tod, u32 seed) {   /* seaside town: the bay to the left, blossom trees, the centre and the shop */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 102;
+    hiSky(p, tod, H, seed, 1);
+    hiRidge(H, 74, 14, 0.015f, rgb(126, 150, 190), 0.1f, 0.6f, p, seed + 7);
+    hiSea(78, H, p, tod, seed + 9);
+    for (int i = 0; i < 2; i++) { const float bx = -8 + i * 54, by = 84 + i * 3;   /* sail boats */
+        quadC(bx - 6, by, bx + 6, by, bx + 4, by + 2.5f, bx - 4, by + 2.5f, lit(rgb(240, 236, 226), p, 0.3f), 1);
+        quadC(bx, by - 0.5f, bx, by - 10, bx + 5, by - 1, bx + 5, by - 0.5f, lit(rgb(250, 250, 250), p, 0.3f), 1); }
+    hiRidge(H, 92, 10, 0.03f, rgb(100, 150, 110), 0.15f, 0.2f, p, seed + 8);
+    hiCentre(116, 176, H + 3, 26, 0, night, p, 0.06f, 201);
+    hiCentre(190, 238, H + 3, 22, 1, night, p, 0.06f, 202);
+    hiHouse(248, 300, H + 3, 22, rgb(246, 238, 222), rgb(70, 112, 190), night, p, 0.06f, 203);
+    /* blossom trees */
+    for (int i = 0; i < 4; i++) { const float x = 98 + i * 54 + rnd2(i, 1, seed) * 8, y = H + 3;
+        quadC(x - 1.8f, y, x + 1.8f, y, x + 1, y - 12, x - 1, y - 12, lit(rgb(100, 70, 58), p, 0.05f), 1);
+        crown(x - 5, y - 13, 8, rgb(236, 160, 188), p, 0.05f, seed + 220 + i); crown(x + 5, y - 14, 8, rgb(232, 150, 180), p, 0.05f, seed + 230 + i);
+        crown(x, y - 19, 10, rgb(246, 180, 204), p, 0.05f, seed + 210 + i); shadowEll(x + 5, y + 1, 12, 1.6f, 0.5f); }
+    hiFore(H + 6, 0, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE) {
+        hiGround(H, 4, p, seed + 3);
+        hiGround(H + 6, 0, p, seed);
+        hiPath(H + 6, 150, -30, 8, 36, rgb(214, 196, 150), p, seed + 13);
+        static const RGB fl[3] = { { 0.98f, 0.7f, 0.8f }, { 1, 1, 1 }, { 0.95f, 0.5f, 0.66f } };
+        hiFlowers(H + 6, 1500, fl, 3, 26, 0.47f, p, seed + 14); hiBlades(H + 6, 260, rgb(96, 168, 74), p, seed + 15);
+        groundDots(H + 8, 300, rgb(248, 190, 210), rgb(255, 226, 236), 1.6f, p, seed + 18);
+        bench(60, H + 30, p, 0.02f); frameTree(-6, 182, 24, rgb(246, 178, 202), p, seed + 19); hiBushes(rgb(72, 136, 74), p, seed);
+    }
+    if (!night) leavesWind(40, rgb(250, 190, 210), rgb(255, 230, 240), p, seed + 16);
+    hiNight(night);
+}
+
+static void wellShrine(float cx, float yb, const Tod *p, float hz) {   /* the old stone well under a little roof */
+    shadowEll(cx + 6, yb + 1.5f, 16, 2.5f, 0.55f);
+    matRect(cx - 12, yb - 9, cx + 12, yb, rgb(160, 154, 144), 2, p, hz, 301);
+    fillRect(cx - 10, yb - 10, cx + 10, yb - 9, lit(rgb(40, 34, 30), p, hz), 1);
+    fillRect(cx - 11, yb - 30, cx - 9, yb - 9, lit(rgb(100, 66, 44), p, hz), 1); fillRect(cx + 9, yb - 30, cx + 11, yb - 9, lit(rgb(84, 56, 38), p, hz), 1);
+    fillRect(cx - 9, yb - 22, cx + 9, yb - 21, lit(rgb(110, 80, 56), p, hz), 1); fillRect(cx - 0.4f, yb - 21, cx + 0.4f, yb - 13, lit(rgb(170, 150, 110), p, hz), 1);
+    blob(cx, yb - 12, 1.8f, 1.6f, lit(rgb(120, 86, 56), p, hz), 1, 0.5f);
+    tileRoof(cx, yb - 40, 4, yb - 29, 18, 3, rgb(84, 70, 64), p, hz);
+}
+static void kiln(float cx, float yb, int night, const Tod *p, float hz, u32 sd) {   /* the charcoal kiln: clay dome, fire mouth, smoke */
+    shadowEll(cx + 10, yb + 1.5f, 22, 3, 0.55f);
+    for (int y = (int)(yb - 22); y < (int)yb; y++) for (int x = (int)(cx - 26); x <= (int)(cx + 26); x++) {
+        const float dx = (x - cx) / 25, dy = (y - yb) / 22, r = dx * dx + dy * dy; if (r > 1) continue;
+        const float nz = sqrtf(1 - r); RGB c = shade(rgb(176, 120, 86), 0.6f + 0.5f * clampf(-dx * 0.6f - dy * 0.3f + nz * 0.5f, 0, 1) + (fbm(x * 0.3f, y * 0.3f, sd, 2) - 0.5f) * 0.2f);
+        blend(x, y, lit(c, p, hz), clampf((1 - sqrtf(r)) * 20, 0, 1)); }
+    for (int y = (int)(yb - 9); y < (int)yb; y++) for (int x = (int)(cx - 6); x <= (int)(cx + 6); x++) {
+        const float dx = (x - cx) / 6, dy = (y - yb) / 9; if (dx * dx + dy * dy > 1) continue;
+        blend(x, y, night ? rgb(255, 150, 70) : lit(rgb(40, 24, 18), p, hz), 1); if (!night && dy > -0.4f) blend(x, y, rgb(240, 110, 50), 0.5f); }
+    matRect(cx + 12, yb - 32, cx + 17, yb - 14, rgb(150, 100, 76), 2, p, hz, sd + 1);
+    for (int i = 0; i < 9; i++) blob(cx + 14.5f + i * 2.2f + sinf(i) * 2, yb - 34 - i * 6, 3 + i * 0.9f, 2.6f + i * 0.7f, lit(rgb(200, 200, 204), p, 0.2f), 0.42f - i * 0.035f, 0.3f);
+    if (night) blob(cx, yb - 4, 16, 8, rgb(255, 140, 70), 0.2f, 0);
+}
+static void apricornTree(float x, float yb, const Tod *p, float hz, u32 sd) {
+    shadowEll(x + 5, yb + 0.5f, 13, 2, 0.5f);
+    quadC(x - 2.2f, yb, x + 2.2f, yb, x + 1.3f, yb - 14, x - 1.3f, yb - 14, lit(rgb(110, 76, 54), p, hz), 1);
+    crown(x - 6, yb - 16, 9, rgb(64, 132, 66), p, hz, sd + 1); crown(x + 6, yb - 17, 9, rgb(60, 126, 62), p, hz, sd + 2); crown(x, yb - 23, 11, rgb(72, 144, 72), p, hz, sd);
+    static const RGB ac[5] = { { 0.9f, 0.2f, 0.2f }, { 0.25f, 0.4f, 0.9f }, { 0.95f, 0.85f, 0.2f }, { 0.3f, 0.7f, 0.35f }, { 0.95f, 0.6f, 0.75f } };
+    const RGB a = ac[sd % 5];
+    for (int i = 0; i < 7; i++) { const float ax = x - 12 + rnd2(i, 1, sd) * 24, ay = yb - 30 + rnd2(i, 2, sd) * 20; blob(ax, ay, 2.2f, 2.2f, lit(a, p, hz), 1, 0.8f); blob(ax - 0.6f, ay - 0.8f, 0.7f, 0.6f, lit(rgb(255, 255, 255), p, hz), 0.7f, 0); }
+}
+static void paintAzaleaHi(int kind, int tod, u32 seed) {   /* at the edge of Ilex Forest: dark woods, the well, the charcoal kiln, apricorn trees */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 104;
+    hiSky(p, tod, H, seed, 3);
+    hiRidge(H, 70, 14, 0.012f, rgb(110, 140, 150), 0.1f, 0.5f, p, seed + 7);
+    hiPines(PX0, PX1, 92, 40, 58, 11, rgb(34, 74, 56), 0.3f, p, seed + 8);
+    hiCrowns(PX0, PX1, 88, 6, 10, 15, 10, rgb(44, 96, 60), 0.2f, p, seed + 9);
+    hiPines(PX0, PX1, 100, 30, 46, 15, rgb(30, 70, 50), 0.12f, p, seed + 10);
+    for (int y = 60; y < (int)H; y++) for (int x = PX0; x < PX1; x++) blend(x, y, mulc(rgb(200, 214, 210), p->tint), 0.12f * (1 - fabsf((float)(y - 90)) / 30.0f));   /* forest mist */
+    hiTownHouse(30, 102, H + 2, 26, rgb(62, 60, 72), night, p, 0.05f, 320);   /* Kurt's house */
+    kiln(196, H + 2, night, p, 0.05f, 330);
+    wellShrine(14, H + 26, p, 0.03f);
+    hiTownHouse(232, 300, H + 2, 22, rgb(62, 60, 72), night, p, 0.05f, 340);
+    hiFore(H, 0, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE) {
+        hiPath(H, 128, 0, 10, 50, rgb(178, 150, 110), p, seed + 13);
+        apricornTree(70, H + 36, p, 0.03f, 350); apricornTree(206, H + 40, p, 0.03f, 351); apricornTree(250, H + 22, p, 0.04f, 352);
+        static const RGB fl[2] = { { 0.95f, 0.9f, 0.5f }, { 1, 1, 1 } };
+        hiFlowers(H, 500, fl, 2, 30, 0.55f, p, seed + 14); hiBlades(H, 260, rgb(86, 156, 70), p, seed + 15); hiBushes(rgb(56, 116, 62), p, seed);
+    }
+    hiNight(night);
+}
+
+static void paintCianwoodHi(int kind, int tod, u32 seed) {   /* island town under cliffs, waves on the rocks */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 106;
+    hiSky(p, tod, H, seed, 1);
+    hiSea(62, H, p, tod, seed + 9);
+    hiCliff(PX0, 70, 20, H + 2, rgb(150, 134, 116), 0.05f, p, seed + 20);
+    hiCliff(214, PX1, 34, H + 2, rgb(146, 130, 112), 0.08f, p, seed + 21);
+    hiCrowns(PX0, 60, 22, 4, 6, 9, 9, rgb(80, 140, 80), 0.06f, p, seed + 22);
+    hiPines(220, PX1, 40, 18, 26, 12, rgb(46, 96, 66), 0.08f, p, seed + 23);
+    hiHouse(74, 124, H, 22, rgb(246, 240, 228), rgb(70, 118, 196), night, p, 0.06f, 401);
+    hiHouse(132, 176, H + 1, 20, rgb(240, 236, 226), rgb(76, 126, 176), night, p, 0.06f, 402);
+    for (int i = 0; i < 12; i++) { const float rx = 60 + i * 18 + rnd2(i, 1, seed) * 8;   /* rocks in the surf with spray */
+        blob(rx, H - 2, 6 + rnd2(i, 2, seed) * 5, 3.5f, lit(rgb(110, 100, 92), p, 0.08f), 1, 0.8f);
+        for (int k = 0; k < 4; k++) blob(rx - 4 + k * 3, H - 5 - k, 2.5f, 1.6f, lit(rgb(250, 252, 255), p, 0.05f), 0.6f, 0); }
+    hiFore(H, 4, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE && kind != K_SAND) {
+        for (int x = PX0; x < PX1; x++) blend(x, (int)(H + 1.5f * sinf(x * 0.09f)), mulc(rgb(255, 255, 255), p->tint), 0.7f);
+        for (int i = 0; i < 40; i++) { const float d = rnd2(i, 1, seed + 30), x = PX0 + rnd2(i, 2, seed + 30) * PW, y = H + 8 + d * 80; if (fabsf(x - 128) < 40) continue;
+            blob(x, y, 1.5f + d * 4, 1 + d * 2, lit(rgb(140, 130, 120), p, 0.05f), 1, 0.7f); }
+        for (int s2 = 0; s2 < 2; s2++) { const float bx = s2 ? 262 : -6, by = 186;   /* beach grass clumps */
+            for (int i = 0; i < 40; i++) { const float x = bx + (rnd2(i, 1, seed + s2) - 0.5f) * 40, l = 10 + rnd2(i, 2, seed + s2) * 18;
+                lineAA(x, by - rnd2(i, 3, seed + s2) * 8, x + (rnd2(i, 4, seed + s2) - 0.5f) * 14, by - l - 8, 0.8f, lit(mixc(rgb(150, 176, 90), rgb(196, 200, 120), rnd2(i, 5, seed + s2)), p, 0), 1); } }
+        for (int i = 0; i < 3; i++) { const float tx = 60 + i * 80, ty = H + 30 + i * 12;   /* tide pools */
+            blob(tx, ty, 14 + i * 3, 3 + i, lit(mixc(rgb(90, 150, 190), p->top, 0.4f), p, 0), 0.9f, 0);
+            blob(tx - 3, ty - 1, 6, 1, lit(rgb(236, 246, 255), p, 0), 0.5f, 0); }
+        hiBlades(H + 30, 90, rgb(130, 170, 80), p, seed + 15);
+    }
+    hiNight(night);
+}
+
+static void radioTower(float cx, float yb, int night, const Tod *p, float hz) {   /* the city's radio station: a tall block and its red and white mast */
+    const float w = 26, h = 54, yt = yb - h;
+    shadowEll(cx + w + 6, yb + 1.5f, 20, 3, 0.55f);
+    matRect(cx - w, yt, cx + w, yb, rgb(226, 222, 212), 1, p, hz, 501);
+    for (int r = 0; r < 6; r++) for (int c = 0; c < 6; c++) hiWindow(cx - w + 4 + c * 8.2f, yt + 5 + r * 8, 5, 4.5f, rgb(170, 170, 176), night, p, hz, 510 + r * 7 + c);
+    fillRect(cx - 7, yb - 10, cx + 7, yb, lit(rgb(110, 160, 200), p, hz), 1);
+    fillRect(cx - w - 1, yt - 3, cx + w + 1, yt, lit(rgb(150, 150, 160), p, hz), 1);
+    fillRect(cx - w + 6, yt - 9, cx + w - 6, yt - 3, lit(rgb(200, 196, 188), p, hz), 1);
+    const float mb = yt - 9, mt = 4;
+    for (int y = (int)mt; y < (int)mb; y++) {
+        const float t = (y - mt) / (mb - mt), half = 1.2f + t * 9;
+        const RGB c = ((int)(t * 9) & 1) ? rgb(244, 244, 240) : rgb(214, 56, 48);
+        fillRect(cx - half, (float)y, cx - half + 1.2f, (float)y + 1, lit(c, p, hz), 1); fillRect(cx + half - 1.2f, (float)y, cx + half, (float)y + 1, lit(shade(c, 0.85f), p, hz), 1);
+        if (((y - (int)mt) % 7) == 0) fillRect(cx - half, (float)y, cx + half, (float)y + 0.9f, lit(c, p, hz), 1);
+    }
+    for (int k = 0; k < 6; k++) { const float y0 = mt + k * 7 + 1, y1 = y0 + 7, h0 = 1.2f + (y0 - mt) / (mb - mt) * 9, h1 = 1.2f + (y1 - mt) / (mb - mt) * 9;
+        lineAA(cx - h0, y0, cx + h1, y1, 0.5f, lit(rgb(200, 200, 200), p, hz), 0.8f); lineAA(cx + h0, y0, cx - h1, y1, 0.5f, lit(rgb(200, 200, 200), p, hz), 0.8f); }
+    for (int k = 0; k < 3; k++) { const float y = mt + 8 + k * 12; blob(cx - 5 - k, y, 2.2f, 2.8f, lit(rgb(236, 236, 236), p, hz), 1, 0.6f); }   /* dishes */
+    fillRect(cx - 0.5f, 0, cx + 0.5f, mt, lit(rgb(220, 220, 220), p, hz), 1);
+    blob(cx, 1, night ? 3 : 1.4f, night ? 3 : 1.4f, rgb(255, 60, 50), 1, 0);
+}
+static void tower(float x0, float x1, float yt, float yb, RGB wall, RGB glass, int night, const Tod *p, float hz, u32 sd) {
+    matRect(x0, yt, x1, yb, wall, 1, p, hz, sd);
+    for (float y = yt + 3; y < yb - 4; y += 6) for (float x = x0 + 3; x < x1 - 4; x += 6) {
+        const RGB g = night && (hash2((int)x, (int)y, sd) & 3) ? rgb(255, 214, 140) : lit(mixc(glass, rgb(230, 240, 250), clampf(0.4f - (y - yt) / (yb - yt), 0, 0.4f)), p, hz);
+        fillRect(x, y, x + 3.5f, y + 3.5f, g, 1); }
+    fillRect(x0 - 1, yt - 2, x1 + 1, yt, lit(shade(wall, 0.8f), p, hz), 1);
+}
+static void paintGoldenrodHi(int kind, int tod, u32 seed) {   /* the big city: Radio Tower, the department store, the magnet train line, plazas */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 108;
+    hiSky(p, tod, H, seed, 2);
+    for (int i = 0; i < 12; i++) { const float x0 = PX0 + i * 28 + rnd2(i, 1, seed) * 8, w = 16 + rnd2(i, 2, seed) * 12, h = 30 + rnd2(i, 3, seed) * 40;   /* far skyline in haze */
+        tower(x0, x0 + w, H - 10 - h, H - 6, mixc(rgb(196, 202, 214), p->haze, 0.5f), rgb(150, 170, 196), night, p, 0.45f, seed + 600 + i); }
+    /* the magnet train line across the back with a train */
+    for (int x = PX0; x < PX1; x++) { fillRect((float)x, H - 34, (float)x + 1, H - 30, lit(rgb(200, 200, 206), p, 0.2f), 1); fillRect((float)x, H - 30, (float)x + 1, H - 29, lit(rgb(140, 140, 150), p, 0.2f), 1); }
+    for (int k = 0; k < 9; k++) { const float x = PX0 + 10 + k * 40; fillRect(x, H - 29, x + 4, H - 6, lit(rgb(186, 186, 194), p, 0.2f), 1); }
+    {   const float t0 = 170, ty = H - 34;
+        quadC(t0, ty, t0 + 120, ty, t0 + 120, ty - 9, t0 + 8, ty - 9, lit(rgb(246, 246, 246), p, 0.18f), 1);
+        quadC(t0 - 10, ty, t0, ty, t0 + 8, ty - 9, t0 + 2, ty - 6, lit(rgb(236, 236, 236), p, 0.18f), 1);
+        fillRect(t0 - 6, ty - 3.5f, t0 + 120, ty - 2.2f, lit(rgb(60, 110, 200), p, 0.18f), 1);
+        for (int k = 0; k < 12; k++) fillRect(t0 + 12 + k * 9, ty - 7.5f, t0 + 17 + k * 9, ty - 4.5f, night ? rgb(255, 226, 160) : lit(rgb(90, 110, 140), p, 0.18f), 1); }
+    /* department store */
+    tower(-26, 64, H - 72, H + 2, rgb(238, 228, 206), rgb(110, 150, 190), night, p, 0.06f, 620);
+    fillRect(-26, H - 76, 64, H - 70, lit(rgb(230, 120, 60), p, 0.06f), 1); fillRect(-20, H - 62, 58, H - 56, lit(rgb(250, 240, 220), p, 0.06f), 1);
+    fillRect(-26, H - 10, 64, H - 8, lit(rgb(210, 70, 60), p, 0.06f), 1);
+    for (int k = 0; k < 6; k++) quadC(-26 + k * 15, H - 8, -12 + k * 15, H - 8, -14 + k * 15, H - 4, -24 + k * 15, H - 4, lit(k & 1 ? rgb(250, 250, 250) : rgb(210, 70, 60), p, 0.06f), 1);   /* awning */
+    radioTower(130, H + 2, night, p, 0.05f);
+    tower(196, 300, H - 46, H + 2, rgb(214, 218, 226), rgb(90, 130, 180), night, p, 0.06f, 640);
+    hiFore(H, 1, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE) {
+        fountain(128, H + 30, 16, p, tod, seed + 670);
+        bench(44, H + 22, p, 0.03f); bench(214, H + 22, p, 0.03f);
+        for (int k = 0; k < 4; k++) streetLamp(20 + k * 72, H + 20 + (k & 1) * 4, 22, night, p, 0.04f);
+        for (int s = 0; s < 2; s++) { const float px = s ? 230 : 26, py = 160;   /* planters with flowers */
+            matRect(px - 22, py - 6, px + 22, py + 4, rgb(190, 180, 166), 2, p, 0, 650 + s);
+            hiCrowns(px - 20, px + 20, py - 9, 2, 4, 5, 5, rgb(70, 136, 70), 0, p, seed + 660 + s);
+            for (int i = 0; i < 22; i++) blob(px - 19 + rnd2(i, 1, seed + s) * 38, py - 12 + rnd2(i, 2, seed + s) * 6, 1.2f, 1.1f, lit(i % 3 ? rgb(250, 200, 60) : rgb(240, 90, 90), p, 0), 1, 0.6f); }
+        frameTree(-10, 192, 24, rgb(70, 136, 76), p, seed + 680); frameTree(268, 192, 24, rgb(64, 128, 72), p, seed + 681);
+    }
+    hiNight(night);
+}
+
+static void lighthouse(float cx, float yb, float h, int night, int tod, const Tod *p, float hz) {
+    const float yt = yb - h;
+    for (int y = (int)yt; y < (int)yb; y++) {
+        const float t = (y - yt) / h, half = 7 + t * 6;
+        for (int x = (int)(cx - half - 1); x <= (int)(cx + half + 1); x++) {
+            const float e = half - fabsf(x - cx); if (e <= 0) continue;
+            const float u = (x - cx) / half; RGB c = shade(rgb(246, 242, 232), 1.02f - (u + 1) * 0.16f);
+            if (((int)(t * 7) == 2 || (int)(t * 7) == 4) && fabsf(u) < 0.25f) c = lit(rgb(60, 90, 120), p, hz);
+            blend(x, y, lit(c, p, hz), clampf(e, 0, 1)); }
+    }
+    fillRect(cx - 10, yt - 2, cx + 10, yt + 1, lit(rgb(70, 90, 80), p, hz), 1);   /* gallery */
+    for (float x = cx - 10; x <= cx + 10; x += 2) fillRect(x, yt - 5, x + 0.5f, yt - 2, lit(rgb(60, 70, 70), p, hz), 1);
+    fillRect(cx - 10, yt - 5.5f, cx + 10, yt - 4.8f, lit(rgb(60, 70, 70), p, hz), 1);
+    fillRect(cx - 6, yt - 14, cx + 6, yt - 2, night ? rgb(255, 240, 170) : lit(rgb(170, 210, 230), p, hz), 1);
+    for (float x = cx - 6; x <= cx + 6; x += 4) fillRect(x, yt - 14, x + 0.8f, yt - 2, lit(rgb(60, 70, 70), p, hz), 1);
+    quadC(cx - 8, yt - 14, cx + 8, yt - 14, cx + 1, yt - 22, cx - 1, yt - 22, lit(rgb(70, 100, 86), p, hz), 1);
+    blob(cx, yt - 23, 1.4f, 1.4f, lit(rgb(200, 170, 80), p, hz), 1, 0.5f);
+    if (night || tod == 2) { for (int k = 0; k < 2; k++) { const float dir = k ? 1 : -1;
+        for (int i = 0; i < 120; i++) { const float x = cx + dir * i, half = 2 + i * 0.12f;
+            for (int y = (int)(yt - 8 - half); y <= (int)(yt - 8 + half); y++) blend((int)x, y, rgb(255, 240, 190), (night ? 0.22f : 0.1f) * (1 - i / 120.0f) * (1 - fabsf(y - (yt - 8)) / (half + 1))); } } }
+}
+static void ship(float x0, float wl, float w, int night, const Tod *p, float hz) {   /* a white passenger liner */
+    const float h = w * 0.16f;
+    quadC(x0, wl - h, x0 + w, wl - h, x0 + w - w * 0.06f, wl, x0 + w * 0.04f, wl, lit(rgb(244, 244, 244), p, hz), 1);
+    quadC(x0 - 6, wl - h - 2, x0 + 2, wl - h - 2, x0 + w * 0.04f, wl, x0, wl, lit(rgb(236, 236, 236), p, hz), 1);
+    fillRect(x0 + w * 0.04f, wl - 3, x0 + w - w * 0.06f, wl, lit(rgb(40, 70, 130), p, hz), 1);
+    for (float x = x0 + 6; x < x0 + w - 8; x += 5) blob(x, wl - h * 0.55f, 1, 1, night ? rgb(255, 220, 140) : lit(rgb(60, 80, 110), p, hz), 1, 0);
+    quadC(x0 + w * 0.18f, wl - h - 10, x0 + w * 0.78f, wl - h - 10, x0 + w * 0.82f, wl - h, x0 + w * 0.14f, wl - h, lit(rgb(250, 250, 250), p, hz), 1);
+    for (float x = x0 + w * 0.2f; x < x0 + w * 0.76f; x += 4) fillRect(x, wl - h - 7, x + 2.4f, wl - h - 4.5f, night ? rgb(255, 220, 140) : lit(rgb(60, 80, 110), p, hz), 1);
+    quadC(x0 + w * 0.42f, wl - h - 22, x0 + w * 0.54f, wl - h - 22, x0 + w * 0.56f, wl - h - 10, x0 + w * 0.4f, wl - h - 10, lit(rgb(230, 230, 232), p, hz), 1);
+    fillRect(x0 + w * 0.42f, wl - h - 22, x0 + w * 0.54f, wl - h - 18, lit(rgb(40, 90, 170), p, hz), 1);
+}
+static void paintOlivineHi(int kind, int tod, u32 seed) {   /* the port: the Lighthouse on its point, the liner at the pier, the harbour front */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 110;
+    hiSky(p, tod, H, seed, 1);
+    hiSea(70, H - 14, p, tod, seed + 9);
+    hiCliff(-40, 70, 60, H - 12, rgb(150, 136, 118), 0.1f, p, seed + 20);
+    hiCrowns(-30, 56, 60, 3, 4, 6, 7, rgb(86, 140, 86), 0.1f, p, seed + 21);
+    lighthouse(26, 62, 58, night, tod, p, 0.08f);
+    ship(150, H - 16, 150, night, p, 0.1f);
+    /* pier and harbour wall */
+    matRect(PX0, H - 14, PX1, H - 8, rgb(170, 164, 152), 2, p, 0.05f, 701);
+    for (int k = 0; k < 9; k++) { const float x = PX0 + 14 + k * 38; matRect(x - 2, H - 18, x + 2, H - 13, rgb(70, 70, 76), 1, p, 0.05f, 710 + k); }
+    hiHouse(64, 116, H - 8, 22, rgb(246, 240, 228), rgb(210, 90, 70), night, p, 0.05f, 720);
+    hiFore(H - 8, 1, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE && kind != K_SAND) {
+        for (int k = 0; k < 3; k++) streetLamp(40 + k * 100, H + 6 + (k & 1) * 6, 22, night, p, 0.04f);
+        for (int i = 0; i < 3; i++) { const float cx = 210 + i * 24, cy = H + 10;   /* crates */
+            matRect(cx - 8, cy - 9, cx + 8, cy, rgb(176, 130, 86), 0, p, 0.03f, 730 + i); shadowEll(cx + 6, cy + 1, 9, 1.6f, 0.5f); }
+        for (int i = 0; i < 2; i++) { const float rx = 70 + i * 120, ry = H + 30 + i * 10;   /* rope coils */
+            for (int k = 0; k < 4; k++) blob(rx, ry - k * 0.9f, 7 - k * 1.2f, 2.4f - k * 0.4f, lit(shade(rgb(200, 170, 120), 1 - k * 0.06f), p, 0), 1, 0.5f); }
+        bench(150, H + 40, p, 0.02f);
+        frameTree(-8, 192, 22, rgb(74, 138, 80), p, seed + 740); frameTree(266, 192, 22, rgb(66, 130, 74), p, seed + 741);
+    }
+    if (!night) for (int i = 0; i < 5; i++) { const float gx = 60 + rnd2(i, 1, seed) * 160, gy = 20 + rnd2(i, 2, seed) * 30, w = 3 + rnd2(i, 3, seed) * 2;   /* gulls */
+        lineAA(gx - w, gy - 1, gx, gy + 0.6f, 0.6f, lit(rgb(250, 250, 250), p, 0.1f), 1); lineAA(gx, gy + 0.6f, gx + w, gy - 1, 0.6f, lit(rgb(230, 230, 236), p, 0.1f), 1); }
+    hiNight(night);
+}
+
+static void maple(float x, float yb, float r, const Tod *p, float hz, u32 sd) {
+    fillRect(x - 1.4f, yb - r, x + 1.4f, yb, lit(rgb(90, 60, 44), p, hz), 1);
+    static const RGB m[3] = { { 0.86f, 0.3f, 0.18f }, { 0.94f, 0.55f, 0.2f }, { 0.92f, 0.76f, 0.26f } };
+    crown(x, yb - r * 1.6f, r, m[sd % 3], p, hz, sd); crown(x - r * 0.6f, yb - r * 1.2f, r * 0.7f, m[(sd + 1) % 3], p, hz, sd + 1);
+    shadowEll(x + r * 0.4f, yb + 0.5f, r * 0.9f, 1.6f, 0.5f);
+}
+static void paintEcruteakHi(int kind, int tod, u32 seed) {   /* the old town: Bell Tower on its hill, the Burned Tower, red maples, tile roofs */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 108;
+    hiSky(p, tod, H, seed, 3);
+    hiRidge(H, 78, 22, 0.012f, rgb(130, 140, 176), 0.1f, 0.55f, p, seed + 7);
+    hiRidge(H, 88, 14, 0.02f, rgb(150, 110, 80), 0.15f, 0.35f, p, seed + 8);
+    for (int i = 0; i < 40; i++) crown(PX0 + i * 8.4f + rnd2(i, 1, seed) * 5, 84 + rnd2(i, 2, seed) * 6, 6 + rnd2(i, 3, seed) * 4, i % 3 ? rgb(200, 90, 50) : rgb(220, 160, 60), p, 0.3f, seed + i);
+    {   static const float th[5] = { 16, 13, 11, 9.5f, 8 }, tw[5] = { 20, 17, 14.5f, 12, 10 }, rw[5] = { 32, 28, 24, 20, 17 };   /* Bell Tower */
+        hiPagoda(150, H - 18, 5, th, tw, rw, rgb(150, 70, 48), rgb(70, 86, 84), rgb(214, 176, 80), 0, night, p, 0.1f, 801); }
+    {   static const float th[2] = { 18, 14 }, tw[2] = { 24, 20 }, rw[2] = { 36, 30 };   /* Burned Tower */
+        hiPagoda(40, H - 2, 2, th, tw, rw, rgb(60, 44, 36), rgb(50, 50, 54), rgb(80, 60, 40), 1, night, p, 0.08f, 802);
+        for (int i = 0; i < 6; i++) blob(40 + i * 3 + sinf(i) * 2, H - 40 - i * 7, 3 + i, 2.5f + i * 0.7f, lit(rgb(150, 146, 146), p, 0.3f), 0.3f - i * 0.04f, 0.2f); }
+    hiTownHouse(196, 284, H + 2, 24, rgb(70, 72, 84), night, p, 0.05f, 803);
+    hiTownHouse(72, 112, H + 4, 20, rgb(70, 72, 84), night, p, 0.05f, 804);
+    maple(-18, H + 6, 12, p, 0.04f, 810); maple(124, H + 6, 9, p, 0.05f, 811); maple(186, H + 8, 10, p, 0.04f, 812);
+    hiFore(H, 5, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE) {
+        hiPath(H + 6, 128, 0, 8, 36, rgb(196, 176, 140), p, seed + 13);
+        toro(96, H + 30, 1.0f, night, p, 0.04f); toro(160, H + 30, 1.0f, night, p, 0.04f);
+        groundDots(H + 6, 260, rgb(220, 80, 40), rgb(240, 180, 60), 2.2f, p, seed + 32);
+        hiBlades(H, 160, rgb(150, 160, 80), p, seed + 15);
+        for (int i = 0; i < 7; i++) { crown(PX0 + 6 + i * 9, 186 - (i % 3) * 5, 12 + (i % 2) * 4, i & 1 ? rgb(200, 90, 50) : rgb(220, 150, 60), p, 0, seed + 200 + i); crown(PX1 - 6 - i * 9, 188 - (i % 3) * 5, 12 + (i & 1) * 4, i & 1 ? rgb(214, 120, 50) : rgb(190, 70, 46), p, 0, seed + 220 + i); }
+    }
+    if (!night) leavesWind(30, rgb(220, 80, 40), rgb(240, 170, 60), p, seed + 16);
+    hiNight(night);
+}
+
+static void paintMahoganyHi(int kind, int tod, u32 seed) {   /* mountain town: snowy peaks, pine woods, dark roofs */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 106;
+    hiSky(p, tod, H, seed, 3);
+    hiMountain(40, H - 8, 80, 110, rgb(130, 130, 150), 58, 0.35f, p, seed + 7);
+    hiMountain(230, H - 8, 92, 120, rgb(124, 124, 146), 52, 0.3f, p, seed + 8);
+    hiMountain(128, H - 6, 50, 90, rgb(116, 120, 132), 70, 0.4f, p, seed + 9);
+    hiPines(PX0, PX1, 98, 24, 40, 9, rgb(40, 80, 62), 0.25f, p, seed + 10);
+    hiTownHouse(-24, 52, H + 2, 24, rgb(56, 56, 68), night, p, 0.05f, 901);
+    hiTownHouse(170, 244, H + 2, 24, rgb(56, 56, 68), night, p, 0.05f, 902);
+    hiCentre(78, 140, H + 4, 24, 0, night, p, 0.05f, 903);
+    hiPines(244, PX1, H + 6, 34, 46, 14, rgb(36, 76, 58), 0.05f, p, seed + 11);
+    hiFore(H, 0, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE) {
+        hiPath(H + 4, 112, 20, 8, 40, rgb(190, 170, 130), p, seed + 13);
+        static const RGB fl[3] = { { 1, 1, 1 }, { 0.7f, 0.6f, 0.95f }, { 0.98f, 0.9f, 0.4f } };
+        hiFlowers(H, 1500, fl, 3, 28, 0.47f, p, seed + 14); hiBlades(H, 300, rgb(90, 156, 74), p, seed + 15);
+        conifer(14, 186, 70, rgb(40, 84, 62), p, 0, seed + 18); conifer(250, 190, 64, rgb(38, 80, 60), p, 0, seed + 19);
+        hiBushes(rgb(52, 110, 62), p, seed);
+    }
+    hiNight(night);
+}
+
+static void paintLakeOfRageHi(int kind, int tod, u32 seed) {   /* the great lake in the hills, pines all round */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 80;
+    const int onLake = kind == K_WATER || kind == K_LAKE;
+    hiSky(p, tod, H, seed, 2);
+    hiMountain(60, H, 46, 120, rgb(120, 132, 150), 30, 0.45f, p, seed + 7);
+    hiMountain(220, H, 40, 110, rgb(116, 128, 146), 36, 0.5f, p, seed + 8);
+    hiPines(PX0, PX1, H + 2, 14, 24, 6, rgb(44, 86, 66), 0.35f, p, seed + 9);
+    const float shore = onLake ? 192 : 140;
+    for (int y = (int)H + 2; y < (int)shore; y++) for (int x = PX0; x < PX1; x++) put(x, y, mulc(rgb(60, 110, 150), p->tint));
+    hiMirror(H + 2, shore, PX0, PX1, rgb(50, 100, 140), 0.25f, p, seed + 10);
+    for (int y = (int)H + 2; y < (int)H + 6; y++) for (int x = PX0; x < PX1; x++) blend(x, y, mulc(rgb(230, 236, 240), p->tint), 0.25f);   /* mist on the water */
+    if (!onLake) {
+        hiGround(shore, 0, p, seed);
+        for (int x = PX0; x < PX1; x++) blend(x, (int)(shore + 1.2f * sinf(x * 0.08f)), mulc(rgb(220, 230, 236), p->tint), 0.6f);
+        for (int i = 0; i < 80; i++) { const float x = PX0 + rnd2(i, 1, seed + 20) * PW, y = shore + rnd2(i, 2, seed + 20) * 6, l = 8 + rnd2(i, 3, seed + 20) * 10;   /* reeds */
+            lineAA(x, y, x + (rnd2(i, 4, seed + 20) - 0.5f) * 3, y - l, 0.7f, lit(rgb(110, 140, 70), p, 0.04f), 1);
+            if (i % 4 == 0) blob(x + 0.5f, y - l, 0.9f, 2, lit(rgb(110, 76, 50), p, 0.04f), 1, 0.4f); }
+        static const RGB fl[3] = { { 1, 1, 1 }, { 0.98f, 0.88f, 0.36f }, { 0.6f, 0.7f, 1.0f } };
+        hiFlowers(shore + 4, 1200, fl, 3, 28, 0.48f, p, seed + 14);
+        hiBlades(shore, 220, rgb(96, 164, 74), p, seed + 15); conifer(4, 190, 76, rgb(40, 84, 62), p, 0, seed + 18); hiBushes(rgb(60, 120, 66), p, seed);
+    }
+    hiNight(night);
+}
+
+static void paintBlackthornHi(int kind, int tod, u32 seed) {   /* the dragon city under grey cliffs: the gym hall, a waterfall, pines */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 106;
+    hiSky(p, tod, H, seed, 3);
+    hiMountain(128, H - 20, 70, 200, rgb(120, 120, 136), 40, 0.45f, p, seed + 6);
+    hiPines(PX0, PX1, H - 2, 18, 28, 8, rgb(44, 84, 66), 0.3f, p, seed + 5);
+    hiCliff(PX0, 70, 18, H, rgb(126, 122, 130), 0.06f, p, seed + 20);
+    hiCliff(190, PX1, 10, H, rgb(122, 118, 128), 0.06f, p, seed + 21);
+    hiFalls(40, 24, H - 4, 6, p, seed + 22);
+    hiPines(PX0, 60, 30, 14, 22, 10, rgb(44, 86, 66), 0.06f, p, seed + 23); hiPines(196, PX1, 24, 14, 22, 10, rgb(44, 86, 66), 0.06f, p, seed + 24);
+    {   const float x0 = 98, x1 = 224, yb = H + 2, yt = H - 30;   /* the gym: stone base, dark wooden hall, deep tile roof */
+        shadowEll(x1 + 6, yb + 2, 26, 3, 0.55f);
+        matRect(x0, yb - 10, x1, yb, rgb(150, 146, 140), 2, p, 0.05f, 1001);
+        matRect(x0 + 4, yt, x1 - 4, yb - 10, rgb(110, 70, 50), 0, p, 0.05f, 1002);
+        for (int k = 0; k <= 8; k++) fillRect(x0 + 4 + k * (x1 - x0 - 8) / 8 - 1, yt, x0 + 5 + k * (x1 - x0 - 8) / 8, yb - 10, lit(rgb(60, 36, 26), p, 0.05f), 1);
+        fillRect(150, yb - 22, 172, yb - 10, lit(rgb(40, 28, 22), p, 0.05f), 1);
+        eaveShade(x0 + 4, x1 - 4, yt, 4);
+        tileRoof((x0 + x1) * 0.5f, yt - 22, 30, yt + 3, (x1 - x0) * 0.5f + 10, 6, rgb(50, 54, 70), p, 0.05f);
+        toro(x0 - 4, yb, 1.0f, night, p, 0.05f); toro(x1 + 4, yb, 1.0f, night, p, 0.05f); }
+    hiTownHouse(-24, 50, H + 3, 22, rgb(60, 62, 76), night, p, 0.05f, 1003);
+    hiFore(H, 2, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE) {
+        hiPath(H + 2, 162, -30, 10, 44, rgb(176, 166, 150), p, seed + 13);
+        for (int i = 0; i < 26; i++) { const float d = rnd2(i, 1, seed + 30), x = PX0 + rnd2(i, 2, seed + 30) * PW, y = H + 8 + d * 80; if (fabsf(x - 128) < 40) continue;
+            shadowEll(x + 2, y + 1, 2 + d * 5, 1 + d, 0.5f); blob(x, y, 1.5f + d * 5, 1 + d * 2.5f, lit(rgb(140, 136, 130), p, 0.04f), 1, 0.7f); }
+        hiBlades(H, 200, rgb(100, 156, 80), p, seed + 15); hiBushes(rgb(58, 112, 64), p, seed);
+    }
+    hiNight(night);
+}
+
+static void paintMtSilverHi(int kind, int tod, u32 seed) {   /* the great mountain at the edge of Johto and Kanto */
+    const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3; const float H = 112;
+    hiSky(p, tod, H, seed, 0);
+    hiMountain(128, H - 10, 96, 200, rgb(118, 116, 128), 60, 0.2f, p, seed + 7);
+    hiMountain(-10, H - 6, 52, 90, rgb(110, 110, 124), 70, 0.35f, p, seed + 8);
+    hiMountain(270, H - 6, 58, 90, rgb(110, 110, 124), 66, 0.35f, p, seed + 9);
+    for (int y = 50; y < (int)H; y++) for (int x = PX0; x < PX1; x++) { const float m = fbm(x * 0.02f, y * 0.08f, seed + 10, 3);   /* cloud bands across the slopes */
+        blend(x, y, mulc(rgb(240, 244, 250), p->tint), clampf((m - 0.48f) * 2.2f, 0, 1) * 0.6f * (1 - fabsf((float)(y - 80)) / 34.0f)); }
+    hiPines(PX0, PX1, H, 16, 26, 8, rgb(40, 76, 62), 0.3f, p, seed + 11);
+    hiFore(H, 3, kind, p, tod, seed);
+    if (kind != K_WATER && kind != K_LAKE) {
+        for (int i = 0; i < 18; i++) { const float d = rnd2(i, 1, seed + 30), x = PX0 + rnd2(i, 2, seed + 30) * PW, y = H + 6 + d * 80;   /* rock showing through */
+            blob(x, y, 6 + d * 16, 1.5f + d * 3, lit(rgb(170, 166, 168), p, 0.05f), 0.3f, 0.2f); }
+        for (int i = 0; i < 26; i++) { const float d = rnd2(i, 3, seed + 31), x = PX0 + rnd2(i, 4, seed + 31) * PW, y = H + 8 + d * 80; if (fabsf(x - 128) < 40) continue;
+            shadowEll(x + 2, y + 1, 2 + d * 5, 1 + d, 0.5f); blob(x, y, 1.5f + d * 5, 1 + d * 2.5f, lit(rgb(120, 116, 120), p, 0.04f), 1, 0.7f); blob(x - d, y - 1.2f * d - 0.5f, 1 + d * 3, 0.6f + d, lit(rgb(246, 248, 255), p, 0), 1, 0.3f); }
+    }
+    for (int i = 0; i < 140; i++) { const int x = PX0 + (int)(rnd2(i, 1, seed + 40) * PW), y = (int)(rnd2(i, 2, seed + 40) * 192); blend(x, y, rgb(255, 255, 255), 0.75f); blend(x + 1, y, rgb(255, 255, 255), 0.4f); }   /* snow in the air */
+    hiNight(night);
+}
+
 static void paintPlace(int scene, int kind, int tod, u32 seed) {
+    switch (scene) {   /* the detailed painters (Dec 18) */
+    case S_NEWBARK: paintNewBarkHi(kind, tod, seed); return;
+    case S_CHERRY: paintCherrygroveHi(kind, tod, seed); return;
+    case S_VIOLET: paintVioletHi(kind, tod, seed); return;
+    case S_AZALEA: paintAzaleaHi(kind, tod, seed); return;
+    case S_CIANWOOD: paintCianwoodHi(kind, tod, seed); return;
+    case S_GOLDENROD: paintGoldenrodHi(kind, tod, seed); return;
+    case S_OLIVINE: paintOlivineHi(kind, tod, seed); return;
+    case S_ECRUTEAK: paintEcruteakHi(kind, tod, seed); return;
+    case S_MAHOGANY: paintMahoganyHi(kind, tod, seed); return;
+    case S_RAGE: paintLakeOfRageHi(kind, tod, seed); return;
+    case S_BLACKTHORN: paintBlackthornHi(kind, tod, seed); return;
+    case S_SILVER: paintMtSilverHi(kind, tod, seed); return;
+    default: break;
+    }
     const Tod pt = todPal(tod); const Tod *p = &pt; const int night = tod == 3;
     const int wet = kind == K_WATER || kind == K_LAKE || kind == K_SAND;
     const RGB hill = rgb(112, 136, 176), green = rgb(104, 164, 104), leaf = rgb(70, 140, 80), roofs[5] = { rgb(200, 78, 66), rgb(70, 112, 190), rgb(222, 142, 70), rgb(96, 150, 96), rgb(150, 90, 160) };
