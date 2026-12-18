@@ -500,6 +500,8 @@ static const struct { const char *key; int def; } kCfgDefaults[] = {
     { "weather_fx", 1 },
     /* 2026-12-17 3D look (render3ds.cpp row 93, g3soft.cpp stLatch): CLASSIC (0) is the old field depth; DEEP 1, POP 2. */
     { "stereo_look", 0 },
+    /* 2026-12-18 Battle area (render3ds.cpp row 170, battlearea.c, gpucomp.c, hook 0340): CAMERA (1) the real place from a low camera, ART (2) a drawn backdrop; OFF (0) is the game's own. */
+    { "battle_area", 0 },
 };
 /* The default a missing key gets: this table if it lists the key, else the caller's `def`. logring.c reports with it, so the two cannot drift. */
 int P3DS_CfgDefault(const char *key, int def) { for (unsigned i = 0; i < sizeof kCfgDefaults / sizeof kCfgDefaults[0]; i++) if (!strcmp(key, kCfgDefaults[i].key)) return kCfgDefaults[i].def; return def; }
