@@ -182,7 +182,7 @@ static const s32 SH[16] = { 8,8,16,8, 16,8,32,8, 32,16,32,8, 64,32,64,8 };
 /* [GPUC] reject detail (2026-10-27 fps thread): why alpha-blend frames stay on the CPU compositor (battles: 140 of 300 frames).
    Clause: 1 = any second target set while BG0 is the 3D layer (P3DS_GcEligible), 2 = a 2D layer drawn above something that is not a
    second target, 3 = ... above a layer that is itself a first target, 4 = backdrop is not a second target (GPU would blend where DS
-   draws opaque), 5 = the 3D layer itself is a blend first target. Keyed by BLDCNT, BLDALPHA, which BGs/OBJ are on and BG0=3D. */
+   draws opaque), 5 = the 3D layer itself is a blend first target, 6 = battle_area: a blend over the field picture whose EVA+EVB is not 16. Keyed by BLDCNT, BLDALPHA, which BGs/OBJ are on and BG0=3D. */
 typedef struct { u16 bl, alpha; u16 on; u8 clause, d3; u32 n; } RejE;
 static RejE rejT[12]; static unsigned rejOther;
 static void rejNote(u16 bl, u16 alpha, u32 dc, int clause) {
@@ -211,6 +211,7 @@ int P3DS_Gc3DBlendRejects(const u8 *regs) {
     if (!P3DS_GpuBlendCfg()) return (bl & 0x3F00) != 0 || ((bl & 0xC0) && (bl & 0x3F));
     return rejects3DBlend(regs, rg(regs, 0), bl);
 }
+static int capCand(u32 dc);   /* battle_area, below */
 /* 0 = this frame can be composed on the GPU; else a reason bit */
 int P3DS_GcEligible(const u8 *regs, const u16 *oam) {
     if (ready < 0) init();  /* reads gpu_blend */
@@ -228,7 +229,11 @@ int P3DS_GcEligible(const u8 *regs, const u16 *oam) {
         if ((c & 0x80) && (dc & (1u << 30))) return 64; }
     { const u16 bl = rh(regs, 0x50);
       if (P3DS_GcBlendOn) {
-          if (rejects3DBlend(regs, dc, bl)) { rejNote(bl, rh(regs, 0x52), dc, 1); return 128; }
+          if (rejects3DBlend(regs, dc, bl)) {
+              /* battle_area: a blend over the field picture is done exactly in tag mode (EVA+EVB = 16, 3D not a first target);
+                 P3DS_GcComposeA returns 0 if BG3 is not the field picture after all */
+              const u32 ea = rh(regs, 0x52) & 0x1F, eb = (rh(regs, 0x52) >> 8) & 0x1F;
+              if (!(capCand(dc) && (ea > 16 ? 16 : ea) + (eb > 16 ? 16 : eb) == 16 && !(bl & 1))) { rejNote(bl, rh(regs, 0x52), dc, 1); return 128; } }
       }
       else if ((bl & 0x3F00) || ((bl & 0xC0) && (bl & 0x3F))) return 128; }
     { const u16 mb = rh(regs, 0x6C); const unsigned m = mb >> 14; if ((m == 1 || m == 2) && (mb & 0x1F) && P3DS_FpsTweaks() < 3) return 256; }  /* fps_tweaks 3: applied in the readback pass of P3DS_GcComposeA */
@@ -309,9 +314,9 @@ static void quad(int slot, float x, float y, int hf, int vf) {
     v[0] = (GV){ x, y, u0, vt }; v[1] = (GV){ x, y + 8, u0, vb_ }; v[2] = (GV){ x1, y, u1, vt };
     v[3] = (GV){ x1, y, u1, vt }; v[4] = (GV){ x, y + 8, u0, vb_ }; v[5] = (GV){ x1, y + 8, u1, vb_ };
 }
-typedef struct { unsigned first, count; int is3d; int fx; } GB;  /* fx: 0 none, 1 alpha blend, 2 brighten, 3 darken (BLDCNT effect of this layer) */
-static GB bat[32]; static unsigned nb;
-static void batchBegin(int is3d, int fx) { if (nb && bat[nb - 1].is3d == is3d && !is3d && bat[nb - 1].fx == fx) return; bat[nb].first = nq; bat[nb].is3d = is3d; bat[nb].fx = fx; bat[nb].count = 0; nb++; }
+typedef struct { unsigned first, count; int is3d; int fx; int sec; } GB;  /* fx: 0 none, 1 alpha blend, 2 brighten, 3 darken (BLDCNT effect of this layer); is3d 2 = battle_area field picture; sec = layer is a blend second target */
+static GB bat[32]; static unsigned nb; static int gcSec;  /* gcSec: set before batchBegin */
+static void batchBegin(int is3d, int fx) { if (nb && bat[nb - 1].is3d == is3d && !is3d && bat[nb - 1].fx == fx && bat[nb - 1].sec == gcSec) return; bat[nb].first = nq; bat[nb].is3d = is3d; bat[nb].fx = fx; bat[nb].sec = gcSec; bat[nb].count = 0; nb++; }
 static void batchEnd(void) { bat[nb - 1].count = nq - bat[nb - 1].first; }
 
 /* per-frame memo per BG: map entry -> tile result (most map entries repeat, e.g. the blank tile) */
@@ -545,8 +550,122 @@ static u32 gcClearWord(const C3D_RenderTarget *tgt, u32 rgba) {
     }
     return rgba >> 8;
 }
+/* 2026-12-17 battle_area (L+R+Y > BATTLE > Battle area, default OFF; Nathan: "see the area we are in" in battle). The field's 3D,
+ * kept from the last overworld frames, is drawn where the game draws its battle background (BG3), so a battle shows the place it
+ * started in. Field: every 2nd composed frame the GPU copies the 3D layer (Native wide: the 400x240 field picture) into capTex
+ * (512x256, texel = DS pixel + (72,24)). First battle compose: one readback fills the wide sides (that frame's 3D side strips, else
+ * a mirror of the picture's edge) and makes P3DS_GcCapStrip for the wide battle strips (render3ds wideNative). In battle, while BG3
+ * holds what it held once the battle settled (hash of its map + tiles; move pictures change it), BG3 is drawn as 24 bands of
+ * capTex (right eye: same depth shift as BG3). A layer blended over it the GPU cannot copy with constants is blended exactly by
+ * "tag" mode: every pixel keeps its second-target weight in the target's alpha (needs EVA+EVB = 16, as every battle blend in run
+ * 1092). Frames the CPU draws keep the game's own background. Never touches the save. */
+extern int P3DS_InBattle; extern int P3DS_BattleAreaCfg(void);
+extern int G3G_NativeEyes; extern C3D_Tex *G3G_FieldTexture(int mid, int eye);
+static C3D_Tex capTex; static C3D_RenderTarget *capTgt; static int capOk = -1;
+static int capHave, capFull, capFin, capShowL, capTag; static unsigned capTick, capTaken; static u32 capTagB, capTagBd;
+static u32 capRef, capLastH; static unsigned capStable;
+int P3DS_GcCapTook, P3DS_GcCapSideOk, P3DS_GcCapShown, P3DS_GcCapDx, P3DS_GcCapStripOk; unsigned P3DS_GcCapGen;
+u32 P3DS_GcCapSide[64 * 192], P3DS_GcCapStrip[64 * 192];
+static unsigned capNArea, capNGame, capNCpu, capNTag, capNRej;
+#define CAP_UP_FLAGS (GX_TRANSFER_FLIP_VERT(1) | GX_TRANSFER_OUT_TILED(1) | GX_TRANSFER_RAW_COPY(0) | \
+    GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8) | GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO))
+static int capInit(void) {
+    if (capOk >= 0) return capOk;
+    capOk = 0;
+    if (!C3D_TexInit(&capTex, 512, 256, GPU_RGBA8)) { PSPNativeMemLog("[BATTLEBG] no memory for the field picture (512 KB): battle area off"); return 0; }
+    C3D_TexSetFilter(&capTex, GPU_NEAREST, GPU_NEAREST); C3D_TexSetWrap(&capTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+    memset(capTex.data, 0, 512 * 256 * 4); P3DS_DcFlush(capTex.data, 512 * 256 * 4);
+    capTgt = C3D_RenderTargetCreateFromTex(&capTex, GPU_TEXFACE_2D, 0, -1);
+    if (!capTgt) { C3D_TexDelete(&capTex); PSPNativeMemLog("[BATTLEBG] field picture target failed: battle area off"); return 0; }
+    capOk = 1; PSPNativeMemLog("[BATTLEBG] field picture ready (512x256)"); return 1;
+}
+/* in battle with the toggle on and a field picture kept (no hash yet) */
+static int capCand(u32 dc) {
+    return !gcEngineB && !gcTitleWide && P3DS_InBattle && !P3DS_InField && capOk == 1 && capHave && (dc & 0x800) && P3DS_BattleAreaCfg();
+}
+/* BG3's look: control bits, map blocks and a sample of its tiles (not its scroll or palette) */
+static u32 capBg3Hash(const u8 *regs, const u8 *bgv, u32 dc) {
+    const u16 cnt = rh(regs, 0xE);
+    const unsigned charb = ((cnt >> 2) & 15) * 0x4000 + ((dc >> 24) & 7) * 0x10000;
+    const unsigned mapb = ((cnt >> 8) & 31) * 0x800 + ((dc >> 27) & 7) * 0x10000;
+    const unsigned sz = cnt >> 14, blocks = ((sz & 1) ? 2u : 1u) * ((sz & 2) ? 2u : 1u);
+    u32 h = 2166136261u; h = (h ^ (cnt & 0xFFFCu)) * 16777619u; h = (h ^ ((dc >> 24) & 0x3F)) * 16777619u;
+    for (unsigned b = 0; b < blocks; b++) { const unsigned a = (mapb + b * 0x800) & 0x7F800;
+        const u32 *m = (const u32 *)(bgv + a); for (unsigned k = 0; k < 0x200; k++) h = (h ^ m[k]) * 16777619u; }
+    for (unsigned k = 0; k < 256; k++) h = (h ^ *(const u32 *)(bgv + ((charb + k * 128) & 0x7FFFC))) * 16777619u;
+    return h;
+}
+/* left eye: 1 = BG3 is the battle background (the field picture stands in for it), 0 = the game drew something else there */
+static int capTrack(const u8 *regs, const u8 *bgv, u32 dc) {
+    const u32 h = capBg3Hash(regs, bgv, dc);
+    if (h == capLastH) { if (capStable < 100000) capStable++; } else { capStable = 0; capLastH = h; }
+    if (!capRef && capStable >= 20) { capRef = h; PSPNativeMemLog("[BATTLEBG] battle background settled (%08lx): the field picture stands in for it", (unsigned long)h); }
+    else if (capRef && h != capRef && capStable >= 600) { capRef = h; PSPNativeMemLog("[BATTLEBG] BG3 kept a new picture for 600 frames (%08lx): field picture over it again", (unsigned long)h); }
+    return !capRef || h == capRef;
+}
+/* BG3 as 24 bands of the field picture, DS x -32..288 plus the right eye's BG3 shift (ground plane rows too) */
+static void capBands(void) {
+    const int rowOn = P3DS_GcRowSd >= 0 && P3DS_GcRowOn[3];
+    for (int r = 0; r < 24; r++) { if (nq >= MAXQ) { fail = 1; return; }
+        const int sy = r * 8;
+        const float s = (float)(P3DS_GcCapDx + (rowOn ? P3DS_BattleRowExtra(sy + 4, P3DS_GcRowSd) : 0));
+        const float x0 = -32.0f + s, x1 = 288.0f + s, y0 = (float)sy, y1 = (float)(sy + 8);
+        const float u0 = 40.0f / 512, u1 = 360.0f / 512, v0 = (24.0f + sy) / 256, v1 = (32.0f + sy) / 256;
+        GV *v = vb + nq * 6; nq++;
+        v[0] = (GV){ x0, y0, u0, v0 }; v[1] = (GV){ x0, y1, u0, v1 }; v[2] = (GV){ x1, y0, u1, v0 };
+        v[3] = (GV){ x1, y0, u1, v0 }; v[4] = (GV){ x0, y1, u0, v1 }; v[5] = (GV){ x1, y1, u1, v1 }; }
+}
+/* the field picture, queued after this frame's compose draws (its clear runs first, like every clear) */
+static void capDraw(unsigned q, int full, C3D_Tex *t3, u32 bd) {
+    C3D_RenderTargetClear(capTgt, C3D_CLEAR_ALL, bd | 0xFFu, 0);
+    C3D_FrameDrawOn(capTgt);
+    C3D_Mtx proj; Mtx_Ortho(&proj, -72.0f, 440.0f, -24.0f, 232.0f, 1.0f, -1.0f, true);  /* texel = DS pixel + (72,24), same convention as gcDrawAll */
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
+    C3D_TexEnv *env = C3D_GetTexEnv(0); C3D_TexEnvInit(env); C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, 0, 0); C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+    for (int k = 1; k < 6; k++) C3D_TexEnvInit(C3D_GetTexEnv(k));
+    C3D_AlphaTest(!full, GPU_GREATER, 0);   /* DS 3D layer: its empty pixels keep the backdrop */
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ZERO, GPU_ONE);   /* colour replaced, alpha stays 255 from the clear */
+    C3D_TexBind(0, full ? G3G_FieldTexture(0, 0) : t3);
+    C3D_DrawArrays(GPU_TRIANGLES, q * 6, 6);
+}
+/* first battle compose after a capture: fill the wide sides, make the wide battle strips */
+static void capFinish(void) {
+    capFin = 1; P3DS_GcCapStripOk = 0;
+    const u64 t0 = svcGetSystemTick();
+    u32 *buf = (u32 *)linearAlloc(512 * 256 * 4);
+    if (!buf) { PSPNativeMemLog("[BATTLEBG] no memory to finish the field picture: its wide sides stay as taken"); return; }
+    gcFrameBegin(); C3D_SyncDisplayTransfer((u32 *)capTex.data, GX_BUFFER_DIM(512, 256), buf, GX_BUFFER_DIM(512, 256), RB_FLAGS); P3DS_FrameEnd();
+    C3D_FrameBegin(0); C3D_FrameEnd(GX_CMDLIST_FLUSH); gpuBusy = 0;
+    P3DS_DcInval(buf, 512 * 256 * 4);
+    const int side = !capFull && P3DS_GcCapSideOk;
+    for (int y = 0; y < 192; y++) { u32 *row = buf + (y + 24) * 512;
+        if (!capFull) for (int j = 0; j < 32; j++) {
+            if (side) { row[40 + j] = P3DS_GcCapSide[y * 64 + j] | 0xFFu; row[328 + j] = P3DS_GcCapSide[y * 64 + 32 + j] | 0xFFu; }
+            else { row[71 - j] = row[72 + j]; row[328 + j] = row[327 - j]; } }
+        for (int j = 0; j < 32; j++) { P3DS_GcCapStrip[y * 64 + j] = row[40 + j] | 0xFFu; P3DS_GcCapStrip[y * 64 + 32 + j] = row[328 + j] | 0xFFu; } }
+    if (!capFull) {
+        for (int y = 24; y < 216; y++) { u32 *row = buf + y * 512; row[39] = row[40]; row[360] = row[359]; }
+        memcpy(buf + 23 * 512, buf + 24 * 512, 512 * 4); memcpy(buf + 216 * 512, buf + 215 * 512, 512 * 4);
+        P3DS_DcFlush(buf, 512 * 256 * 4);
+        C3D_FrameBegin(0); C3D_SyncDisplayTransfer(buf, GX_BUFFER_DIM(512, 256), (u32 *)capTex.data, GX_BUFFER_DIM(512, 256), CAP_UP_FLAGS); P3DS_FrameEnd();
+        C3D_FrameBegin(0); C3D_FrameEnd(GX_CMDLIST_FLUSH); gpuBusy = 0; }
+    linearFree(buf); P3DS_GcCapStripOk = 1; P3DS_GcCapGen++;
+    PSPNativeMemLog("[BATTLEBG] field picture finished for this battle (%s) in %u us", capFull ? "native wide picture" : side ? "sides from the 3D side strips" : "sides mirrored",
+                    (unsigned)((svcGetSystemTick() - t0) / 268));
+}
+/* every presented frame (render3ds): per-battle counts, logged when the battle ends */
+void P3DS_GcCapCount(int composed) {
+    static int lastB;
+    if (P3DS_InBattle && capHave && P3DS_BattleAreaCfg()) { if (P3DS_GcCapShown) capNArea++; else if (composed) capNGame++; else capNCpu++; }
+    if (P3DS_InBattle != lastB) {
+        if (lastB && (capNArea || capNGame || capNCpu))
+            PSPNativeMemLog("[BATTLEBG] battle over: field picture on %u frames, game's background on %u GPU frames (move pictures) and %u CPU frames, %u frames blended exactly, %u blends left to the CPU",
+                            capNArea, capNGame, capNCpu, capNTag, capNRej);
+        capNArea = capNGame = capNCpu = capNTag = capNRej = 0; lastB = P3DS_InBattle; }
+}
+
 static void gcDrawAll(C3D_RenderTarget *tgt, u32 bd, C3D_Tex *t3, unsigned q3, int b3, GV *vbuf, float width) {
-    if (!gcNoClear) C3D_RenderTargetClear(tgt, C3D_CLEAR_ALL, gcClearWord(tgt, gcExact ? (bd & ~0xFFu) : bd), 0);  /* gcExact: backdrop = alpha 0 */
+    if (!gcNoClear) C3D_RenderTargetClear(tgt, C3D_CLEAR_ALL, gcClearWord(tgt, gcExact ? (bd & ~0xFFu) : capTag ? ((bd & ~0xFFu) | capTagBd) : bd), 0);  /* gcExact: backdrop = alpha 0; capTag: backdrop's second-target weight */
     C3D_FrameDrawOn(tgt);
     C3D_BindProgram(&prog);
     C3D_Mtx proj; Mtx_Ortho(&proj, 0.0f, width, 0.0f, 256.0f, 1.0f, -1.0f, true);  /* DS y 0 -> clip -1 (= g3gpu convention, FLIP_VERT readback gives rows top-first) */
@@ -562,7 +681,11 @@ static void gcDrawAll(C3D_RenderTarget *tgt, u32 bd, C3D_Tex *t3, unsigned q3, i
     int curFx = 0;
     for (unsigned b = 0; b < nb && b < gcLim; b++) { if (!bat[b].is3d && !bat[b].count) continue;
         if (bat[b].fx != curFx) { curFx = bat[b].fx; if (gcExact && curFx == 1) setTag(); else setFx(curFx); }
-        if (bat[b].is3d) { C3D_TexBind(0, t3);
+        if (capTag) {   /* battle_area exact blend: out = src*(1-dstA) + dst*dstA for a blended layer; every layer writes its own weight */
+            C3D_BlendingColor((bat[b].sec ? capTagB : 0u) << 24);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, bat[b].fx == 1 ? GPU_ONE_MINUS_DST_ALPHA : GPU_ONE, bat[b].fx == 1 ? GPU_DST_ALPHA : GPU_ZERO, GPU_CONSTANT_ALPHA, GPU_ZERO); }
+        if (bat[b].is3d == 2) { C3D_TexBind(0, &capTex); C3D_DrawArrays(GPU_TRIANGLES, bat[b].first * 6, bat[b].count * 6); }
+        else if (bat[b].is3d) { C3D_TexBind(0, t3);
             if (b3) { C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA); C3D_DrawArrays(GPU_TRIANGLES, q3 * 6, 6); curFx = -1; }
             else C3D_DrawArrays(GPU_TRIANGLES, q3 * 6, 6); }
         else { C3D_TexBind(0, &atlas); C3D_DrawArrays(GPU_TRIANGLES, bat[b].first * 6, bat[b].count * 6); } }
@@ -626,6 +749,9 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
     P3DS_Crumb("gc-begin", 0);
     if (!init()) return 0;
     gcTitleWide=gcEngineB&&P3DS_TitleWideRequested;if(gcTitleWide&&!titleInit())return 0;
+    if (!gcEngineB && !fpEye) {   /* battle_area: a new battle looks for its background again; the field picture is finished once */
+        static int lastB; if (P3DS_InBattle != lastB) { lastB = P3DS_InBattle; if (lastB) { capRef = 0; capLastH = 0; capStable = 0; } }
+        if (lastB && capHave && !capFin && capOk == 1 && P3DS_BattleAreaCfg()) capFinish(); }
     const u64 t0 = svcGetSystemTick();
     /* a picture left on the GPU by the last compose is replaced now (its CPU buffer is written by this compose or the CPU fallback) */
     if (!fpEye) dfPend[0] = dfPend[1] = 0; else dfPend[1] = 0;
@@ -660,20 +786,31 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
     /* gpu_b_alpha (bAlphaN: P3DS_GcComposeB sent a mid alpha blend here): the blended BG is copied, not blended, by the GPU
        and blended exactly on readback (gcOutExact), which also handles "backdrop is not a second target" per pixel */
     const int bExact = gcEngineB && bAlphaN; unsigned fBat = 0;
+    /* battle_area: capS = BG3 is drawn from the field picture; relax1 = a blend P3DS_GcEligible let through only for tag mode */
+    const int capC = capCand(dc); int capS = 0;
+    if (capC) { if (!fpEye) capShowL = capTrack(regs, bgv, dc); capS = capShowL; } else if (!fpEye && !gcEngineB) capShowL = 0;
+    capTag = 0; capTagB = (blendB * 255 + 8) >> 4; capTagBd = (bl & 0x2000) ? capTagB : 0;
+    const int tagOk = blendA + blendB == 16, relax1 = capC && P3DS_GcBlendOn && rejects3DBlend(regs, dc, (u16)rh(regs, 0x50));
+    if (relax1 && !capS) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, 1); if (!fpEye) capNRej++; P3DS_GcCpuUs = (svcGetSystemTick() - t0) / 268; return 0; }
     for (int p = 3; p >= 0; p--) {
         for (int i = 3; i >= 0; i--) { if (!(dc & (0x100u << i)) || (rh(regs, 8 + i * 2) & 3) != (unsigned)p) continue;
             const int fx = (eff && (firstM & (1u << i))) ? (int)eff : 0;
             if (i == 0 && (dc & 8)) { if (fx == 1) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, 5); fail = 1; break; }
-                batchBegin(1, fx); bat[nb - 1].count = 6; has3d = 1; belowM |= 1; if (fx) usedFx = 1; continue; }
-            gcTileFx=exactB&&fx>=2; batchBegin(0, gcTileFx?0:fx); const unsigned q0 = nq; drawBG(regs, bgv, dc, i); batchEnd();
-            if (nq > q0) { if (fx == 1 && ((belowM & ~secondM) || (belowM & firstM) || (!(bl & 0x2000) && !bExact))) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, (belowM & ~secondM) ? 2 : (belowM & firstM) ? 3 : 4); fail = 1; break; }
+                gcSec = (int)(secondM & 1); batchBegin(1, fx); bat[nb - 1].count = 6; has3d = 1; belowM |= 1; if (fx) usedFx = 1; continue; }
+            const int capBg = capS && i == 3;
+            gcTileFx=exactB&&fx>=2; gcSec = (int)((secondM >> i) & 1); batchBegin(capBg ? 2 : 0, gcTileFx?0:fx); const unsigned q0 = nq; if (capBg) capBands(); else drawBG(regs, bgv, dc, i); batchEnd();
+            if (nq > q0) { const int bad = fx == 1 && ((belowM & ~secondM) || (belowM & firstM) || (!(bl & 0x2000) && !bExact) || relax1);
+                if (bad && capS && tagOk) capTag = 1;
+                else if (bad) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, capS ? 6 : (belowM & ~secondM) ? 2 : (belowM & firstM) ? 3 : 4); if (capS && !fpEye) capNRej++; fail = 1; break; }
                 if (fx == 1 && bExact) { if (gcTitleWide || bat[nb - 1].first != q0) { fail = 1; break; } gcExact = 1; fBat = nb - 1; }
                 belowM |= 1u << i; if (fx) usedFx = fx; } }
         if (fail) break;
-        if (dc & 0x1000) { const int fx = (eff && (firstM & 0x10)) ? (int)eff : 0; gcTileFx=exactB&&fx>=2; batchBegin(0, gcTileFx?0:fx); const unsigned q0 = nq; drawOBJ(oam, objv, dc, p); batchEnd();
+        if (dc & 0x1000) { const int fx = (eff && (firstM & 0x10)) ? (int)eff : 0; gcTileFx=exactB&&fx>=2; gcSec = (int)((secondM >> 4) & 1); batchBegin(0, gcTileFx?0:fx); const unsigned q0 = nq; drawOBJ(oam, objv, dc, p); batchEnd();
             /* a blended OBJ on engine B under gpu_b_alpha: the GPU blend could be one level off, so the CPU draws that frame */
             if (nq > q0) { if (fx == 1 && bExact) { fail = 1; break; }
-                if (fx == 1 && ((belowM & ~secondM) || (belowM & firstM) || !(bl & 0x2000))) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, (belowM & ~secondM) ? 2 : (belowM & firstM) ? 3 : 4); fail = 1; }
+                { const int bad = fx == 1 && ((belowM & ~secondM) || (belowM & firstM) || !(bl & 0x2000) || relax1);
+                  if (bad && capS && tagOk) capTag = 1;
+                  else if (bad) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, capS ? 6 : (belowM & ~secondM) ? 2 : (belowM & firstM) ? 3 : 4); if (capS && !fpEye) capNRej++; fail = 1; } }
                 belowM |= 0x10; if (fx) usedFx = fx; } }
         if (fail) break; }
     if (!fail && gcExact && !exInit()) fail = 1;   /* no memory for picture 1: the CPU draws these frames */
@@ -690,6 +827,18 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
         v[0] = (GV){ 0, 0, 0, vt }; v[1] = (GV){ 0, 192, 0, vbm }; v[2] = (GV){ 256, 0, 1, vt };
         v[3] = (GV){ 256, 0, 1, vt }; v[4] = (GV){ 0, 192, 0, vbm }; v[5] = (GV){ 256, 192, 1, vbm };
         conv3d(f3d); }
+    if (!gcEngineB && !fpEye) { P3DS_GcCapShown = capS; if (capTag) capNTag++; }
+    /* battle_area: overworld frame -> field picture (every 2nd frame, never during a fade) */
+    int capNow = 0; unsigned qc = q3;
+    if (!gcEngineB && !fpEye && has3d && P3DS_InField && !P3DS_InBattle && !gcTitleWide && P3DS_BattleAreaCfg()) {
+        const u16 mb0 = rh(regs, 0x6C);
+        const int fade = (((mb0 >> 14) == 1 || (mb0 >> 14) == 2) && (mb0 & 0x1F)) || (eff >= 2 && (firstM & 1) && blendY);
+        if (!fade && (++capTick & 1) && capInit()) capNow = G3G_NativeEyes > 0 ? 2 : 1;
+        if (capNow == 2) { if (nq >= MAXQ) capNow = 0; else {   /* the 400x240 field picture: screen (sx,sy) at (sx/512, (8+sy)/256) */
+            qc = nq; GV *v = vb + nq * 6; nq++;
+            const float x0 = -72, x1 = 328, y0 = -24, y1 = 216, u1 = 400.0f / 512, v0 = 8.0f / 256, v1 = 248.0f / 256;
+            v[0] = (GV){ x0, y0, 0, v0 }; v[1] = (GV){ x0, y1, 0, v1 }; v[2] = (GV){ x1, y0, u1, v0 };
+            v[3] = (GV){ x1, y0, u1, v0 }; v[4] = (GV){ x0, y1, 0, v1 }; v[5] = (GV){ x1, y1, u1, v1 }; } } }
     if (dirtyHi > dirtyLo) P3DS_DcFlush((u8 *)atlas.data + dirtyLo, dirtyHi - dirtyLo);
     P3DS_DcFlush(vb, nq * 6 * sizeof(GV));
     P3DS_GcQuads = nq;
@@ -705,7 +854,7 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
     const int direct = P3DS_GcDeferOut && !gcExact && (!fpEye || dfEye) &&
                        !(((mbr >> 14) == 1 || (mbr >> 14) == 2) && (mbr & 0x1F));
     C3D_RenderTarget *const midTarget = direct && has3d && !gcTitleWide &&
-                                       !gcEngineB && mid3d && midOut ? gcMidTarget(dfEye) : NULL;
+                                       !gcEngineB && !capTag && mid3d && midOut ? gcMidTarget(dfEye) : NULL;   /* RGB8: no alpha for tag mode */
     P3DS_Crumb("gc-draw", 0);
     { const u64 tb = svcGetSystemTick(); gcFrameBegin(); P3DS_GcBeginUs = (unsigned)((svcGetSystemTick() - tb) / 268); }
     gpuBusy = 0;
@@ -717,6 +866,8 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
         gcLim = fBat; gcDrawAll(rtX, bd, t3cur, q3, b3, vb, 256.0f); gcLim = ~0u; gcNoClear = 1;
         C3D_SyncDisplayTransfer((u32 *)rtTexX.data, GX_BUFFER_DIM(256, 256), rbX, GX_BUFFER_DIM(256, 256), RB_FLAGS); }
     gcDrawAll(tgt, bd, t3cur, q3, b3, vb, gcTitleWide ? 512.0f : 256.0f); gcNoClear = 0;
+    if (capNow) { capDraw(qc, capNow == 2, t3cur, col8(bgpal[0])); capHave = 1; capFull = capNow == 2; capFin = 0; P3DS_GcCapTook = 1;
+        if (capTaken++ % 1800 == 0) PSPNativeMemLog("[BATTLEBG] field picture taken (%s, %u so far)", capFull ? "native wide" : "3D layer", capTaken); }
     if (midTarget) {
         const u64 started = svcGetSystemTick();
         gcDrawAll(midTarget, bd, mid3d, q3, b3, vb, 256.0f);

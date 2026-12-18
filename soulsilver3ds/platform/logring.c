@@ -190,6 +190,7 @@ static UseEnt useTab[] = {
     { "dexnav_searches", "[DEXNAV] search started", 0 }, { "dexnav_spawns", "[DEXNAV] spawn ", 0 }, { "dexnav_chains", "[DEXNAV] chain ", 0 }, /* ss3ds 0313 */
     { "wild_mix_tables", "[WILDMIX] map ", 0 }, /* ss3ds 0320 */
     { "stereo_look", "[STEREO] look ", 0 }, /* 3D look DEEP/POP: map switched on, or 300-frame summary */
+    { "battle_area_battles", "[BATTLEBG] battle over", 0 }, /* Battle area: one line per battle with the field picture counts (gpucomp.c) */
     { "g3_xfcache", "[G3XF] ", 0 }, { "g3_prof", "[G3PROF] 60f ", 0 }, { "g3_wake", "[G3THR] g3_wake=", 0 }, { "g3_thr_check", "[G3THR] snap mismatch", 0 }, { "g3_fastxform", "[G3XF] g3_fastxform=", 0 }, { "g3_thr_texfence", "[G3THR] texfence:", 0 }, { "g3_thr_texsafe", "[G3THR] tex flash", 0 }, { "g3_stereo_share", "[G3STER] ", 0 }, { "present_pace", "[PACE] ", 0 }, { "g3_front_ov", "[FRONT] ", 0 }, { "g3_stereo_gpu", "[G3STER] g3_stereo_gpu=", 0 }, { "g3_front_bg", "[FRONT] g3_front_bg=", 0 },
 };
 #define NUSE ((int)(sizeof useTab / sizeof useTab[0]))
@@ -234,6 +235,7 @@ static const CfgEnt cfgTab[] = {
     { "dexnav", 1, 0 },
     { "wild_mix", 0, 0 }, /* ss3ds 0320 */
     { "stereo_look", 0, 0 }, /* 3D look: 0 CLASSIC, 1 DEEP, 2 POP (g3soft.cpp stLatch) */
+    { "battle_area", 0, 0 }, /* Battle area: 0 OFF, 1 ON (gpucomp.c, render3ds.cpp row 170) */
     /* read by this build but missing from this list until the Dec 17 sweep (run 1092 log tagged some UNLISTED) */
     { "ach_toasts", 1, 0 }, { "audio_ceiling", 14000, 0 }, { "fps_leanflush", 0, 0 }, { "g3_batchcull", 1, 0 }, { "g3_guardclip", 0, 0 }, { "gc_direct", 1, 0 },
     { "menu_grey_unsupported", 1, 0 }, { "panel_handles", 1, 0 }, { "panel_live", 0, 0 }, { "pokewalker_trace", 0, 0 }, { "save_backup_bg", 1, 0 }, { "slot2", 0, 0 },
