@@ -575,6 +575,9 @@ battle_area=0      L+R+Y > BATTLE > Battle area. Press B to save. (2026-12-18, h
   Slowpoke Well, Ruins of Alph and its chambers, towers, Burned Tower,
   Lake of Rage, National Park, Safari Zone, Mt. Silver summit, autumn
   (Bellchime Trail), cliffs, big city, old town (Ecruteak), harbor towns.
+  Outdoors, each Johto and Kanto town and most routes get their own
+  backdrop with their landmarks (Sprout Tower, Radio Tower, Bell Tower,
+  Lighthouse, Silph Co., Cinnabar's volcano and more, 50 places).
   OFF (0, default): the game's own battle background.
   Platforms, Pokemon, HP boxes and move pictures stay the game's own. Gym,
   Elite Four and Frontier rooms keep the game's art. Frames the CPU still
