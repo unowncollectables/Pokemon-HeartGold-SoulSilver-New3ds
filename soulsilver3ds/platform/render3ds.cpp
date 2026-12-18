@@ -1172,9 +1172,9 @@ extern "C" int P3DS_NativeEdges(u32*tex,int fading){
  return out.dirty;
 }
 /* battle_area (gpucomp.c) */
-extern "C" {extern int P3DS_GcCapTook,P3DS_GcCapSideOk,P3DS_GcCapShown,P3DS_GcCapDx,P3DS_GcCapStripOk;extern unsigned P3DS_GcCapGen;extern u32 P3DS_GcCapSide[64*192],P3DS_GcCapStrip[64*192];void P3DS_GcCapCount(int);}
+extern "C" {extern int P3DS_GcCapShown,P3DS_GcCapDx,P3DS_GcCapStripOk;extern unsigned P3DS_GcCapGen;extern u32 P3DS_GcCapStrip[64*192];void P3DS_GcCapCount(int);int P3DS_BaCamGrabNow(void);void P3DS_BaCamGrabCpu(const u32*,const u32*);int P3DS_GcCamGrabNative(void);}
 static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static unsigned wnRestores;static void wideNative(){const u64 t0=svcGetSystemTick();
- const bool capW=P3DS_GcCapShown&&P3DS_GcCapStripOk;  /* battle_area: the centre shows the field picture on BG3, so the strips do too */
+ const bool capW=P3DS_GcCapShown&&P3DS_GcCapStripOk;  /* battle_area: the centre shows the battle area picture on BG3, so the strips do too */
  const u8*R=(const u8*)PSPNative_GfxRegisters;const u32 dc=*(const u32*)R;const unsigned mode=dc&7;
  const u8*vram=GPU::VRAMFlat_ABG;const u16*pal=(const u16*)GPU::Palette;const u8*ext=GPU::VRAMFlat_ABGExtPal;
  struct L{int on,prio,bpp8,w,h,extSlot,clamp;unsigned charb,mapb,hofs,vofs;u8 per[64][2];u8 src[64][2];};static L Ly[4];int order[4],no=0;
@@ -1621,7 +1621,7 @@ static const MItem mItems[]={
  /* 2026-12-17 (hook 0331): no Hall of Fame gate, so "Skip HoF gate" and "Preview unlock" are retired: rows kept so the indices stay put, in no tab, mobile_pc_dev is ignored */
  {"MOBILE PC DEV","mobile_pc_dev",2,{"OFF","ON"}},
  /* 2026-12-17 battle_area (gpucomp.c): the retired "Preview unlock" row; the field's 3D stands in for the battle background. Default OFF. */
- {"BATTLE AREA","battle_area",2,{"OFF","ON"}},
+ {"BATTLE AREA","battle_area",3,{"OFF","CAMERA","ART"}},
  /* 2026-11-22 visual Slot 2 prototype: GBA SLOT button on the continue menu. Default OFF. Never writes a save. */
  {"GBA SLOT","slot2",2,{"OFF","ON"}},
  /* 2026-11-25 Black 2 battle sprites (hook 0298, b2sprites.c): animated Black 2 / White 2 sprites for every battler, from
@@ -1662,7 +1662,7 @@ enum{kStereoLookItem=93};static_assert(kStereoLookItem==kWirelessItem,"3D look r
 static int stereoLookV=-1;extern "C" int P3DS_StereoLookCfg(void){if(stereoLookV<0){int v=P3DS_CfgInt("stereo_look",0);stereoLookV=v<0||v>2?0:v;PSPNativeMemLog("[STEREO] stereo_look=%d (0 CLASSIC, 1 DEEP, 2 POP)",stereoLookV);}return stereoLookV;}
 enum{kBattleAreaItem=MENU_N-8};static_assert(kBattleAreaItem==kMobilePcPreviewItem,"Battle area reuses the retired PREVIEW MOBILE PC row");
 /* battle_area 0 OFF (default) / 1 ON: read by gpucomp.c every compose (field picture, battle background); live from the menu */
-static int battleAreaV=-1;extern "C" int P3DS_BattleAreaCfg(void){if(battleAreaV<0){battleAreaV=P3DS_CfgInt("battle_area",0)!=0;PSPNativeMemLog("[BATTLEBG] battle_area=%d",battleAreaV);}return battleAreaV;}
+static int battleAreaV=-1;extern "C" int P3DS_BattleAreaCfg(void){if(battleAreaV<0){{const int v=P3DS_CfgInt("battle_area",0);battleAreaV=v>=0&&v<=2?v:0;}PSPNativeMemLog("[BATTLEBG] battle_area=%d",battleAreaV);}return battleAreaV;}
 enum{kBAlphaItem=77};static_assert(kBAlphaItem==kWCpuItem,"Battle menu on GPU reuses the retired CPU 3D W-frames row");extern "C" {int P3DS_GcBAlphaCfg(void);void P3DS_GcBAlphaSet(int);} /* gpucomp.c gpu_b_alpha */extern "C" {int P3DS_DexNavCfg(void);void P3DS_DexNavSetCfg(int);void P3DS_DexNavTap(int);} /* ss3ds_dexnav.h (hook 0313) */
 extern "C" {extern volatile int P3DS_AudioGainV,P3DS_AudioLimiterV,P3DS_AudioStallFadeV;void P3DS_SetAudioGain(int);void P3DS_SetAudioLimiter(int);void P3DS_SetAudioStallFade(int);}
 static const int kVolGain[7]={4,5,6,7,8,9,10};
@@ -1820,7 +1820,7 @@ static void menuSet(int i,int v){
  if(i==kB2Item){P3DS_B2SetCfg(v);BLINV;return;}
  if(i==kSlot2Item){P3DS_Slot2SetCfg(v);BLINV;return;}
  if(i==kMobilePcItem){P3DS_MobilePcSetCfg(v);BLINV;return;}
- if(i==kBattleAreaItem){battleAreaV=v!=0;P3DS_CfgWrite(mItems[i].key,battleAreaV);PSPNativeMemLog("[BATTLEBG] battle_area=%d from settings (live; the field picture is taken in the overworld)",battleAreaV);return;}
+ if(i==kBattleAreaItem){battleAreaV=v>=0&&v<=2?v:0;P3DS_CfgWrite(mItems[i].key,battleAreaV);PSPNativeMemLog("[BATTLEBG] battle_area=%d from settings (live from the next battle)",battleAreaV);return;}
  if(i==kMobilePcDevItem)return; /* retired 2026-12-17, in no tab */
  if(i==kGtsPickerItem){P3DS_CfgWrite("gts_picker",v);return;}
  if(i==kSharpGameItem){sharpGameV=v!=0;P3DS_CfgWrite("sharp_game_text",sharpGameV);PSPNativeMemLog("[GTEXT] sharp_game_text=%d from settings (applies at once)",sharpGameV);return;}
@@ -2063,7 +2063,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {kFps60AreaItem,"60 fps battles","Extra in-between 3D pictures in battles. Game logic stays at its own speed. Default OFF."},
      {kBAlphaItem,"Battle menu on GPU","Draws the see-through battle menu on the touch screen with the GPU instead of the CPU, which saves about 12 ms per frame in battle. Same colours as the CPU, pixel for pixel. OFF uses the CPU. Default ON."},
      {kDexNavItem,"DexNav search","Pokedex finder card on the JOHTO map: tap SEARCH and that Pokemon steps out where it lives. Sneak up (no running or biking close by), battle or catch it to build a chain: better shiny odds, perfect IVs and egg moves. Chain kept in dexnav.txt, never the save."},
-     {kBattleAreaItem,"Battle area","The place you were standing shows behind battles instead of the game's battle background. Platforms and move pictures stay. Needs a moment in the overworld first. Default OFF."},
+     {kBattleAreaItem,"Battle area","Experimental. CAMERA: the real place behind you, from a low camera (taken while the screen is black). ART: a backdrop drawn for the place and time of day. Platforms and move pictures stay. Gym and Frontier rooms keep the game's art. Default OFF."},
      {kB2Item,"Black 2 sprites","Every Pokemon uses its animated Black 2 / White 2 sprite, in battle and on the summary and other big pictures. Needs b2sprites.bin (builder: tick Black 2 sprites). Battles switch at the next battle. Default OFF."}}},
  {14,{{23,"Reusable TMs","TMs are not used up when you teach a move."},
      {50,"Field moves w/o HM","Field moves like Cut and Surf work without a Pokemon that knows them."},
@@ -3405,10 +3405,8 @@ static int PresentFrame(bool){
   {static int lastAct=-1;if((int)act!=lastAct){lastAct=act;PSPNativeMemLog("[WIDE] active=%d (cfg %d field %d mode %d 3Dbg0 %d)",(int)act,wideCfg,P3DS_InField,mode,(int)((dc&0x108)==0x108));}}
   {const u64 tds=svcGetSystemTick();G3G_DirectStrips();pfT[PF_DSTRIP]+=svcGetSystemTick()-tds;}/* gpu_direct3d wide: convert this frame's side strips from the readback G3G_End queued */
   P3DS_WideStrip[0]=act&&G3G_Wide&&G3G_StripValid>=1?G3G_Strip[0]:nullptr;P3DS_WideStrip[1]=act&&G3G_Wide&&G3G_StripValid>=2?G3G_Strip[1]:nullptr;
-  if(P3DS_GcCapTook){/* battle_area: this frame's field picture also keeps the pure 3D side strips (empty pixels = backdrop) */
-   P3DS_GcCapTook=0;P3DS_GcCapSideOk=P3DS_WideStrip[0]!=nullptr;
-   if(P3DS_GcCapSideOk){const u16 bp=*(const u16*)GPU::Palette;const u32 r=bp&31,g=(bp>>5)&31,b=(bp>>10)&31;const u32 bdc=(((r<<3)|(r>>2))<<24)|(((g<<3)|(g>>2))<<16)|(((b<<3)|(b>>2))<<8)|0xFF;
-    for(int k=0;k<64*192;k++){const u32 c=G3G_Strip[0][k];P3DS_GcCapSide[k]=(c&0xFF)?(c|0xFF):bdc;}}}
+  if(P3DS_BaCamGrabNow()){/* battle_area CAMERA (hook 0340): this hidden black frame's 3D layer is the battle camera picture; empty pixels become sky in battlearea.c */
+   if(G3G_NativeEyes>0)P3DS_GcCamGrabNative();else{G3G_DirectResolve();P3DS_BaCamGrabCpu(GPU3D::NativeFrame,P3DS_WideStrip[0]);}}
   if(act&&P3DS_WideStrip[0]){/* window-aware 3D strips (see winEdge): rows where the DS hides BG0 (the 3D) at the edge get the backdrop; rows where a black BG covers the edge (edgeBgBlack) go black */
    const u16 bp=*(const u16*)GPU::Palette;const u32 r=bp&31,g=(bp>>5)&31,b=(bp>>10)&31;const u32 bdc=(((r<<3)|(r>>2))<<24)|(((g<<3)|(g>>2))<<16)|(((b<<3)|(b>>2))<<8)|0xFF;
    static u32 wcp[2][64*192];bool cp=false;unsigned rows=0;for(int y=0;y<192;y++)for(int side=0;side<2;side++){const bool hid=!(winEdge(y,side)&1);if(!hid&&!edgeBgBlack(y,side))continue;rows++;

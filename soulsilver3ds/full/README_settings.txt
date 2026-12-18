@@ -562,13 +562,20 @@ daily_tasks=1  (2026-12-08, Settings > Play > Daily tasks, hook 0312 + platform 
   Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
   the weekend of each weekly season bring a toast on entering a town, confetti, summer/New Year night fireworks, and limited-time guest Pokemon among the
   visible wilds and town residents. Logs [SHOP] [PARTNER] [EVENT] [TOWNLIFE].
-battle_area=0      L+R+Y > BATTLE > Battle area. Press B to save. (2026-12-17, platform only)
-  ON (1): the place you were standing shows behind battles instead of the
-  game's battle background. Platforms, Pokemon, HP boxes and move pictures
-  stay the game's own. Walk around in the overworld for a moment first (the
-  picture is taken there). Frames the CPU still draws keep the game's
-  background. Uses 512 KB of memory while on. Never writes the save.
-  OFF (0, default): the game's own battle background. Changes apply at once.
+battle_area=0      L+R+Y > BATTLE > Battle area. Press B to save. (2026-12-18, hook 0340)
+  A backdrop for the place you are in, behind battles. Experimental.
+  CAMERA (1): while the screen is black just before a battle, the game
+  waits up to 8 more frames and draws the map and buildings from a low
+  camera behind you, looking north (no people or Pokemon). That picture is
+  the battle's backdrop; it is also saved as battle_area_camera.bmp here.
+  ART (2): a backdrop drawn for the kind of place (grass, path, forest,
+  town, mountain, snow, water, beach, puddles, cave, indoors) and the time
+  of day (morning, day, evening, night).
+  OFF (0, default): the game's own battle background.
+  Platforms, Pokemon, HP boxes and move pictures stay the game's own. Gym,
+  Elite Four and Frontier rooms keep the game's art. Frames the CPU still
+  draws keep the game's background. Uses up to 1 MB of memory while on.
+  Never writes the save. Applies from the next battle.
   Log: [BATTLEBG]. Reuses the retired PREVIEW MOBILE PC row (170).
 stereo_look=0      L+R+Y > LOOK > 3D look. Press B to save. (2026-12-17)
   Overworld 3D depth with the 3D slider up. CLASSIC (0, default): the old
