@@ -1,0 +1,407 @@
+From aefe918d1cb4640bda94c3d17185c63f2d16a04d Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Sat, 19 Dec 2026 18:20:09 +0000
+Subject: [PATCH] ss3ds 0321: Wild mix Pokemon in the map finder and DexNav
+ lists
+
+Hook 0321 (after 0320): rewrites the Wild mix block as v2 with the choice split out
+(SS3DS_WildMixPick, same picks as v1) and adds SS3DS_WildMixMap, which the finder's
+one-time ROM read (0083/0209/0286 in field_control.c) uses to add each map's Wild mix
+species with time of day and slot chance. The lists are read again when Wild mix is
+turned on or off or after the Hall of Fame. Read-only, nothing in the save.
+---
+ scripts/ss3ds_hooks.d/0321_wildmix_finder.py | 369 +++++++++++++++++++
+ scripts/ss3ds_hooks.d/0321_wildmix_finder.sh |   5 +
+ 2 files changed, 374 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0321_wildmix_finder.py
+ create mode 100644 scripts/ss3ds_hooks.d/0321_wildmix_finder.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0321_wildmix_finder.py b/scripts/ss3ds_hooks.d/0321_wildmix_finder.py
+new file mode 100644
+index 0000000..c56065e
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0321_wildmix_finder.py
+@@ -0,0 +1,369 @@
++#!/usr/bin/env python3
++"""ss3ds 0321: Wild mix Pokemon in the map finder and DexNav lists (needs 0320, 0083/0084/0209/0286).
++  encounter_check.c  rewrites 0320's SS3DS-WILDMIX block as v2 (0320 puts v1 back first on every build, so this runs every
++                     build too). Same table and the same choice, only split: SS3DS_WildMixPick() makes the choice from a map
++                     and its slots alone, SS3DS_WildMix() (battles, Sweet Scent, visible wild Pokemon, DexNav search) calls
++                     it as before, and SS3DS_WildMixMap() tells the map finder what Wild mix puts in one map's tables.
++  field_control.c    the finder's one-time ROM read (0083 build, 0209 times, 0286 chances) also adds the Wild mix species of
++                     each map, with the time of day and the chance of the slot they take (that slot's chance moves from the
++                     game's Pokemon to the new one). The lists are read again when Wild mix is turned on or off or after the
++                     Hall of Fame, so the wild list, CAUGHT count, the pins, "where to catch" and the DexNav chip all match.
++Read-only: nothing is written to the save. With Wild mix OFF the lists are exactly the game's own.
++Idempotent ('SS3DS 0321' in field_control.c; the v2 block in encounter_check.c)."""
++import sys
++
++def die(msg):
++    sys.exit('0321_wildmix_finder: %s, skipped' % msg)
++
++# ---------------------------------------------------------------- encounter_check.c
++p = 'src/field/encounter_check.c'
++s = open(p).read()
++BEGIN = '/* SS3DS-WILDMIX-BEGIN'
++END = '/* SS3DS-WILDMIX-END */\n'
++CUT = '// kind: 0 grass (12 slots), 1 surfing (5), 2 fishing (5, rod = the game\'s rod type).'
++if BEGIN not in s or END not in s:
++    die('hook 0320 block not in %s' % p)
++a = s.index(BEGIN)
++b = s.index(END, a) + len(END)
++block = s[a:b]
++if block.startswith(BEGIN + ' v1 '):
++    if block.count(CUT) != 1:
++        die('0320 block v1 has changed (no split point)')
++    head = block[:block.index(CUT)].replace(BEGIN + ' v1 ', BEGIN + ' v2 ', 1)
++    tail = r'''// 0321: the slots Wild mix may use, rarest first: grass 0-1 swarm and 2-5 radio never, surf 0 swarm never
++static const s8 sSS3DS_WildMixTryLand[] = { 11, 10, 9, 8, 7, 6 };
++static const s8 sSS3DS_WildMixTrySurf[] = { 4, 3, 2 };
++static const s8 sSS3DS_WildMixTryFish[] = { 4, 3 };
++
++// 0321: the choice itself, from the map and its slots alone (no game state), so battles and the map finder agree.
++// kind 0 grass (12 slots), 1 surfing (5), 2 Good or Super Rod (5); tod = TIMEOFDAY_WILD_*. out[i] = the Gen 3/4 Pokemon for
++// slot i, 0 = the game's own stays. Returns the place type, or -1 when Wild mix leaves this table alone (indoor map that is
++// not a cave, Safari Zone, Unown or empty slots).
++static int SS3DS_WildMixPick(u32 mapId, int late, int tod, int kind, const EncounterSlot *slots, u16 *out, int *usedOut) {
++    static const u8 landRate[12] = { 20, 20, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1 };
++    static const u8 surfRate[5] = { 60, 30, 5, 4, 1 };
++    static const u8 fishRate[5] = { 40, 30, 15, 10, 5 };
++    const u8 *rate;
++    const s8 *tries;
++    int n, ntries, budget, used = 0, biome;
++    for (int i = 0; i < 12; i++) {
++        out[i] = 0;
++    }
++    *usedOut = 0;
++    if (kind < 0 || kind > 2 || slots == NULL) {
++        return -1;
++    }
++    if (mapId >= MAP_SAFARI_ZONE_01 && mapId <= MAP_SAFARI_ZONE_14) {
++        return -1; // the Safari Zone has its own areas
++    }
++    int cave = MapHeader_IsCave(mapId) ? 1 : 0;
++    if (!cave && !MapHeader_IsOutdoors(mapId)) {
++        return -1; // towers, houses, gyms
++    }
++    if (kind == 0) {
++        n = 12, rate = landRate, tries = sSS3DS_WildMixTryLand, ntries = NELEMS(sSS3DS_WildMixTryLand), budget = late ? 15 : 10;
++    } else if (kind == 1) {
++        n = 5, rate = surfRate, tries = sSS3DS_WildMixTrySurf, ntries = NELEMS(sSS3DS_WildMixTrySurf), budget = late ? 10 : 5;
++    } else {
++        n = 5, rate = fishRate, tries = sSS3DS_WildMixTryFish, ntries = NELEMS(sSS3DS_WildMixTryFish), budget = late ? 15 : 5;
++    }
++    for (int i = 0; i < n; i++) {
++        if (slots[i].species == SPECIES_NONE || slots[i].species == SPECIES_UNOWN) {
++            return -1;
++        }
++    }
++    if (kind == 0) {
++        int ice = 0, rocky = 0, forest = 0;
++        for (int i = 0; i < n; i++) {
++            int sp = slots[i].species;
++            if (SS3DS_WildMixHasType(sp, TYPE_ICE)) {
++                ice += rate[i];
++            }
++            if (SS3DS_WildMixHasType(sp, TYPE_ROCK) || SS3DS_WildMixHasType(sp, TYPE_GROUND) || SS3DS_WildMixHasType(sp, TYPE_FIGHTING) || SS3DS_WildMixHasType(sp, TYPE_STEEL)) {
++                rocky += rate[i];
++            }
++            if (SS3DS_WildMixHasType(sp, TYPE_BUG) || SS3DS_WildMixHasType(sp, TYPE_GRASS)) {
++                forest += rate[i];
++            }
++        }
++        if (cave) {
++            biome = ice > 0 ? SS3DS_WM_ICECAVE : SS3DS_WM_CAVE;
++        } else if (ice >= 10) {
++            biome = SS3DS_WM_SNOW;
++        } else if (rocky >= 30 && rocky >= forest) {
++            biome = SS3DS_WM_ROCKY;
++        } else if (forest >= 30) {
++            biome = SS3DS_WM_FOREST;
++        } else {
++            biome = SS3DS_WM_FIELD;
++        }
++    } else {
++        int sea = 0;
++        for (int i = 0; i < n; i++) {
++            sea |= SS3DS_WildMixSea(slots[i].species);
++        }
++        biome = kind == 1 ? (sea ? SS3DS_WM_SURF_SEA : SS3DS_WM_SURF_FRESH) : (sea ? SS3DS_WM_FISH_SEA : SS3DS_WM_FISH_FRESH);
++    }
++    // the Pokemon of this place type that may appear now
++    u8 pool[24];
++    int np = 0;
++    int todBit = tod == TIMEOFDAY_WILD_MORN ? 1 : (tod == TIMEOFDAY_WILD_DAY ? 2 : 4);
++    for (int i = sSS3DS_WildMixStart[biome]; i < sSS3DS_WildMixStart[biome + 1] && np < (int)NELEMS(pool); i++) {
++        int f = sSS3DS_WildMixMons[i].flags;
++        if ((f & 8) && !late) {
++            continue;
++        }
++        if ((f & 7) && !(f & todBit)) {
++            continue;
++        }
++        pool[np++] = (u8)(i - sSS3DS_WildMixStart[biome]);
++    }
++    u8 taken[24] = { 0 };
++    u8 gone[12] = { 0 };
++    for (int t = 0; t < ntries && np > 0; t++) {
++        int s = tries[t];
++        if (used + rate[s] > budget) {
++            continue;
++        }
++        int keep = 0; // its Pokemon also appears in a slot that stays
++        for (int j = 0; j < n; j++) {
++            if (j != s && !gone[j] && slots[j].species == slots[s].species) {
++                keep = 1;
++            }
++        }
++        if (!keep) {
++            continue;
++        }
++        u32 h = (mapId + 1) * 2654435761u ^ (u32)(s * 40503 + kind * 977 + 12345);
++        h ^= h >> 15;
++        int pick = (int)(h % (u32)np), tries2 = 0;
++        while (taken[pick] && tries2 < np) {
++            pick = (pick + 1) % np;
++            tries2++;
++        }
++        if (taken[pick]) {
++            continue;
++        }
++        taken[pick] = 1;
++        const SS3DS_WildMixMon *m = &sSS3DS_WildMixMons[sSS3DS_WildMixStart[biome] + pool[pick]];
++        int lv = slots[s].minLevel > 0 ? slots[s].minLevel : slots[s].maxLevel;
++        int sp = m->species;
++        if (m->lv1 && lv >= m->lv1) {
++            sp = m->sp1;
++        }
++        if (m->lv2 && lv >= m->lv2) {
++            sp = m->sp2;
++        }
++        out[s] = (u16)sp;
++        gone[s] = 1;
++        used += rate[s];
++    }
++    *usedOut = used;
++    return biome;
++}
++
++// kind: 0 grass (12 slots), 1 surfing (5), 2 fishing (5, rod = the game's rod type). Called right after the game filled
++// the table, so the result is the same for a battle, Sweet Scent, a visible wild Pokemon and DexNav.
++static void SS3DS_WildMix(FieldSystem *fieldSystem, int kind, EncounterSlot *slots, int rod) {
++    static u32 sKey[3];
++    static u16 sSpecies[3][12];
++    static u8 sValid[3];
++    int n;
++    if (kind < 0 || kind > 2 || slots == NULL || fieldSystem == NULL || !P3DS_WildMixCfg()) {
++        return;
++    }
++    if (kind == 2 && rod != ROD_TYPE_GOOD && rod != ROD_TYPE_SUPER) {
++        return;
++    }
++    SaveVarsFlags *flags = Save_VarsFlags_Get(fieldSystem->saveData);
++    if (Save_VarsFlags_CheckSafariSysFlag(flags) || Save_VarsFlags_CheckBugContestFlag(flags)) {
++        return;
++    }
++    u32 mapId = fieldSystem->location->mapId;
++    if (!MapHeader_IsCave(mapId) && !MapHeader_IsOutdoors(mapId)) {
++        return; // towers, houses, gyms
++    }
++    int late = CheckGameClearFlag(flags) ? 1 : 0;
++    int tod = GF_RTC_GetTimeOfDayWildParam();
++    n = kind == 0 ? 12 : 5;
++    u32 key = mapId * 2654435761u + (u32)(tod * 7 + late * 3 + rod * 17 + 1);
++    for (int i = 0; i < n; i++) {
++        if (slots[i].species == SPECIES_NONE || slots[i].species == SPECIES_UNOWN) {
++            return;
++        }
++        key = key * 31u + slots[i].species * 131u + slots[i].minLevel * 7u + slots[i].maxLevel;
++    }
++    if (!sValid[kind] || sKey[kind] != key) {
++        int used;
++        int biome = SS3DS_WildMixPick(mapId, late, tod, kind, slots, sSpecies[kind], &used);
++        sKey[kind] = key;
++        sValid[kind] = 1;
++        if (biome >= 0) {
++            const s8 *tries = kind == 0 ? sSS3DS_WildMixTryLand : (kind == 1 ? sSS3DS_WildMixTrySurf : sSS3DS_WildMixTryFish);
++            int ntries = kind == 0 ? NELEMS(sSS3DS_WildMixTryLand) : (kind == 1 ? NELEMS(sSS3DS_WildMixTrySurf) : NELEMS(sSS3DS_WildMixTryFish));
++            int ls[6] = { 0 }, lsp[6] = { 0 }; // slot > species, rarest slot first
++            for (int t = 0; t < ntries; t++) {
++                ls[t] = tries[t];
++                lsp[t] = sSpecies[kind][tries[t]];
++            }
++            PSPNativeMemLog("[WILDMIX] map %u %s %s late %d tod %d: %d>%d %d>%d %d>%d %d>%d %d>%d %d>%d (%d%%)",
++                (unsigned)mapId, kind == 0 ? "grass" : (kind == 1 ? "surf" : "fish"), sSS3DS_WildMixName[biome], late, tod,
++                ls[0], lsp[0], ls[1], lsp[1], ls[2], lsp[2], ls[3], lsp[3], ls[4], lsp[4], ls[5], lsp[5], used);
++        }
++    }
++    for (int i = 0; i < n; i++) {
++        if (sSpecies[kind][i]) {
++            slots[i].species = sSpecies[kind][i];
++        }
++    }
++}
++
++// 0321: what Wild mix puts in one map's own tables (no swarm, radio or night fishing), for the map finder and DexNav lists.
++// land[t] for t = morning, day, night; 0 = the slot keeps the game's Pokemon. Returns how many slots change.
++int SS3DS_WildMixMap(u32 mapId, const EncounterData *enc, int late, u16 land[3][12], u16 surf[12], u16 good[12], u16 sup[12]) {
++    static const int tods[3] = { TIMEOFDAY_WILD_MORN, TIMEOFDAY_WILD_DAY, TIMEOFDAY_WILD_NITE };
++    EncounterSlot slots[NUM_ENCOUNTERS_LAND];
++    int used, changed = 0;
++    for (int i = 0; i < 12; i++) {
++        land[0][i] = land[1][i] = land[2][i] = surf[i] = good[i] = sup[i] = 0;
++    }
++    if (enc == NULL) {
++        return 0;
++    }
++    if (enc->encounterRate_walking) {
++        for (int t = 0; t < 3; t++) {
++            const u16 *sp = t == 0 ? enc->landSlots.species_morn : (t == 1 ? enc->landSlots.species_day : enc->landSlots.species_nite);
++            for (int i = 0; i < NUM_ENCOUNTERS_LAND; i++) {
++                slots[i].species = sp[i];
++                slots[i].minLevel = slots[i].maxLevel = enc->landSlots.levels[i];
++            }
++            SS3DS_WildMixPick(mapId, late, tods[t], 0, slots, land[t], &used);
++        }
++    }
++    for (int k = 1; k <= 3; k++) {
++        const EncounterDataSlot *src = k == 1 ? enc->surfSlots : (k == 2 ? enc->goodRodSlots : enc->superRodSlots);
++        u16 *dst = k == 1 ? surf : (k == 2 ? good : sup);
++        if (!(k == 1 ? enc->encounterRate_surfing : (k == 2 ? enc->encounterRate_goodRod : enc->encounterRate_superRod))) {
++            continue;
++        }
++        for (int i = 0; i < NUM_ENCOUNTERS_SURF; i++) {
++            slots[i].species = src[i].species;
++            slots[i].maxLevel = src[i].level_max;
++            slots[i].minLevel = src[i].level_min;
++        }
++        SS3DS_WildMixPick(mapId, late, TIMEOFDAY_WILD_DAY, k == 1 ? 1 : 2, slots, dst, &used);
++    }
++    for (int i = 0; i < 12; i++) {
++        changed += (land[0][i] != 0) + (land[1][i] != 0) + (land[2][i] != 0) + (surf[i] != 0) + (good[i] != 0) + (sup[i] != 0);
++    }
++    return changed;
++}
++/* SS3DS-WILDMIX-END */
++'''
++    s = s[:a] + head + tail + s[b:]
++    open(p, 'w').write(s)
++    print('0321_wildmix_finder: %s hooked (block v2)' % p)
++elif not block.startswith(BEGIN + ' v2 '):
++    die('0320 block has an unknown version')
++
++# ---------------------------------------------------------------- field_control.c
++p = 'src/field/field_control.c'
++s = open(p).read()
++if 'SS3DS 0321' in s:
++    sys.exit(0)
++for need in ('SS3DS 0083 r16', 'SS3DS 0084', 'SS3DS 0209', 'SS3DS 0286'):
++    if need not in s:
++        die('%s is not in %s' % (need, p))
++
++def sub1(s, old, new):
++    if s.count(old) != 1:
++        die('anchor not found exactly once in %s: %r' % (p, old[:70]))
++    return s.replace(old, new)
++
++helper = r'''/* SS3DS 0321: Wild mix Pokemon in the finder lists (read-only). sPsMix = 0 off, 1 on, 2 on after the Hall of Fame. */
++extern int SS3DS_WildMixMap(u32 mapId, const EncounterData *enc, int late, u16 land[3][12], u16 surf[12], u16 good[12], u16 sup[12]);
++extern int P3DS_WildMixCfg(void);
++extern int P3DS_PsRtN;
++extern int P3DS_PsRtTake(int loc, int sp, int mth, int pct);
++BOOL CheckGameClearFlag(SaveVarsFlags *state);
++static int sPsMix, sPsMixAdded, sPsMixPlaces;
++static u16 sPsMixLand[3][12], sPsMixSurf[12], sPsMixGood[12], sPsMixSuper[12];
++static void SS3DS_PsMixRead(u32 mapId) {
++    if (sPsMix) {
++        SS3DS_WildMixMap(mapId, &sPsEnc, sPsMix == 2, sPsMixLand, sPsMixSurf, sPsMixGood, sPsMixSuper);
++    }
++}
++// one slot that Wild mix fills: the new Pokemon joins the location's list, at that time of day, and takes over the slot's
++// chance (the finder's own per-slot numbers, as 0286 counts them)
++static void SS3DS_PsMixSlot(int loc, int from, int to, int mth, int pct) {
++    from &= 0x3FF;
++    if (!to || to == from) {
++        return;
++    }
++    if (!(sPsSp[loc][to >> 3] & (1 << (to & 7)))) {
++        sPsMixAdded++;
++    }
++    sPsTmCur = mth <= 2 ? mth : 3;
++    SS3DS_PsSp(loc, (u16)to);
++    sPsTmCur = 3;
++    P3DS_PsRtTake(loc, from, mth, pct);
++    P3DS_PsRtAdd(loc, to, mth, pct);
++}
++static void SS3DS_PsMix(int loc) {
++    static const u8 land[12] = { 12, 12, 10, 10, 10, 10, 5, 5, 4, 4, 1, 1 };
++    static const u8 surf[5] = { 60, 30, 5, 4, 1 };
++    static const u8 rod[5] = { 40, 40, 15, 4, 1 };
++    int k, any = 0;
++    if (!sPsMix) {
++        return;
++    }
++    if (sPsEnc.encounterRate_walking) for (k = 0; k < NUM_ENCOUNTERS_LAND && k < 12; k++) {
++        any |= sPsMixLand[0][k] | sPsMixLand[1][k] | sPsMixLand[2][k];
++        SS3DS_PsMixSlot(loc, sPsEnc.landSlots.species_morn[k], sPsMixLand[0][k], 0, land[k]);
++        SS3DS_PsMixSlot(loc, sPsEnc.landSlots.species_day[k], sPsMixLand[1][k], 1, land[k]);
++        SS3DS_PsMixSlot(loc, sPsEnc.landSlots.species_nite[k], sPsMixLand[2][k], 2, land[k]);
++    }
++    for (k = 0; k < NUM_ENCOUNTERS_SURF && k < 5; k++) {
++        any |= sPsMixSurf[k] | sPsMixGood[k] | sPsMixSuper[k];
++        if (sPsEnc.encounterRate_surfing) SS3DS_PsMixSlot(loc, sPsEnc.surfSlots[k].species, sPsMixSurf[k], 3, surf[k]);
++        if (sPsEnc.encounterRate_goodRod) SS3DS_PsMixSlot(loc, sPsEnc.goodRodSlots[k].species, sPsMixGood[k], 6, rod[k]);
++        if (sPsEnc.encounterRate_superRod) SS3DS_PsMixSlot(loc, sPsEnc.superRodSlots[k].species, sPsMixSuper[k], 7, rod[k]);
++    }
++    if (any) {
++        sPsMixPlaces++;
++    }
++}
++'''
++s = sub1(s, 'static void SS3DS_PsBuild(void) {\n', helper + 'static void SS3DS_PsBuild(void) {\n')
++s = sub1(s, '            WildEncounters_ReadFromNarc(&sPsEnc, m);\n',
++         '            WildEncounters_ReadFromNarc(&sPsEnc, m);\n            SS3DS_PsMixRead((u32)m); /* SS3DS 0321 */\n')
++s = sub1(s, '                SS3DS_PsRates(i); /* SS3DS 0286 */\n',
++         '                SS3DS_PsRates(i); /* SS3DS 0286 */\n                SS3DS_PsMix(i); /* SS3DS 0321 */\n')
++old = ('    if (!P3DS_PsKBuilt) {\n'
++       '        P3DS_PsKBuilt = 1;\n'
++       '        SS3DS_PsBuild();\n'
++       '    }\n')
++new = ('    {   /* SS3DS 0321: read the lists again when Wild mix is turned on or off, or the Hall of Fame adds its later ones.\n'
++       '           P3DS_PsKBuilt: 0 not read yet, 1 game only, 2 with Wild mix, 3 with Wild mix after the Hall of Fame. */\n'
++       '        int want = P3DS_WildMixCfg() ? (CheckGameClearFlag(Save_VarsFlags_Get(fieldSystem->saveData)) ? 3 : 2) : 1;\n'
++       '        if (P3DS_PsKBuilt != want) {\n'
++       '            int again = P3DS_PsKBuilt != 0;\n'
++       '            if (again) {\n'
++       '                memset(sPsSp, 0, sizeof(sPsSp));\n'
++       '                memset(P3DS_PsTm, 0, sizeof(P3DS_PsTm));\n'
++       '                P3DS_PsRtN = 0;\n'
++       '                sPsN = 0;\n'
++       '                sPsLastMap = -1;\n'
++       '            }\n'
++       '            P3DS_PsKBuilt = want;\n'
++       '            sPsMix = want - 1 > 0 ? want - 1 : 0;\n'
++       '            sPsMixAdded = sPsMixPlaces = 0;\n'
++       '            SS3DS_PsBuild();\n'
++       '            PSPNativeMemLog("[WILDMIX] finder lists %s: wild mix %s%s, %d new list entries in %d places", again ? "read again" : "read",\n'
++       '                sPsMix ? "on" : "off", sPsMix == 2 ? " (after the Hall of Fame)" : "", sPsMixAdded, sPsMixPlaces);\n'
++       '        }\n'
++       '    }\n')
++s = sub1(s, old, new)
++s += '\n/* SS3DS 0321 done: Wild mix Pokemon added to the finder lists by SS3DS_PsBuild */\n'
++open(p, 'w').write(s)
++print('0321_wildmix_finder: field_control.c hooked')
+diff --git a/scripts/ss3ds_hooks.d/0321_wildmix_finder.sh b/scripts/ss3ds_hooks.d/0321_wildmix_finder.sh
+new file mode 100644
+index 0000000..2dc6104
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0321_wildmix_finder.sh
+@@ -0,0 +1,5 @@
++# ss3ds 0321: Wild mix Pokemon in the map finder and DexNav lists (after 0320; 0083/0084/0209/0286 build the lists).
++# Not fatal: without it Wild mix still works in battle, the lists just show the game's own Pokemon.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0321_wildmix_finder.py" && bash rebuild_game_object.sh src/field/encounter_check.c field__encounter_check.o 2 && bash rebuild_game_object.sh src/field/field_control.c field__field_control.o 1); then
++  log "ss3ds 0321 wild mix finder hook skipped (see message above); the map finder and DexNav list only the game's own Pokemon"
++fi
+-- 
+2.43.0
+
