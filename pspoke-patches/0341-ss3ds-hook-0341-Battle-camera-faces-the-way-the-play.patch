@@ -1,0 +1,193 @@
+From 3367a4aa0e6dc5ab8d04a8e0d28c86083aafb440 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Sat, 19 Dec 2026 18:30:00 +0000
+Subject: [PATCH] ss3ds: hook 0341 Battle camera faces the way the player faces
+ (fieldmap_native.c)
+
+Settings > DEBUG "Battle area" CAMERA (port side in soulsilver3ds/platform/battlearea.c). Hook 0340's battle camera always looked north from behind the player; this changes only those camera lines in fieldmap_native.c: the pose comes from P3DS_BattleCamDraw2 (adds the height of the point looked at), the camera stands behind the player and looks the way the player faces (a trainer battle starts with the player turned to the trainer), and the port is told the direction for its log. It also walks back from the player tile by tile with the game's own collision check (sub_020548C0, the one field_control.c uses for the facing tile) and, at the first tile the player could not walk onto, stops the camera half a tile in front of it and raises it by half the distance saved, so a wall, tree or cliff behind the player no longer fills the picture; the port gets the result through P3DS_BattleCamPlaced for its log. Needs 0340; if it cannot be applied or does not compile, fieldmap_native.c is put back as 0340 left it and the camera keeps 0340's north view. Never writes the save. Optional hook, logs when skipped. Not compiled or run on device.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../ss3ds_hooks.d/0341_battlecam_facing.py    |  86 ++++++++++++++++++
+ .../ss3ds_hooks.d/0341_battlecam_facing.sh    |  13 +++
+ .../0341_battlecam_facing.cpython-313.pyc     | Bin 0 -> 5602 bytes
+ 3 files changed, 99 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0341_battlecam_facing.py
+ create mode 100755 scripts/ss3ds_hooks.d/0341_battlecam_facing.sh
+ create mode 100644 scripts/ss3ds_hooks.d/__pycache__/0341_battlecam_facing.cpython-313.pyc
+
+diff --git a/scripts/ss3ds_hooks.d/0341_battlecam_facing.py b/scripts/ss3ds_hooks.d/0341_battlecam_facing.py
+new file mode 100755
+index 0000000..74d055c
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0341_battlecam_facing.py
+@@ -0,0 +1,86 @@
++#!/usr/bin/env python3
++"""ss3ds 0341: Battle area CAMERA looks the way the player faces (port side in soulsilver3ds/platform/battlearea.c).
++
++Nathan, 2026-12-19, after testing CAMERA: "if we improved this alot could actually be awesome". Hook 0340's battle camera always
++stood south of the player and looked north, so a cliff or a house just north filled the picture. This hook changes only the
++camera lines that 0340 put into fieldmap_native.c ($P, pspoke's linked field file):
++
++  SS3DS_BattleCamFrame  asks the port for the pose with P3DS_BattleCamDraw2 (8 values: 0340's five plus the height of the
++                        point the camera looks at), reads the player's facing (pret PlayerAvatar_GetFacingDirection: north 0,
++                        south 1, west 2, east 3; a trainer battle starts with the player turned to the trainer), tells the
++                        port (P3DS_BattleCamFacing, for the log), and puts the camera behind the player looking that way.
++                        Walls: it walks back from the player's tile, one tile at a time, up to the camera's distance; at the
++                        first tile the player could not walk onto (pret sub_020548C0: the tile's collision bit, as the game
++                        checks the tile in front of you), the camera stops half a tile short and rises by half of the
++                        distance it lost, so a house, tree or cliff right behind you does not fill the picture. The distance
++                        and height used go to the port (P3DS_BattleCamPlaced, for the log).
++
++Needs 0340 applied first (its text is matched exactly). If it cannot be applied, the camera keeps 0340's north view and the
++log says "north (hook 0341 missing)". Never touches the save. Idempotent ('SS3DS 0341').
++"""
++import os
++import sys
++
++TAG = 'SS3DS 0341'
++
++
++def sub1(s, old, new, what):
++    if s.count(old) != 1:
++        sys.exit('0341_battlecam_facing: %s: expected text found %d times (skipped): %s' % (what, s.count(old), old[:70].replace('\n', ' / ')))
++    return s.replace(old, new)
++
++
++def fieldmap(p):
++    s = open(p).read()
++    if TAG in s:
++        print('0341_battlecam_facing: fieldmap_native.c already hooked')
++        return False
++    if 'SS3DS 0340' not in s:
++        sys.exit('0341_battlecam_facing: fieldmap_native.c has no hook 0340 (skipped)')
++    s = sub1(s, 'extern int P3DS_BattleCamDraw(int *p);\n',
++             'extern int P3DS_BattleCamDraw(int *p);\n'
++             'extern int P3DS_BattleCamDraw2(int *p); /* SS3DS 0341 */\n'
++             'extern void P3DS_BattleCamFacing(int dir);\n'
++             'extern void P3DS_BattleCamPlaced(int back, int up, int clearTiles);\n'
++             'u32 PlayerAvatar_GetFacingDirection(PlayerAvatar *avatar);\n'
++             'u32 PlayerAvatar_GetXCoord(PlayerAvatar *avatar);\n'
++             'u32 PlayerAvatar_GetZCoord(PlayerAvatar *avatar);\n'
++             'BOOL sub_020548C0(FieldSystem *fieldSystem, int x, int z);\n', 'declarations')
++    s = sub1(s, '    int p[5];\n    if (!P3DS_BattleCamDraw(p)) {\n',
++             '    int p[8] = { 0 }; /* SS3DS 0341: p[5] = height of the point looked at */\n    if (!P3DS_BattleCamDraw2(p)) {\n', 'pose call')
++    s = sub1(s, '    VecFx32 pos = { t.x, t.y + p[1] * FX32_ONE, t.z + p[0] * FX32_ONE };\n'
++                '    VecFx32 at = { t.x, t.y, pos.z - p[2] * FX32_ONE };\n',
++             '    u32 dir = fieldSystem->playerAvatar != NULL ? PlayerAvatar_GetFacingDirection(fieldSystem->playerAvatar) : 0; /* SS3DS 0341 */\n'
++             '    int fx = dir == 2 ? -1 : (dir == 3 ? 1 : 0);\n'
++             '    int fz = dir == 0 ? -1 : (dir == 1 ? 1 : 0);\n'
++             '    if (fx == 0 && fz == 0) {\n'
++             '        fz = -1;\n'
++             '    }\n'
++             '    P3DS_BattleCamFacing((int)dir);\n'
++             '    if (fieldSystem->playerAvatar != NULL) {\n'
++             '        int px = (int)PlayerAvatar_GetXCoord(fieldSystem->playerAvatar);\n'
++             '        int pz = (int)PlayerAvatar_GetZCoord(fieldSystem->playerAvatar);\n'
++             '        int tiles = (p[0] + 15) / 16;\n'
++             '        int clear = tiles;\n'
++             '        for (int k = 1; k <= tiles; k++) {\n'
++             '            int bx = px - fx * k, bz = pz - fz * k;\n'
++             '            if (bx < 0 || bz < 0 || sub_020548C0(fieldSystem, bx, bz)) {\n'
++             '                clear = k - 1;\n'
++             '                break;\n'
++             '            }\n'
++             '        }\n'
++             '        if (clear * 16 + 8 < p[0]) {\n'
++             '            int nb = clear * 16 + 8;\n'
++             '            p[1] += (p[0] - nb) / 2;\n'
++             '            p[0] = nb;\n'
++             '        }\n'
++             '        P3DS_BattleCamPlaced(p[0], p[1], clear);\n'
++             '    }\n'
++             '    VecFx32 pos = { t.x - fx * p[0] * FX32_ONE, t.y + p[1] * FX32_ONE, t.z - fz * p[0] * FX32_ONE };\n'
++             '    VecFx32 at = { pos.x + fx * p[2] * FX32_ONE, t.y + p[5] * FX32_ONE, pos.z + fz * p[2] * FX32_ONE };\n', 'camera pose')
++    open(p, 'w').write(s)
++    print('0341_battlecam_facing: fieldmap_native.c hooked (battle camera faces the way the player faces)')
++    return True
++
++
++fieldmap(os.environ.get('SS3DS_FIELDMAP_NATIVE') or 'fieldmap_native.c')
+diff --git a/scripts/ss3ds_hooks.d/0341_battlecam_facing.sh b/scripts/ss3ds_hooks.d/0341_battlecam_facing.sh
+new file mode 100755
+index 0000000..d3ae43c
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0341_battlecam_facing.sh
+@@ -0,0 +1,13 @@
++# ss3ds 0341: Battle area CAMERA looks the way the player faces and stops short of a wall behind them (L+R+Y > DEBUG > Battle area).
++# Changes only the camera lines hook 0340 put into fieldmap_native.c ($P, the linked field file). Optional: if it cannot be applied or
++# the file does not compile, the file is put back as 0340 left it and the camera keeps 0340's north view.
++export SS3DS_FIELDMAP_NATIVE="$P/fieldmap_native.c"
++cp "$SS3DS_FIELDMAP_NATIVE" "$SS3DS_FIELDMAP_NATIVE.pre0341" 2>/dev/null
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0341_battlecam_facing.py" && make -C "$P" fieldmap_native.o); then
++  if [ -f "$SS3DS_FIELDMAP_NATIVE.pre0341" ]; then
++    cp "$SS3DS_FIELDMAP_NATIVE.pre0341" "$SS3DS_FIELDMAP_NATIVE"
++    make -C "$P" fieldmap_native.o >/dev/null 2>&1 || true
++  fi
++  log "ss3ds 0341 battle camera facing: skipped (see message above); CAMERA keeps looking north"
++fi
++rm -f "$SS3DS_FIELDMAP_NATIVE.pre0341"
+diff --git a/scripts/ss3ds_hooks.d/__pycache__/0341_battlecam_facing.cpython-313.pyc b/scripts/ss3ds_hooks.d/__pycache__/0341_battlecam_facing.cpython-313.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..708fb55390258c6fc435165ec9ec1d39c96c2952
+GIT binary patch
+literal 5602
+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
+P1}-&EU;2l3Sz7oXCx7wW
+
+literal 0
+HcmV?d00001
+
+-- 
+2.43.0
+

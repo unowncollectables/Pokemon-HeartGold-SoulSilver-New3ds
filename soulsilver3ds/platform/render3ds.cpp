@@ -1619,9 +1619,11 @@ static const MItem mItems[]={
  /* 2026-11-22 mobile PC (hook 0293): party BOXES chip opens the game's box app (mode 2). Default OFF. Never writes the .sav. */
  {"MOBILE PC","mobile_pc",2,{"OFF","ON"}},
  /* 2026-12-17 (hook 0331): no Hall of Fame gate, so "Skip HoF gate" and "Preview unlock" are retired: rows kept so the indices stay put, in no tab, mobile_pc_dev is ignored */
- {"MOBILE PC DEV","mobile_pc_dev",2,{"OFF","ON"}},
- /* 2026-12-17 battle_area (gpucomp.c): the retired "Preview unlock" row; the field's 3D stands in for the battle background. Default OFF. */
- {"BATTLE AREA","battle_area",3,{"OFF","CAMERA","ART"}},
+ /* 2026-12-19 battle_camera (battlearea.c, hook 0341): the retired MOBILE PC DEV row (mobile_pc_dev was ignored since hook 0331). Default WIDE. */
+ {"BATTLE CAMERA","battle_camera",3,{"CLOSE","WIDE","HIGH"}},
+ /* 2026-12-17 battle_area (gpucomp.c): the retired "Preview unlock" row; the field's 3D stands in for the battle background. Default OFF.
+    2026-12-19: ART removed (Nathan: "the art section all looks like shit scrap it"); a saved 2 reads as CAMERA. */
+ {"BATTLE AREA","battle_area",2,{"OFF","CAMERA"}},
  /* 2026-11-22 visual Slot 2 prototype: GBA SLOT button on the continue menu. Default OFF. Never writes a save. */
  {"GBA SLOT","slot2",2,{"OFF","ON"}},
  /* 2026-11-25 Black 2 battle sprites (hook 0298, b2sprites.c): animated Black 2 / White 2 sprites for every battler, from
@@ -1661,8 +1663,12 @@ enum{kStereoLookItem=93};static_assert(kStereoLookItem==kWirelessItem,"3D look r
 /* stereo_look 0 CLASSIC (default) / 1 DEEP / 2 POP: read by g3soft.cpp once per 3D frame (P3DS_G3BeginFrame); live from the menu */
 static int stereoLookV=-1;extern "C" int P3DS_StereoLookCfg(void){if(stereoLookV<0){int v=P3DS_CfgInt("stereo_look",0);stereoLookV=v<0||v>2?0:v;PSPNativeMemLog("[STEREO] stereo_look=%d (0 CLASSIC, 1 DEEP, 2 POP)",stereoLookV);}return stereoLookV;}
 enum{kBattleAreaItem=MENU_N-8};static_assert(kBattleAreaItem==kMobilePcPreviewItem,"Battle area reuses the retired PREVIEW MOBILE PC row");
-/* battle_area 0 OFF (default) / 1 ON: read by gpucomp.c every compose (field picture, battle background); live from the menu */
-static int battleAreaV=-1;extern "C" int P3DS_BattleAreaCfg(void){if(battleAreaV<0){{const int v=P3DS_CfgInt("battle_area",0);battleAreaV=v>=0&&v<=2?v:0;}PSPNativeMemLog("[BATTLEBG] battle_area=%d",battleAreaV);}return battleAreaV;}
+/* battle_area 0 OFF (default) / 1 CAMERA: read by gpucomp.c every compose (field picture, battle background); live from the menu.
+   2026-12-19: ART is gone, so a saved 2 (ART) reads as CAMERA. */
+static int battleAreaV=-1;extern "C" int P3DS_BattleAreaCfg(void){if(battleAreaV<0){{const int v=P3DS_CfgInt("battle_area",0);battleAreaV=v==1||v==2?1:0;}PSPNativeMemLog("[BATTLEBG] battle_area=%d",battleAreaV);}return battleAreaV;}
+/* battle_camera 0 CLOSE / 1 WIDE (default) / 2 HIGH: the CAMERA framing (battlearea.c kPose); live from the next battle */
+enum{kBattleCameraItem=kMobilePcDevItem};
+static int battleCamV=-1;extern "C" int P3DS_BattleCameraCfg(void){if(battleCamV<0){const int v=P3DS_CfgInt("battle_camera",1);battleCamV=v>=0&&v<=2?v:1;PSPNativeMemLog("[BATTLEBG] battle_camera=%d (0 CLOSE, 1 WIDE, 2 HIGH)",battleCamV);}return battleCamV;}
 enum{kBAlphaItem=77};static_assert(kBAlphaItem==kWCpuItem,"Battle menu on GPU reuses the retired CPU 3D W-frames row");extern "C" {int P3DS_GcBAlphaCfg(void);void P3DS_GcBAlphaSet(int);} /* gpucomp.c gpu_b_alpha */extern "C" {int P3DS_DexNavCfg(void);void P3DS_DexNavSetCfg(int);void P3DS_DexNavTap(int);} /* ss3ds_dexnav.h (hook 0313) */
 extern "C" {extern volatile int P3DS_AudioGainV,P3DS_AudioLimiterV,P3DS_AudioStallFadeV;void P3DS_SetAudioGain(int);void P3DS_SetAudioLimiter(int);void P3DS_SetAudioStallFade(int);}
 static const int kVolGain[7]={4,5,6,7,8,9,10};
@@ -1769,7 +1775,7 @@ static int menuGet(int i){
  if(i==kSlot2Item)return P3DS_Slot2Cfg();
  if(i==kMobilePcItem)return P3DS_MobilePcCfg();
  if(i==kBattleAreaItem)return P3DS_BattleAreaCfg();
- if(i==kMobilePcDevItem)return 0; /* retired 2026-12-17 (hook 0331: no Hall of Fame gate); row kept so the indices stay put; in no tab */
+ if(i==kBattleCameraItem)return P3DS_BattleCameraCfg(); /* the retired MOBILE PC DEV row, Battle camera since 2026-12-19 */
  if(i==kGtsPickerItem)return P3DS_CfgInt("gts_picker",0)!=0;
  if(i==kFastTabsItem)return fastTabsCfg()?1:0;
  if(i==kHandlesItem)return panelHandlesCfg()?1:0;
@@ -1820,8 +1826,8 @@ static void menuSet(int i,int v){
  if(i==kB2Item){P3DS_B2SetCfg(v);BLINV;return;}
  if(i==kSlot2Item){P3DS_Slot2SetCfg(v);BLINV;return;}
  if(i==kMobilePcItem){P3DS_MobilePcSetCfg(v);BLINV;return;}
- if(i==kBattleAreaItem){battleAreaV=v>=0&&v<=2?v:0;P3DS_CfgWrite(mItems[i].key,battleAreaV);PSPNativeMemLog("[BATTLEBG] battle_area=%d from settings (live from the next battle)",battleAreaV);return;}
- if(i==kMobilePcDevItem)return; /* retired 2026-12-17, in no tab */
+ if(i==kBattleAreaItem){battleAreaV=v==1?1:0;P3DS_CfgWrite(mItems[i].key,battleAreaV);PSPNativeMemLog("[BATTLEBG] battle_area=%d from settings (live from the next battle)",battleAreaV);return;}
+ if(i==kBattleCameraItem){battleCamV=v>=0&&v<=2?v:1;P3DS_CfgWrite(mItems[i].key,battleCamV);PSPNativeMemLog("[BATTLEBG] battle_camera=%d from settings (live from the next battle)",battleCamV);return;}
  if(i==kGtsPickerItem){P3DS_CfgWrite("gts_picker",v);return;}
  if(i==kSharpGameItem){sharpGameV=v!=0;P3DS_CfgWrite("sharp_game_text",sharpGameV);PSPNativeMemLog("[GTEXT] sharp_game_text=%d from settings (applies at once)",sharpGameV);return;}
  if(i==kTasksItem){P3DS_TasksSetOn(v);return;}
@@ -2084,10 +2090,11 @@ static const SAppTab kTabs[kTotalTabs]={
      {kHandlesItem,"Panel handles","Thin strip beside the map: middle slides the buttons away (map gets wider), top hides the tabs. Tap again to bring them back."},
      {kMobilePcItem,"Mobile PC","BOXES chip on the party screen opens the Pokemon Storage System from the overworld, any time you have a Pokemon. No Hall of Fame needed. Default OFF."},
      {kSlot2Item,"GBA SLOT","Continue menu: pick a GBA Game Pak from the SD. Official migrate uses a work copy of that .sav, never the original. Default OFF."}}},
- {4,{{0,"FPS counter","Shows the frame rate on screen."},
+ {5,{{0,"FPS counter","Shows the frame rate on screen."},
      {51,"Save backups","Keeps 8 rotating copies of your save: at launch, after each save, at exit."},
      {kGtsPickerItem,"GTS server picker","Adds Online Settings to the title menu."},
-     {kBattleAreaItem,"Battle area","Experimental. CAMERA: the real place behind you, from a low camera (taken while the screen is black). ART: a backdrop drawn for the place and time of day. Platforms and move pictures stay. Gym and Frontier rooms keep the game's art. Default OFF."}}},
+     {kBattleAreaItem,"Battle area","Experimental. CAMERA: the real place you are in, seen from behind you the way you face (taken while the screen is black before the battle). Platforms and move pictures stay. Gym and Frontier rooms keep the game's art. Default OFF."},
+     {kBattleCameraItem,"Battle camera","How CAMERA frames the place. CLOSE: low and near. WIDE: further back with a wider view (default). HIGH: from above, more ground."}}},
 };
 static void prettyLab(char*d,const char*s,int n){/* run 64: "WIDE VIEW FX" -> "Wide view FX" (acronyms kept) */
  static const char*const acr[]={"FPS","GPU","ZL","ZR","FX","3D","1X","2X","25X","5X","ROM","IV","EV","TM","HM","LED","UI","OK","KB","MB","Y","X","A","B","L","R"};
