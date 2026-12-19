@@ -11,7 +11,8 @@
  * the encounter wipe (encounter.c, case 1 of each encounter task, at most kHoldMax frames) and, on those frames only, draws the
  * field's map and buildings from the battle camera, with no player, partner, NPCs, visible wild Pokemon or effects
  * (fieldmap_native.c ov01_021E6220). Hook 0341 (2026-12-19) points that camera the way the player faces (a trainer battle
- * starts with you facing the trainer) and takes the look target's height; without 0341 the camera faces north as before.
+ * starts with you facing the trainer) and takes the look target's height; it also stops the camera short of a wall, tree or
+ * cliff right behind you (the first tile you could not walk onto) and raises it a little. Without 0341 the camera faces north.
  * render3ds.cpp takes the 3D picture; here the empty pixels (past the loaded map) get a time-of-day sky, the far part of the
  * picture gets a little haze and softening (it hides the map's edge and the DS textures' stripes at a low angle), and the
  * picture is saved to sdmc:/3ds/soulsilver3ds/battle_area_camera.bmp so it can be checked on a PC. No picture (screen never
@@ -181,6 +182,7 @@ static const Pose kPose[2][3] = {
 };
 static volatile int camHold, camDrawn, camGrabbed, camBattleNote, camFail;
 static int camKind = -1, camFrame = 1, camDir = -1, camHook;   /* camHook: 1 = hook 0340 only (north), 2 = hook 0341 (facing) */
+static int camBackUsed = -1, camUpUsed = -1, camClear = -1;   /* hook 0341: distance and height after the wall check, tiles clear behind you */
 static unsigned camHoldFrames, camBlackSeen, camNotBlack;
 static int blackNow(void) {
     const unsigned mb = *(const unsigned short *)(PSPNative_GfxRegisters + 0x6C), m = mb >> 14;
@@ -196,7 +198,7 @@ int P3DS_BattleCamHold(void) {
         camKind = placeKind(noteBg, noteTerrain); camBattleNote = noteN;
         if (camKind < 0) { camFail = 1; PSPNativeMemLog("[BATTLEBG] camera: no picture for this battle (battle bg %d, terrain %d: the game's own art)", noteBg, noteTerrain); return 0; }
         { const int f = P3DS_BattleCameraCfg(); camFrame = f >= 0 && f <= 2 ? f : 1; }
-        camHold = 1; camHoldFrames = camDrawn = camGrabbed = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0;
+        camHold = 1; camHoldFrames = camDrawn = camGrabbed = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1;
     }
     if (camGrabbed) { camHold = 0; return 0; }
     if (++camHoldFrames > kHoldMax) {
@@ -228,6 +230,8 @@ int P3DS_BattleCamDraw2(int *p) {
 }
 /* hook 0341: the way the player faces (pret DIR_NORTH 0, DIR_SOUTH 1, DIR_WEST 2, DIR_EAST 3) */
 void P3DS_BattleCamFacing(int dir) { camDir = dir >= 0 && dir <= 3 ? dir : -1; }
+/* hook 0341: where the camera ended up after the wall check (field units) and how many tiles behind you were walkable */
+void P3DS_BattleCamPlaced(int back, int up, int clearTiles) { camBackUsed = back; camUpUsed = up; camClear = clearTiles; }
 void P3DS_BattleCamDrew(void) { camDrawn++; }
 
 /* ---------------------------------------------------------------- CAMERA (platform side, render3ds.cpp) */
@@ -247,8 +251,8 @@ static void writeBmp(const u32 *buf) {
     fclose(f);
 }
 static float camHorizon(void) {
-    const Pose *q = camPose();
-    return 96.0f - 96.0f * ((float)(q->up - q->atUp) / q->look) / tanf(q->fov * 6.2831853f / 65536.0f);
+    const Pose *q = camPose(); const int up = camUpUsed >= 0 ? camUpUsed : q->up;
+    return 96.0f - 96.0f * ((float)(up - q->atUp) / q->look) / tanf(q->fov * 6.2831853f / 65536.0f);
 }
 /* what shows where the 3D layer is empty (past the loaded map): sky outdoors, dark rock or wall inside */
 static void camBack(void) {
@@ -297,9 +301,9 @@ static void camFinish(void) {
 static void camDone(const char *how, unsigned px3d) {
     const unsigned t0 = msNow(); camFinish(); edgeCopy(); writeBmp(gBuf); camGrabbed = 1;
     const Pose *q = camPose();
-    PSPNativeMemLog("[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms): saved to battle_area_camera.bmp",
+    PSPNativeMemLog("[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d, %d tiles clear behind you, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms): saved to battle_area_camera.bmp",
                     kKindName[camKind], how, kFrameName[camFrame], camHook == 2 ? (camDir >= 0 ? kDirName[camDir] : "facing unknown") : "north (hook 0341 missing)",
-                    q->back, q->up, q->look, px3d, PW * 192, (int)camHorizon(), camHoldFrames, camBlackSeen, msNow() - t0);
+                    camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, camClear, px3d, PW * 192, (int)camHorizon(), camHoldFrames, camBlackSeen, msNow() - t0);
     if (px3d == 0) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (no 3D drawn): sky only");
     else if (px3d >= (unsigned)(PW * 192)) PSPNativeMemLog("[BATTLEBG] camera: every pixel came back drawn (no sky): the 3D layer may not keep empty pixels empty");
 }
@@ -338,7 +342,7 @@ const u32 *P3DS_BaBattleStart(void) {
     return NULL;
 }
 /* gpucomp.c, the battle ended: the next battle starts clean */
-void P3DS_BaBattleEnd(void) { noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; }
+void P3DS_BaBattleEnd(void) { noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
 
 #ifndef SS3DS
 /* tools/battle_camera_test.c on a PC: run camFinish on a picture (512x256) as if outdoors at time of day tod, framing f */

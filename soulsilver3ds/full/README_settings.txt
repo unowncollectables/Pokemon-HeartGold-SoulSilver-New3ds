@@ -570,7 +570,8 @@ battle_area=0      L+R+Y > DEBUG > Battle area (press SELECT in the menu to show
   CAMERA (1): while the screen is black just before a battle, the game
   waits up to 8 more frames and draws the map and buildings from a camera
   behind you, looking the way you face (hook 0341; a trainer battle starts
-  with you facing the trainer), with no people or Pokemon. Past the loaded
+  with you facing the trainer; a wall or tree right behind you moves the
+  camera in closer and a little higher), with no people or Pokemon. Past the loaded
   map is a sky for the time of day, and the far part gets a little haze.
   That picture is the battle's backdrop; it is also saved as
   battle_area_camera.bmp here.
