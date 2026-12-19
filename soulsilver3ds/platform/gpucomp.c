@@ -555,9 +555,9 @@ static u32 gcClearWord(const C3D_RenderTarget *tgt, u32 rgba) {
     }
     return rgba >> 8;
 }
-/* 2026-12-18 battle_area (L+R+Y > DEBUG > Battle area: 0 OFF default, 1 CAMERA, 2 ART; Nathan: "lets just try both it wont hurt
- * if they are toggles"). battlearea.c makes this battle's backdrop picture (CAMERA: the place from a low camera behind you, taken
- * on hidden black frames before the battle; ART: painted for the place and time of day). At the first composed battle frame it
+/* 2026-12-18 battle_area (L+R+Y > DEBUG > Battle area: 0 OFF default, 1 CAMERA; ART was removed 2026-12-19). battlearea.c makes
+ * this battle's backdrop picture (the place from a camera behind you, taken on hidden black frames before the battle). At the
+ * first composed battle frame it
  * is uploaded to capTex (512x256, texel = DS pixel + (72,24)) and its wide sides become P3DS_GcCapStrip (render3ds wideNative).
  * While BG3 holds the battle background (hash of its control, map and backdrop tiles 0-607, which the platforms never touch; move
  * pictures change it), BG3 is drawn as 24 bands of capTex (right eye: same depth shift as BG3), then BG3's platform pixels

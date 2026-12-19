@@ -1,0 +1,93 @@
+From 0a6b55d687096f0f4f09f5ea4a7a57c0f802c190 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Sat, 19 Dec 2026 18:30:00 +0000
+Subject: [PATCH] ss3ds: hook 0341 Battle camera faces the way the player faces
+ (fieldmap_native.c)
+
+Settings > DEBUG "Battle area" CAMERA (port side in soulsilver3ds/platform/battlearea.c). Hook 0340's battle camera always looked north from behind the player; this changes only those camera lines in fieldmap_native.c: the pose comes from P3DS_BattleCamDraw2 (adds the height of the point looked at), the camera stands behind the player and looks the way the player faces (a trainer battle starts with the player turned to the trainer), and the port is told the direction for its log. Needs 0340; if it cannot be applied the camera keeps 0340's north view. Never writes the save. Optional hook, logs when skipped. Not compiled or run on device.
+---
+ .../ss3ds_hooks.d/0341_battlecam_facing.py    | 58 +++++++++++++++++++
+ .../ss3ds_hooks.d/0341_battlecam_facing.sh    |  6 ++
+ 2 files changed, 64 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0341_battlecam_facing.py
+ create mode 100755 scripts/ss3ds_hooks.d/0341_battlecam_facing.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0341_battlecam_facing.py b/scripts/ss3ds_hooks.d/0341_battlecam_facing.py
+new file mode 100755
+index 0000000..7efdaf0
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0341_battlecam_facing.py
+@@ -0,0 +1,58 @@
++#!/usr/bin/env python3
++"""ss3ds 0341: Battle area CAMERA looks the way the player faces (port side in soulsilver3ds/platform/battlearea.c).
++
++Nathan, 2026-12-19, after testing CAMERA: "if we improved this alot could actually be awesome". Hook 0340's battle camera always
++stood south of the player and looked north, so a cliff or a house just north filled the picture. This hook changes only the
++camera lines that 0340 put into fieldmap_native.c ($P, pspoke's linked field file):
++
++  SS3DS_BattleCamFrame  asks the port for the pose with P3DS_BattleCamDraw2 (8 values: 0340's five plus the height of the
++                        point the camera looks at), reads the player's facing (pret PlayerAvatar_GetFacingDirection: north 0,
++                        south 1, west 2, east 3; a trainer battle starts with the player turned to the trainer), tells the
++                        port (P3DS_BattleCamFacing, for the log), and puts the camera behind the player looking that way.
++
++Needs 0340 applied first (its text is matched exactly). If it cannot be applied, the camera keeps 0340's north view and the
++log says "north (hook 0341 missing)". Never touches the save. Idempotent ('SS3DS 0341').
++"""
++import os
++import sys
++
++TAG = 'SS3DS 0341'
++
++
++def sub1(s, old, new, what):
++    if s.count(old) != 1:
++        sys.exit('0341_battlecam_facing: %s: expected text found %d times (skipped): %s' % (what, s.count(old), old[:70].replace('\n', ' / ')))
++    return s.replace(old, new)
++
++
++def fieldmap(p):
++    s = open(p).read()
++    if TAG in s:
++        print('0341_battlecam_facing: fieldmap_native.c already hooked')
++        return False
++    if 'SS3DS 0340' not in s:
++        sys.exit('0341_battlecam_facing: fieldmap_native.c has no hook 0340 (skipped)')
++    s = sub1(s, 'extern int P3DS_BattleCamDraw(int *p);\n',
++             'extern int P3DS_BattleCamDraw(int *p);\n'
++             'extern int P3DS_BattleCamDraw2(int *p); /* SS3DS 0341 */\n'
++             'extern void P3DS_BattleCamFacing(int dir);\n'
++             'u32 PlayerAvatar_GetFacingDirection(PlayerAvatar *avatar);\n', 'declarations')
++    s = sub1(s, '    int p[5];\n    if (!P3DS_BattleCamDraw(p)) {\n',
++             '    int p[8] = { 0 }; /* SS3DS 0341: p[5] = height of the point looked at */\n    if (!P3DS_BattleCamDraw2(p)) {\n', 'pose call')
++    s = sub1(s, '    VecFx32 pos = { t.x, t.y + p[1] * FX32_ONE, t.z + p[0] * FX32_ONE };\n'
++                '    VecFx32 at = { t.x, t.y, pos.z - p[2] * FX32_ONE };\n',
++             '    u32 dir = fieldSystem->playerAvatar != NULL ? PlayerAvatar_GetFacingDirection(fieldSystem->playerAvatar) : 0; /* SS3DS 0341 */\n'
++             '    int fx = dir == 2 ? -1 : (dir == 3 ? 1 : 0);\n'
++             '    int fz = dir == 0 ? -1 : (dir == 1 ? 1 : 0);\n'
++             '    if (fx == 0 && fz == 0) {\n'
++             '        fz = -1;\n'
++             '    }\n'
++             '    P3DS_BattleCamFacing((int)dir);\n'
++             '    VecFx32 pos = { t.x - fx * p[0] * FX32_ONE, t.y + p[1] * FX32_ONE, t.z - fz * p[0] * FX32_ONE };\n'
++             '    VecFx32 at = { pos.x + fx * p[2] * FX32_ONE, t.y + p[5] * FX32_ONE, pos.z + fz * p[2] * FX32_ONE };\n', 'camera pose')
++    open(p, 'w').write(s)
++    print('0341_battlecam_facing: fieldmap_native.c hooked (battle camera faces the way the player faces)')
++    return True
++
++
++fieldmap(os.environ.get('SS3DS_FIELDMAP_NATIVE') or 'fieldmap_native.c')
+diff --git a/scripts/ss3ds_hooks.d/0341_battlecam_facing.sh b/scripts/ss3ds_hooks.d/0341_battlecam_facing.sh
+new file mode 100755
+index 0000000..2a0cb16
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0341_battlecam_facing.sh
+@@ -0,0 +1,6 @@
++# ss3ds 0341: Battle area CAMERA looks the way the player faces (L+R+Y > DEBUG > Battle area). Changes only the camera lines hook
++# 0340 put into fieldmap_native.c ($P, the linked field file). Optional: if it cannot be applied the camera keeps 0340's north view.
++export SS3DS_FIELDMAP_NATIVE="$P/fieldmap_native.c"
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0341_battlecam_facing.py" && make -C "$P" fieldmap_native.o); then
++  log "ss3ds 0341 battle camera facing: skipped (see message above); CAMERA keeps looking north"
++fi
+-- 
+2.43.0
+
