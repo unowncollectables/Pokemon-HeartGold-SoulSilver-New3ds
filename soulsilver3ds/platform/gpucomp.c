@@ -268,12 +268,16 @@ static void palPrep(const u16 *pal, int k, unsigned eff, unsigned f) {
 }
 /* key: bit 24 obj, bit 23 8bpp, bits 19-22 bank, bits 0-18 address (32-byte aligned) */
 static int fail;
+extern int P3DS_BaPlatTintOn(void); extern unsigned P3DS_BaPlatGen(void); extern u32 P3DS_BaPlatColor(u32 c);   /* battlearea.c */
 static int tile(int obj, int bpp8, unsigned bank, const u8 *src, unsigned addr) {
     const u32 key = (1u << 31) | (gcEngineB << 25) | ((u32)gcTileFx << 27) | ((u32)obj << 24) | ((u32)bpp8 << 23) | ((bpp8 ? 0 : bank) << 19) | addr;
     unsigned h = ((key * 2654435761u) >> 18) & (HSIZE - 1);
     GE *e;
     for (;;) { e = &tab[h]; if (e->key == key || !e->key) break; h = (h + 1) & (HSIZE - 1); }
-    const unsigned n = bpp8 ? 64 : 32; const u32 pv = palHash[obj][gcTileFx][bpp8 ? 16 : bank];
+    /* battle_area platform pixels (drawBG gcPlat, key bit 28): in the ground's colour while battlearea.c says so; its generation
+       goes into the palette check so a new battle's ground recolours the cached tiles */
+    const int plat = (addr & 0x10000000u) && !obj && P3DS_BaPlatTintOn();
+    const unsigned n = bpp8 ? 64 : 32; const u32 pv = palHash[obj][gcTileFx][bpp8 ? 16 : bank] ^ (plat ? P3DS_BaPlatGen() : 0);
     if (e->key == key) {
         if (e->stamp == frameNo) return e->empty ? -1 : e->slot;
         e->stamp = frameNo;
@@ -290,7 +294,7 @@ static int tile(int obj, int bpp8, unsigned bank, const u8 *src, unsigned addr) 
     u32 *d = (u32 *)atlas.data + (ty * (AW / 8) + tx) * 64;
     const u32 *L = lut[obj][gcTileFx];
     for (int j = 0; j < 8; j++) { const u8 *m = mort + (7 - j) * 8;  /* texture memory row r <-> t = 1 - r/H (measured): DS row j -> tile row 7-j */
-        if (bpp8) { const u8 *p = src + j * 8; for (int x = 0; x < 8; x++) { const unsigned c = p[x]; d[m[x]] = c ? L[c] : 0; } }
+        if (bpp8) { const u8 *p = src + j * 8; for (int x = 0; x < 8; x++) { const unsigned c = p[x]; d[m[x]] = c ? (plat ? P3DS_BaPlatColor(L[c]) : L[c]) : 0; } }
         else { const u8 *p = src + j * 4; const unsigned pb = bank * 16;
             for (int x = 0; x < 8; x++) { const unsigned c = (p[x >> 1] >> ((x & 1) * 4)) & 15; d[m[x]] = c ? L[pb + c] : 0; } } }
     const unsigned lo = (ty * (AW / 8) + tx) * 256; if (lo < dirtyLo) dirtyLo = lo; if (lo + 256 > dirtyHi) dirtyHi = lo + 256;
