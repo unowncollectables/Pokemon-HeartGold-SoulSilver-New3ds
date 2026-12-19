@@ -562,7 +562,9 @@ daily_tasks=1  (2026-12-08, Settings > Play > Daily tasks, hook 0312 + platform 
   Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
   the weekend of each weekly season bring a toast on entering a town, confetti, summer/New Year night fireworks, and limited-time guest Pokemon among the
   visible wilds and town residents. Logs [SHOP] [PARTNER] [EVENT] [TOWNLIFE].
-battle_area=0      L+R+Y > BATTLE > Battle area. Press B to save. (2026-12-18, hook 0340)
+battle_area=0      L+R+Y > DEBUG > Battle area (press SELECT in the menu to show
+  the DEBUG tab). Press B to save. (2026-12-18, hook 0340; moved from BATTLE
+  to DEBUG on 2026-12-19 at Nathan's ask)
   A backdrop for the place you are in, behind battles. Experimental.
   CAMERA (1): while the screen is black just before a battle, the game
   waits up to 8 more frames and draws the map and buildings from a low

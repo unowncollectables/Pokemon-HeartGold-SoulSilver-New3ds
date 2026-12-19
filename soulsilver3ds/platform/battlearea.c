@@ -1,4 +1,4 @@
-/* Battle area (L+R+Y > BATTLE > Battle area, key battle_area: 0 OFF (default), 1 CAMERA, 2 ART). Nathan, 2026-12-18:
+/* Battle area (L+R+Y > DEBUG > Battle area, key battle_area: 0 OFF (default), 1 CAMERA, 2 ART). Nathan, 2026-12-18:
  * "lets just try both it wont hurt if they are toggles".
  *
  * Both looks replace only the backdrop of the game's battle background (BG3). The game paints the two platforms into the

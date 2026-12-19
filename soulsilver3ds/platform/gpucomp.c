@@ -555,7 +555,7 @@ static u32 gcClearWord(const C3D_RenderTarget *tgt, u32 rgba) {
     }
     return rgba >> 8;
 }
-/* 2026-12-18 battle_area (L+R+Y > BATTLE > Battle area: 0 OFF default, 1 CAMERA, 2 ART; Nathan: "lets just try both it wont hurt
+/* 2026-12-18 battle_area (L+R+Y > DEBUG > Battle area: 0 OFF default, 1 CAMERA, 2 ART; Nathan: "lets just try both it wont hurt
  * if they are toggles"). battlearea.c makes this battle's backdrop picture (CAMERA: the place from a low camera behind you, taken
  * on hidden black frames before the battle; ART: painted for the place and time of day). At the first composed battle frame it
  * is uploaded to capTex (512x256, texel = DS pixel + (72,24)) and its wide sides become P3DS_GcCapStrip (render3ds wideNative).

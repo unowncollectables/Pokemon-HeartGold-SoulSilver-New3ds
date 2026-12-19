@@ -2054,7 +2054,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {10,"3D strength","How deep the 3D slider looks: 1X is normal, 2X is stronger."},
      {kStereoLookItem,"3D look","Overworld 3D with the slider up. DEEP: real depth, nearest things at the screen. POP: you at the screen, the ground in front pops out. CLASSIC: the old look."},
      {20,"Battle 3D depth","How far battle backgrounds sit behind the screen with the 3D slider up. FOE DEEPER: the foe and its platform sit further back, yours nearer."}}},
- {11,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
+ {10,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
      {78,"SELECT = reset","SELECT soft-resets the game. Handy for shiny hunting."},
      {79,"Skip intro on reset","After a soft reset, skips the logos and title straight to the menu."},
      {104,"Shiny odds","Wild shiny chance: 1/8192 is the real game, lower numbers are easier."},
@@ -2063,7 +2063,6 @@ static const SAppTab kTabs[kTotalTabs]={
      {kFps60AreaItem,"60 fps battles","Extra in-between 3D pictures in battles. Game logic stays at its own speed. Default OFF."},
      {kBAlphaItem,"Battle menu on GPU","Draws the see-through battle menu on the touch screen with the GPU instead of the CPU, which saves about 12 ms per frame in battle. Same colours as the CPU, pixel for pixel. OFF uses the CPU. Default ON."},
      {kDexNavItem,"DexNav search","Pokedex finder card on the JOHTO map: tap SEARCH and that Pokemon steps out where it lives. Sneak up (no running or biking close by), battle or catch it to build a chain: better shiny odds, perfect IVs and egg moves. Chain kept in dexnav.txt, never the save."},
-     {kBattleAreaItem,"Battle area","Experimental. CAMERA: the real place behind you, from a low camera (taken while the screen is black). ART: a backdrop drawn for the place and time of day. Platforms and move pictures stay. Gym and Frontier rooms keep the game's art. Default OFF."},
      {kB2Item,"Black 2 sprites","Every Pokemon uses its animated Black 2 / White 2 sprite, in battle and on the summary and other big pictures. Needs b2sprites.bin (builder: tick Black 2 sprites). Battles switch at the next battle. Default OFF."}}},
  {14,{{23,"Reusable TMs","TMs are not used up when you teach a move."},
      {50,"Field moves w/o HM","Field moves like Cut and Surf work without a Pokemon that knows them."},
@@ -2085,9 +2084,10 @@ static const SAppTab kTabs[kTotalTabs]={
      {kHandlesItem,"Panel handles","Thin strip beside the map: middle slides the buttons away (map gets wider), top hides the tabs. Tap again to bring them back."},
      {kMobilePcItem,"Mobile PC","BOXES chip on the party screen opens the Pokemon Storage System from the overworld, any time you have a Pokemon. No Hall of Fame needed. Default OFF."},
      {kSlot2Item,"GBA SLOT","Continue menu: pick a GBA Game Pak from the SD. Official migrate uses a work copy of that .sav, never the original. Default OFF."}}},
- {3,{{0,"FPS counter","Shows the frame rate on screen."},
+ {4,{{0,"FPS counter","Shows the frame rate on screen."},
      {51,"Save backups","Keeps 8 rotating copies of your save: at launch, after each save, at exit."},
-     {kGtsPickerItem,"GTS server picker","Adds Online Settings to the title menu."}}},
+     {kGtsPickerItem,"GTS server picker","Adds Online Settings to the title menu."},
+     {kBattleAreaItem,"Battle area","Experimental. CAMERA: the real place behind you, from a low camera (taken while the screen is black). ART: a backdrop drawn for the place and time of day. Platforms and move pictures stay. Gym and Frontier rooms keep the game's art. Default OFF."}}},
 };
 static void prettyLab(char*d,const char*s,int n){/* run 64: "WIDE VIEW FX" -> "Wide view FX" (acronyms kept) */
  static const char*const acr[]={"FPS","GPU","ZL","ZR","FX","3D","1X","2X","25X","5X","ROM","IV","EV","TM","HM","LED","UI","OK","KB","MB","Y","X","A","B","L","R"};
