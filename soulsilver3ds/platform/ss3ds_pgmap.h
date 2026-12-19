@@ -52,6 +52,14 @@ int P3DS_PsRtAdd(int loc, int sp, int mth, int pct) {
   for (int i = 0; i < P3DS_PsRtN; i++) if (P3DS_PsRtSp[i] == sp && P3DS_PsRtLoc[i] == loc && P3DS_PsRtMth[i] == mth) { int v = P3DS_PsRtPct[i] + pct; P3DS_PsRtPct[i] = v > 100 ? 100 : v; return 1; }
   if (P3DS_PsRtN >= kPgRtMax) return 0;
   const int n = P3DS_PsRtN++; P3DS_PsRtSp[n] = sp; P3DS_PsRtLoc[n] = loc; P3DS_PsRtMth[n] = mth; P3DS_PsRtPct[n] = pct > 100 ? 100 : pct; return 1; }
+/* hook 0321 (Wild mix in the finder): a slot that Wild mix fills moves its chance from the game's Pokemon to the new one. Takes
+   pct off that entry; an entry left at 0 is dropped. Returns 1 when the entry was there. */
+int P3DS_PsRtTake(int loc, int sp, int mth, int pct) {
+  if (loc < 0 || loc > 99 || sp <= 0 || sp > 493 || mth < 0 || mth > 7 || pct <= 0) return 0;
+  for (int i = 0; i < P3DS_PsRtN; i++) if (P3DS_PsRtSp[i] == sp && P3DS_PsRtLoc[i] == loc && P3DS_PsRtMth[i] == mth) {
+    const int v = P3DS_PsRtPct[i] - pct; if (v > 0) { P3DS_PsRtPct[i] = (uint8_t)v; return 1; }
+    const int n = --P3DS_PsRtN; P3DS_PsRtSp[i] = P3DS_PsRtSp[n]; P3DS_PsRtLoc[i] = P3DS_PsRtLoc[n]; P3DS_PsRtMth[i] = P3DS_PsRtMth[n]; P3DS_PsRtPct[i] = P3DS_PsRtPct[n]; return 1; }
+  return 0; }
 void *P3DS_PgAlloc(int key, uint32_t size) {
   if (key < 0 || key > 255 || size < 16 || size > 64 * 1024) return 0;
   if (key >= 200 && key <= 203) { if (size > 0x4000) return 0; if (!pgRaw[key]) pgRaw[key] = (uint8_t *)malloc(0x4000); pgRawSz[key] = pgRaw[key] ? size : 0; return pgRaw[key]; }

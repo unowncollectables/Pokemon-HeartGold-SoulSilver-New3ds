@@ -652,8 +652,10 @@ wild_mix=0  (2026-12-16, L+R+Y > PLAY > Wild mix, hook 0320 in encounter_check.c
   Only slots whose Pokemon also appears in another slot are used, so nothing the game has there goes away; swarm (0-1) and
   radio (2-5) grass slots are never used. The pick is fixed per map, slot and time of day, so visible wild Pokemon, DexNav
   and battles agree. Not in the Safari Zone, Bug-Catching Contest, Ruins of Alph rooms, towers or other indoor maps that are
-  not caves, Old Rod, Rock Smash or Headbutt. The Pokedex area map, the Johto map wild list and the DexNav list only show the
-  game's own Pokemon. Nothing is written to the save; a caught one is a normal Pokemon (like a Safari Zone catch before the
+  not caves, Old Rod, Rock Smash or Headbutt. Since hook 0321 (2026-12-19) the JOHTO map's wild list (CAUGHT n/m, TAP=FIND),
+  the find pins, "where to catch" and the DexNav chip list them too, with their time of day and slot chance; the lists are
+  read again when Wild mix is turned on or off and after the Hall of Fame (log: [WILDMIX] finder lists ...). The Pokedex's
+  own area map still shows only the game's Pokemon. Festival guests (Town life) are separate and not in these lists. Nothing is written to the save; a caught one is a normal Pokemon (like a Safari Zone catch before the
   National Dex). 0 = OFF. Applies at the next encounter. Log: [WILDMIX] wild_mix=, and one [WILDMIX] map N <grass|surf|fish>
   <place> line per table (slot>species, 0 = slot kept). Reuses the retired bottom_layout row (83).
 gpu_b_alpha=1  (2026-12-15, L+R+Y > BATTLE > Battle menu on GPU, platform only: gpucomp.c, no pspoke patch)
