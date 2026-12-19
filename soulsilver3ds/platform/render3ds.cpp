@@ -2094,7 +2094,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {51,"Save backups","Keeps 8 rotating copies of your save: at launch, after each save, at exit."},
      {kGtsPickerItem,"GTS server picker","Adds Online Settings to the title menu."},
      {kBattleAreaItem,"Battle area","Experimental. CAMERA: the real place you are in, seen from behind you the way you face (taken while the screen is black before the battle). Platforms and move pictures stay. Gym and Frontier rooms keep the game's art. Default OFF."},
-     {kBattleCameraItem,"Battle camera","How CAMERA frames the place. CLOSE: low and near. WIDE: further back with a wider view (default). HIGH: from above, more ground."}}},
+     {kBattleCameraItem,"Battle camera","How CAMERA frames the place. CLOSE: low and near. WIDE: from your trainer's eyes, the ground running under the Pokemon (default). HIGH: from above, more ground."}}},
 };
 static void prettyLab(char*d,const char*s,int n){/* run 64: "WIDE VIEW FX" -> "Wide view FX" (acronyms kept) */
  static const char*const acr[]={"FPS","GPU","ZL","ZR","FX","3D","1X","2X","25X","5X","ROM","IV","EV","TM","HM","LED","UI","OK","KB","MB","Y","X","A","B","L","R"};
