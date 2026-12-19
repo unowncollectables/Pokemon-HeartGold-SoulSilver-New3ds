@@ -1,0 +1,154 @@
+From b57592c90a185c2b412f9bd5ed913d18bebeed9c Mon Sep 17 00:00:00 2001
+From: unowncollectables <unowncollectables@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 20:10:08 +0000
+Subject: [PATCH] ss3ds: hook 0342 Battle camera near plane and eye-level poses
+ (fieldmap_native.c)
+
+Settings > DEBUG "Battle area" CAMERA (port side in soulsilver3ds/platform/battlearea.c). The battle camera frame used the field
+camera's near plane (150 units in every field camera type), but the battle camera stands only a few tiles behind the player, so
+the ground in front of it was clipped and the bottom of the picture was a pale band (Nathan's photos, 2026-12-19). This changes
+two lines of SS3DS_BattleCamFrame left by hook 0341: the pose comes from P3DS_BattleCamDraw3 (the port then uses its eye-level
+WIDE pose and gives the near plane in p[6]) and that near plane goes to NNS_G3dGlbPerspective. Needs 0341; if it cannot be
+applied or does not compile, fieldmap_native.c is put back as 0341 left it. Never writes the save. Optional hook, logs when
+skipped. Not compiled or run on device.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0342_battlecam_near.py  |  53 ++++++++++++++++++
+ scripts/ss3ds_hooks.d/0342_battlecam_near.sh  |  13 +++++
+ .../0342_battlecam_near.cpython-313.pyc       | Bin 0 -> 3835 bytes
+ 3 files changed, 66 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0342_battlecam_near.py
+ create mode 100644 scripts/ss3ds_hooks.d/0342_battlecam_near.sh
+ create mode 100644 scripts/ss3ds_hooks.d/__pycache__/0342_battlecam_near.cpython-313.pyc
+
+diff --git a/scripts/ss3ds_hooks.d/0342_battlecam_near.py b/scripts/ss3ds_hooks.d/0342_battlecam_near.py
+new file mode 100644
+index 0000000..06d76bd
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0342_battlecam_near.py
+@@ -0,0 +1,53 @@
++#!/usr/bin/env python3
++"""ss3ds 0342: Battle area CAMERA draws the ground right in front of it, and can stand at the trainer's eye level
++(port side in soulsilver3ds/platform/battlearea.c).
++
++Nathan, 2026-12-19, after the first working camera pictures (WIDE, HIGH, CLOSE on Route 42): "it should be more accurate to what
++the character would be seeing from their eyes from a battle". The bottom third of each picture was a pale band: hook 0340/0341's
++camera frame used the field camera's near plane (pret camera.c / ov01_02206478: 150 units, nine tiles, in every field camera
++type), but the battle camera stands only 4.5 to 9 tiles behind the player, so the ground between the camera and the player was
++clipped away and got the sky's colour. This hook changes only two lines of SS3DS_BattleCamFrame in fieldmap_native.c ($P):
++
++  P3DS_BattleCamDraw2(p) -> P3DS_BattleCamDraw3(p)   the port then knows this hook is in, hands its eye-level poses and puts
++                                                     the near plane in p[6] (field units)
++  the near plane passed to NNS_G3dGlbPerspective      p[6] when the port gave one, else the field camera's as before
++
++Needs 0341 applied first (p is int p[8] there; its text is matched exactly). If it cannot be applied, or fieldmap_native.c does
++not compile with it, the .sh puts the file back and the camera keeps 0341's poses with the field near plane ("near 150 (hook
++0342 missing)" in the log). Never touches the save. Idempotent ('SS3DS 0342').
++"""
++import os
++import sys
++
++TAG = 'SS3DS 0342'
++
++
++def sub1(s, old, new, what):
++    if s.count(old) != 1:
++        sys.exit('0342_battlecam_near: %s: expected text found %d times (skipped): %s' % (what, s.count(old), old[:70].replace('\n', ' / ')))
++    return s.replace(old, new)
++
++
++def fieldmap(p):
++    s = open(p).read()
++    if TAG in s:
++        print('0342_battlecam_near: fieldmap_native.c already hooked')
++        return False
++    if 'SS3DS 0341' not in s or 'int p[8] = { 0 };' not in s:
++        sys.exit('0342_battlecam_near: fieldmap_native.c has no hook 0341 (skipped)')
++    s = sub1(s, 'extern int P3DS_BattleCamDraw2(int *p); /* SS3DS 0341 */\n',
++             'extern int P3DS_BattleCamDraw2(int *p); /* SS3DS 0341 */\n'
++             'extern int P3DS_BattleCamDraw3(int *p); /* SS3DS 0342: p[6] = near plane, field units */\n',
++             'fieldmap_native.c declarations')
++    s = sub1(s, '    if (!P3DS_BattleCamDraw2(p)) {\n',
++             '    if (!P3DS_BattleCamDraw3(p)) { /* SS3DS 0342 */\n',
++             'fieldmap_native.c pose call')
++    s = sub1(s, 'cam->perspective.aspect, cam->perspective.near, p[4] * FX32_ONE);\n',
++             'cam->perspective.aspect, p[6] > 0 ? p[6] * FX32_ONE : cam->perspective.near, p[4] * FX32_ONE); /* SS3DS 0342 */\n',
++             'fieldmap_native.c near plane')
++    open(p, 'w').write(s)
++    print('0342_battlecam_near: fieldmap_native.c hooked (battle camera near plane, eye-level poses)')
++    return True
++
++
++fieldmap(os.environ.get('SS3DS_FIELDMAP_NATIVE') or 'fieldmap_native.c')
+diff --git a/scripts/ss3ds_hooks.d/0342_battlecam_near.sh b/scripts/ss3ds_hooks.d/0342_battlecam_near.sh
+new file mode 100644
+index 0000000..e7ae472
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0342_battlecam_near.sh
+@@ -0,0 +1,13 @@
++# ss3ds 0342: Battle area CAMERA draws the ground right in front of it and can stand at the trainer's eye level
++# (L+R+Y > DEBUG > Battle area). Changes only two lines hook 0341 left in fieldmap_native.c ($P, the linked field file).
++# Optional: if it cannot be applied or the file does not compile, the file is put back as 0341 left it.
++export SS3DS_FIELDMAP_NATIVE="$P/fieldmap_native.c"
++cp "$SS3DS_FIELDMAP_NATIVE" "$SS3DS_FIELDMAP_NATIVE.pre0342" 2>/dev/null
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0342_battlecam_near.py" && make -C "$P" fieldmap_native.o); then
++  if [ -f "$SS3DS_FIELDMAP_NATIVE.pre0342" ]; then
++    cp "$SS3DS_FIELDMAP_NATIVE.pre0342" "$SS3DS_FIELDMAP_NATIVE"
++    make -C "$P" fieldmap_native.o >/dev/null 2>&1 || true
++  fi
++  log "ss3ds 0342 battle camera near plane: skipped (see message above); CAMERA keeps the field near plane"
++fi
++rm -f "$SS3DS_FIELDMAP_NATIVE.pre0342"
+diff --git a/scripts/ss3ds_hooks.d/__pycache__/0342_battlecam_near.cpython-313.pyc b/scripts/ss3ds_hooks.d/__pycache__/0342_battlecam_near.cpython-313.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..36d55a8ed583043f11e8d949c7ddaae9b9c958b6
+GIT binary patch
+literal 3835
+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
+
+literal 0
+HcmV?d00001
+
+-- 
+2.43.0
+

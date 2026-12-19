@@ -583,8 +583,11 @@ battle_area=0      L+R+Y > DEBUG > Battle area (press SELECT in the menu to show
   Never writes the save. Applies from the next battle.
   Log: [BATTLEBG]. Reuses the retired PREVIEW MOBILE PC row (170).
 battle_camera=1    L+R+Y > DEBUG > Battle camera (2026-12-19). How CAMERA
-  frames the place: 0 CLOSE (low and near), 1 WIDE (default: further back,
-  wider view), 2 HIGH (from above, more ground). Live from the next battle.
+  frames the place: 0 CLOSE (low and near), 1 WIDE (default: from the
+  trainer's eyes, a step behind you, with the ground running down under the
+  Pokemon; hook 0342, without it the older view further back), 2 HIGH (from
+  above, more ground). The grass platforms take the colour of the ground
+  under them. Live from the next battle.
   Reuses the retired MOBILE PC DEV row (mobile_pc_dev is ignored).
 stereo_look=0      L+R+Y > LOOK > 3D look. Press B to save. (2026-12-17)
   Overworld 3D depth with the 3D slider up. CLASSIC (0, default): the old

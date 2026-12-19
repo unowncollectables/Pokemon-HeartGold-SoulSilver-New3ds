@@ -187,7 +187,7 @@ static const Pose kPose[2][3] = {
       {  64, 40, 180, 8, 3641, 768 } },
 };
 static volatile int camHold, camDrawn, camGrabbed, camBattleNote, camFail, camEmpty;   /* camEmpty: the picture came back (almost) empty: the game's own background */
-static int camKind = -1, camFrame = 1, camDir = -1, camHook;   /* camHook: 1 = hook 0340 only (north), 2 = hook 0341 (facing) */
+static int camKind = -1, camFrame = 1, camDir = -1, camHook;   /* camHook: 1 = hook 0340 only (north), 2 = hook 0341 (facing), 3 = hook 0342 (near plane, eye-level WIDE) */
 static int camBackUsed = -1, camUpUsed = -1, camClear = -1;   /* hook 0341: distance and height after the wall check, tiles clear behind you */
 static unsigned camHoldFrames, camBlackSeen, camNotBlack;
 static int blackNow(void) {
@@ -195,7 +195,17 @@ static int blackNow(void) {
     return (m == 1 || m == 2) && (mb & 0x1F) >= 16;
 }
 static int camIndoor(void) { return camKind == K_CAVE || camKind == K_INDOOR; }
-static const Pose *camPose(void) { return &kPose[camIndoor()][camFrame]; }
+/* hook 0342 in (camHook 3): WIDE stands at the trainer's eye level (Nathan, 2026-12-19: "it should be more accurate to what the
+   character would be seeing from their eyes from a battle"): a tile and a half behind the player, eye height, looking a little down
+   the way the player faces so the horizon sits near y 52 and the ground fills the lower part. 0342 also lowers the near plane
+   (kNearEye / kNear), which the eye pose needs: with the field's 150 most of the ground in front of it would be clipped. */
+static const Pose kEyeWide[2] = {
+    { 24, 22, 320, -31, 3641, 1700 },   /* outdoors: 1.5 tiles back, eye 1.4 tiles up, 20 degrees half view */
+    { 16, 18, 180, -12, 3641, 768 },    /* caves and indoors */
+};
+enum { kNearEye = 8, kNear = 16 };
+static const Pose *camPose(void) { return camHook == 3 && camFrame == 1 ? &kEyeWide[camIndoor()] : &kPose[camIndoor()][camFrame]; }
+static int camNear(void) { return camHook == 3 ? (camFrame == 1 ? kNearEye : kNear) : 150; }
 /* encounter.c, case 1 of an encounter task (the wipe has finished): 1 = stay in the overworld one more frame */
 int P3DS_BattleCamHold(void) {
     if (P3DS_BattleAreaCfg() != 1 || !P3DS_InField) return 0;
@@ -232,6 +242,13 @@ int P3DS_BattleCamDraw2(int *p) {
     if (!camDrawOk()) return 0;
     const Pose *q = camPose(); camHook = 2;
     p[0] = q->back; p[1] = q->up; p[2] = q->look; p[3] = q->fov; p[4] = q->far < kFarMax ? q->far : kFarMax; p[5] = q->atUp;
+    return 1;
+}
+/* the same with hook 0342: also p[6] = the near plane (field units), and WIDE stands at eye level */
+int P3DS_BattleCamDraw3(int *p) {
+    if (!camDrawOk()) return 0;
+    camHook = 3; const Pose *q = camPose();
+    p[0] = q->back; p[1] = q->up; p[2] = q->look; p[3] = q->fov; p[4] = q->far < kFarMax ? q->far : kFarMax; p[5] = q->atUp; p[6] = camNear();
     return 1;
 }
 /* hook 0341: the way the player faces (pret DIR_NORTH 0, DIR_SOUTH 1, DIR_WEST 2, DIR_EAST 3) */
@@ -273,14 +290,14 @@ static void camBack(void) {
 static void camFinish(void) {
     if (!camIndoor()) {
         const int tod = todNow(); const Tod pt = todPal(tod);
-        const float hz = camHorizon(), amt = tod == 3 ? 0.18f : 0.3f;
+        const float hz = camHorizon(), amt = tod == 3 ? 0.08f : 0.12f;   /* light: run 1137 photos looked washed out at 0.3 */
         const int y0 = (int)hz - 48 < 1 ? 1 : (int)hz - 48, y1 = (int)hz + 30 > 190 ? 190 : (int)hz + 30;
         /* soften: a 3x3 tent on 3D pixels, more of it nearer the horizon (rows y0..y1) */
         u32 *prev = (u32 *)malloc(PW * 4 * 3);
         if (prev) {
             for (int y = y0; y <= y1; y++) {
                 for (int k = 0; k < 3; k++) memcpy(prev + k * PW, at(PX0, y - 1 + k), PW * 4);   /* rows y-1, y, y+1 as they were */
-                const float w = clampf(1.0f - fabsf((float)y - hz) / 40.0f, 0, 1) * 0.7f; if (w <= 0) continue;
+                const float w = clampf(1.0f - fabsf((float)y - hz) / 40.0f, 0, 1) * 0.45f; if (w <= 0) continue;
                 for (int x = PX0 + 1; x < PX1 - 1; x++) {
                     const u32 c = prev[PW + x - PX0]; if (!DRAWN(c)) continue;
                     float r = 0, g = 0, b = 0, n = 0;
@@ -305,20 +322,52 @@ static void camFinish(void) {
     }
     for (int y = 0; y < 192; y++) for (int x = PX0; x < PX1; x++) *at(x, y) |= 0xFF;
 }
+/* ---------------------------------------------------------------- platforms in the ground's colour
+   Nathan, 2026-12-19: "With proper ground colors and matches for whatever is on screen ... i want it to look like the battle is
+   happening right there in that spot". The game's grass platforms (BG3 palette 0x71-0x7F, redrawn by gpucomp.c on top of the
+   picture) are recoloured to the ground the camera saw where they stand: each platform colour keeps its own brightness (rim,
+   shading, highlights) and takes the ground's hue. The ground colour is the average of the 3D pixels in the two boxes where the
+   platforms sit (DS pixels: foe x 140-250 y 60-110, player x 0-120 y 130-191), taken before the finishing pass. */
+static u32 platGround, platGen; static int platReady, platOn;
+static void platSample(void) {
+    static const short box[2][4] = { { 140, 60, 250, 110 }, { 0, 130, 120, 191 } };
+    float r = 0, g = 0, b = 0; unsigned n = 0;
+    for (int k = 0; k < 2; k++) for (int y = box[k][1]; y <= box[k][3]; y += 2) for (int x = box[k][0]; x <= box[k][2]; x += 2) {
+        const u32 c = *at(x, y); if (!DRAWN(c)) continue; r += c >> 24; g += (c >> 16) & 255; b += (c >> 8) & 255; n++; }
+    platReady = n >= 200;   /* about 3% of the boxes: less = the platforms stand on sky or nothing, keep the game's colours */
+    if (platReady) { platGround = ((u32)(r / n) << 24) | ((u32)(g / n) << 16) | ((u32)(b / n) << 8) | 0xFF; platGen++; }
+}
+/* gpucomp.c: 1 = recolour BG3's platform pixels this battle; the generation goes into its tile cache key */
+int P3DS_BaPlatTintOn(void) { return platOn; }
+unsigned P3DS_BaPlatGen(void) { return platGen * 2654435761u; }
+/* gpucomp.c: a platform colour (R<<24|G<<16|B<<8|A) in the ground's colour, same brightness */
+u32 P3DS_BaPlatColor(u32 c) {
+    if (!platOn) return c;
+    const float lc = 0.30f * (c >> 24) + 0.59f * ((c >> 16) & 255) + 0.11f * ((c >> 8) & 255);
+    const u32 gr = platGround; const float gR = gr >> 24, gG = (gr >> 16) & 255, gB = (gr >> 8) & 255;
+    const float lg = 0.30f * gR + 0.59f * gG + 0.11f * gB;
+    const float k = lg > 1.0f ? lc / lg : 1.0f;   /* this colour's brightness over the ground's */
+    const float m = 0.85f;                        /* how much of the ground's hue: a trace of the game's colour stays */
+    float o[3] = { gR * k, gG * k, gB * k }; const float in[3] = { (float)(c >> 24), (float)((c >> 16) & 255), (float)((c >> 8) & 255) };
+    u32 out = c & 0xFF;
+    for (int i = 0; i < 3; i++) { float v = in[i] + (o[i] - in[i]) * m; v = v < 0 ? 0 : v > 255 ? 255 : v; out |= (u32)(v + 0.5f) << (24 - 8 * i); }
+    return out;
+}
+
 /* fewer drawn pixels than this (1 in 50) = nothing of the place came back: show the game's own background, never a sky alone */
 enum { kMinDrawnDiv = 50 };
 static void camDone(const char *how, unsigned px3d) {
     const unsigned t0 = msNow(); const Pose *q = camPose();
     const int empty = px3d < (unsigned)(PW * 192 / kMinDrawnDiv);
-    if (!empty) camFinish();
+    platReady = 0; if (!empty) { platSample(); camFinish(); }
     edgeCopy();
     const unsigned t1 = msNow();
     static int saved;   /* the BMP is written once per start-up (one SD write of the whole file): run 1137 spent about 1 s here */
     const int save = !empty && !saved; if (save) { saved = 1; writeBmp(gBuf); }
     camEmpty = empty; camGrabbed = 1;
-    PSPNativeMemLog("[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d far %d, %d tiles clear behind you, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms%s)",
-                    kKindName[camKind], how, kFrameName[camFrame], camHook == 2 ? (camDir >= 0 ? kDirName[camDir] : "facing unknown") : "north (hook 0341 missing)",
-                    camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, q->far < kFarMax ? q->far : kFarMax, camClear,
+    PSPNativeMemLog("[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d far %d near %d%s, %d tiles clear behind you, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms%s)",
+                    kKindName[camKind], how, kFrameName[camFrame], camHook >= 2 ? (camDir >= 0 ? kDirName[camDir] : "facing unknown") : "north (hook 0341 missing)",
+                    camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, q->far < kFarMax ? q->far : kFarMax, camNear(), camHook == 3 ? "" : " (hook 0342 missing)", camClear,
                     px3d, PW * 192, (int)camHorizon(), camHoldFrames, camBlackSeen, t1 - t0, save ? "" : ", not saved");
     if (save) PSPNativeMemLog("[BATTLEBG] camera picture saved to battle_area_camera.bmp in %u ms (first picture since start-up only)", msNow() - t1);
     if (empty) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (%u pixels drawn): the game's own background for this battle", px3d);
@@ -355,12 +404,16 @@ void P3DS_BaCamTakeNative(const u32 *rb) {
 const u32 *P3DS_BaBattleStart(void) {
     if (P3DS_BattleAreaCfg() != 1) return NULL;
     if (camGrabbed && camEmpty && camBattleNote == noteN) { PSPNativeMemLog("[BATTLEBG] camera picture was empty: the game's own background for this battle"); return NULL; }
-    if (camGrabbed && camBattleNote == noteN) { PSPNativeMemLog("[BATTLEBG] camera picture shown for this battle (%s, %s)", kKindName[camKind], kFrameName[camFrame]); return camPic; }
+    if (camGrabbed && camBattleNote == noteN) {
+        platOn = platReady;
+        PSPNativeMemLog("[BATTLEBG] camera picture shown for this battle (%s, %s); platforms %s (ground %02x %02x %02x)", kKindName[camKind], kFrameName[camFrame],
+                        platOn ? "in the ground's colour" : "in the game's colours (too little ground under them)", platGround >> 24, (platGround >> 16) & 255, (platGround >> 8) & 255);
+        return camPic; }
     if (!camFail) PSPNativeMemLog("[BATTLEBG] camera: no picture for this battle (it did not start from the overworld, or hook 0340 is missing): the game's own background");
     return NULL;
 }
 /* gpucomp.c, the battle ended: the next battle starts clean */
-void P3DS_BaBattleEnd(void) { noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = camEmpty = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
+void P3DS_BaBattleEnd(void) { platOn = 0; noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = camEmpty = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
 
 #ifndef SS3DS
 /* tools/battle_camera_test.c on a PC: run camFinish on a picture (512x256) as if outdoors at time of day tod, framing f */
@@ -369,5 +422,7 @@ void P3DS_BaCamFinishForTest(u32 *buf, int f, int indoor, int tod_unused) {
 }
 /* tools/battle_camera_test.c: the far plane each pose hands the hook (must keep 2 * 150 * far under 2^19 units) */
 int P3DS_BaFarForTest(int indoor, int f) { const Pose *q = &kPose[indoor][f]; return q->far < kFarMax ? q->far : kFarMax; }
+/* tools/battle_camera_test.c: the eye-level pose (hook 0342) as {back, up, look, atUp, fov half angle index, far, near} */
+void P3DS_BaEyePoseForTest(int indoor, int *o) { const Pose *q = &kEyeWide[indoor]; o[0] = q->back; o[1] = q->up; o[2] = q->look; o[3] = q->atUp; o[4] = q->fov; o[5] = q->far; o[6] = kNearEye; }
 void P3DS_BaCamBackForTest(u32 *buf, int f, int indoor) { gBuf = buf; camKind = indoor ? K_CAVE : K_GRASS; camFrame = f; camBack(); }
 #endif
