@@ -16,7 +16,11 @@ if not n: sys.exit('mkld_ss: no overlays in ' + ranges)
 bss = '*(.bss.*)'
 if s.count(bss) != 1:
     sys.exit('mkld_ss: cannot locate BSS in ' + ld)
-s = s.replace(bss, '''*(EXCLUDE_FILE (*g2d_NOB_load.c.o *g2d_NCL_load.c.o) .bss.*)
+# 2026-12-19: Battle area (PR 641, ~200 KiB more code) pushed the low half past
+# the window (run on bb6024d failed this assert). The log ring (logring.c,
+# 640 KiB of plain native buffers: ring + detail ring) now goes above the
+# gap too. That leaves several hundred KiB of room below the window.
+s = s.replace(bss, '''*(EXCLUDE_FILE (*g2d_NOB_load.c.o *g2d_NCL_load.c.o */full/build/logring.o) .bss.*)
         __ss_low_bss_end = ABSOLUTE(.);
         . = MAX(ABSOLUTE(.), 0x02800000);
         *(.bss.*)''')

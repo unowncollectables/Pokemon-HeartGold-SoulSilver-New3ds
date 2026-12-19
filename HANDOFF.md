@@ -9,6 +9,8 @@ Run 1119 (`7dcadd9`) placed `oamCache_` at 0x027ffdf4. The DS address translator
 
 Azahar reproduced the green menu and the map 396 halt with the exact device executable and a copied save. Relinking with the fix restored the menu text and colors, loaded Mahogany Gym and showed normal follower dialogue. The menu interiors matched run 1098. A test link with an extra 256 KiB of low BSS failed as intended. Hardware retest pending.
 
+2026-12-19: the first build of main after PR 641 (Battle area, about 200 KiB more code in `battlearea.c`) failed this assertion. `mkld_ss.py` now also puts `logring.o`'s BSS (the 512 KiB log ring and 128 KiB detail ring, plain native buffers) above 0x02800000, which gives the low half several hundred KiB of room again. A test link with devkitARM's `3dsx.ld` put a stand-in `full/build/logring.o` at 0x02800000 and left other BSS low. If the assertion fires again, move another large native-only object the same way.
+
 ## Battle area: a backdrop for the place behind battles (2026-12-18, hook 0340, unbuilt)
 
 Nathan asked to see the area you are in during battles. After research (other ports draw a picture for the place, they do not reuse the overworld screen) and examples, he chose "lets just try both" as toggles. L+R+Y > DEBUG > Battle area (moved from BATTLE on 2026-12-19, Nathan: "can you put the toggles in the debug settings area tho"; SELECT in the menu shows the DEBUG tab; `battle_area`: 0 OFF default, 1 CAMERA, 2 ART; `P3DS_BattleAreaCfg` in render3ds.cpp, live from the next battle; menu row 170 reused, was the retired PREVIEW MOBILE PC).
