@@ -15,8 +15,9 @@
  * cliff right behind you (the first tile you could not walk onto) and raises it a little. Without 0341 the camera faces north.
  * render3ds.cpp takes the 3D picture; here the empty pixels (past the loaded map) get a time-of-day sky, the far part of the
  * picture gets a little haze and softening (it hides the map's edge and the DS textures' stripes at a low angle), and the
- * picture is saved to sdmc:/3ds/soulsilver3ds/battle_area_camera.bmp so it can be checked on a PC. No picture (screen never
- * black, no hook, a battle that does not start from the overworld) = the game's own background, logged.
+ * first picture since start-up is saved to sdmc:/3ds/soulsilver3ds/battle_area_camera.bmp so it can be checked on a PC. No picture
+ * (screen never black, no hook, a battle that does not start from the overworld) or an empty one (under 1 in 50 pixels drawn)
+ * = the game's own background, logged.
  *
  * Gym leaders' and Elite Four rooms and the Battle Frontier keep the game's art. Frames the CPU composes keep the game's own
  * background (counted in the "[BATTLEBG] battle over" line). Never touches the save. Plain C, no 3DS headers. */
@@ -172,15 +173,20 @@ enum { kHoldMax = 8, kCamFrames = 3 };
    far plane. [outdoors / caves and indoors][CLOSE, WIDE, HIGH]. The horizon sits at y = 96 - 96 * ((up - atUp) / look) / tan(fov):
    about y 70 for CLOSE and WIDE (the foe's platform stands on ground) and y 38 for HIGH. */
 typedef struct { int back, up, look, atUp, fov, far; } Pose;
+/* far: at most kFarMax. NitroSDK MTX_PerspectiveW (libntr fx_mtx44.c) works out FX_Mul(n << 1, f) in fx32, which wraps past 2^19
+   units: with the field camera's near plane of 150 (all 17 field camera types, pret ov01_02206478) far must stay under 1748, or
+   the depth row of the projection flips sign and nothing is drawn. Run 1137 (2026-12-19): far 2048 drew 0 pixels, sky only.
+   The game's own field cameras go up to 1735. */
+enum { kFarMax = 1700 };
 static const Pose kPose[2][3] = {
     { {  72, 24, 220, 8, 2731, 1536 },     /* CLOSE: 4.5 tiles back, 1.5 up, 15 degrees half view */
-      { 112, 40, 320, 8, 3641, 2048 },     /* WIDE: 7 tiles back, 2.5 up, 20 degrees half view */
-      { 144, 88, 320, 16, 3641, 2048 } },  /* HIGH: 9 tiles back, 5.5 up, looking down */
+      { 112, 40, 320, 8, 3641, 1700 },     /* WIDE: 7 tiles back, 2.5 up, 20 degrees half view */
+      { 144, 88, 320, 16, 3641, 1700 } },  /* HIGH: 9 tiles back, 5.5 up, looking down */
     { {  40, 14, 150, 6, 2731, 512 },
       {  56, 22, 180, 6, 3641, 768 },
       {  64, 40, 180, 8, 3641, 768 } },
 };
-static volatile int camHold, camDrawn, camGrabbed, camBattleNote, camFail;
+static volatile int camHold, camDrawn, camGrabbed, camBattleNote, camFail, camEmpty;   /* camEmpty: the picture came back (almost) empty: the game's own background */
 static int camKind = -1, camFrame = 1, camDir = -1, camHook;   /* camHook: 1 = hook 0340 only (north), 2 = hook 0341 (facing) */
 static int camBackUsed = -1, camUpUsed = -1, camClear = -1;   /* hook 0341: distance and height after the wall check, tiles clear behind you */
 static unsigned camHoldFrames, camBlackSeen, camNotBlack;
@@ -198,7 +204,7 @@ int P3DS_BattleCamHold(void) {
         camKind = placeKind(noteBg, noteTerrain); camBattleNote = noteN;
         if (camKind < 0) { camFail = 1; PSPNativeMemLog("[BATTLEBG] camera: no picture for this battle (battle bg %d, terrain %d: the game's own art)", noteBg, noteTerrain); return 0; }
         { const int f = P3DS_BattleCameraCfg(); camFrame = f >= 0 && f <= 2 ? f : 1; }
-        camHold = 1; camHoldFrames = camDrawn = camGrabbed = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1;
+        camHold = 1; camHoldFrames = camDrawn = camGrabbed = camEmpty = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1;
     }
     if (camGrabbed) { camHold = 0; return 0; }
     if (++camHoldFrames > kHoldMax) {
@@ -218,14 +224,14 @@ static int camDrawOk(void) {
 int P3DS_BattleCamDraw(int *p) {
     if (!camDrawOk()) return 0;
     const Pose *q = camPose(); camHook = 1;
-    p[0] = q->back; p[1] = q->up; p[2] = q->look; p[3] = q->fov; p[4] = q->far;
+    p[0] = q->back; p[1] = q->up; p[2] = q->look; p[3] = q->fov; p[4] = q->far < kFarMax ? q->far : kFarMax;
     return 1;
 }
 /* the same with hook 0341: p[8], p[5] = the look target's height; the hook then calls P3DS_BattleCamFacing */
 int P3DS_BattleCamDraw2(int *p) {
     if (!camDrawOk()) return 0;
     const Pose *q = camPose(); camHook = 2;
-    p[0] = q->back; p[1] = q->up; p[2] = q->look; p[3] = q->fov; p[4] = q->far; p[5] = q->atUp;
+    p[0] = q->back; p[1] = q->up; p[2] = q->look; p[3] = q->fov; p[4] = q->far < kFarMax ? q->far : kFarMax; p[5] = q->atUp;
     return 1;
 }
 /* hook 0341: the way the player faces (pret DIR_NORTH 0, DIR_SOUTH 1, DIR_WEST 2, DIR_EAST 3) */
@@ -240,15 +246,16 @@ static u32 *camPic;
 static int picAlloc(u32 **p) { if (!*p) *p = (u32 *)malloc(512 * 256 * 4); return *p != NULL; }
 /* 1 = the 3D layer of the frame being presented is a battle camera picture (kCamFrames drawn: covers up to 2 frames of 3D delay) */
 int P3DS_BaCamGrabNow(void) { return camHold && !camGrabbed && camDrawn >= kCamFrames; }
-static void writeBmp(const u32 *buf) {
-    FILE *f = fopen("sdmc:/3ds/soulsilver3ds/battle_area_camera.bmp", "wb"); if (!f) return;
-    static u8 row[PW * 3]; u8 h[54] = { 'B', 'M' }; const u32 sz = 54 + PW * 3 * 192;
+static void writeBmp(const u32 *buf) {   /* the whole file is put together in memory and written with one fwrite */
+    const u32 sz = 54 + PW * 3 * 192; u8 *m = (u8 *)malloc(sz); if (!m) return;
+    memset(m, 0, 54); u8 *h = m; h[0] = 'B'; h[1] = 'M';
     h[2] = (u8)sz; h[3] = (u8)(sz >> 8); h[4] = (u8)(sz >> 16); h[10] = 54; h[14] = 40; h[18] = PW & 255; h[19] = PW >> 8; h[22] = 192; h[26] = 1; h[28] = 24;
-    fwrite(h, 1, 54, f);
-    for (int y = 191; y >= 0; y--) { const u32 *s = buf + (y + 24) * 512 + 72 + PX0;
-        for (int x = 0; x < PW; x++) { row[x * 3] = (u8)(s[x] >> 8); row[x * 3 + 1] = (u8)(s[x] >> 16); row[x * 3 + 2] = (u8)(s[x] >> 24); }
-        fwrite(row, 1, PW * 3, f); }
-    fclose(f);
+    u8 *row = m + 54;
+    for (int y = 191; y >= 0; y--, row += PW * 3) { const u32 *s = buf + (y + 24) * 512 + 72 + PX0;
+        for (int x = 0; x < PW; x++) { row[x * 3] = (u8)(s[x] >> 8); row[x * 3 + 1] = (u8)(s[x] >> 16); row[x * 3 + 2] = (u8)(s[x] >> 24); } }
+    FILE *f = fopen("sdmc:/3ds/soulsilver3ds/battle_area_camera.bmp", "wb");
+    if (f) { fwrite(m, 1, sz, f); fclose(f); }
+    free(m);
 }
 static float camHorizon(void) {
     const Pose *q = camPose(); const int up = camUpUsed >= 0 ? camUpUsed : q->up;
@@ -298,13 +305,23 @@ static void camFinish(void) {
     }
     for (int y = 0; y < 192; y++) for (int x = PX0; x < PX1; x++) *at(x, y) |= 0xFF;
 }
+/* fewer drawn pixels than this (1 in 50) = nothing of the place came back: show the game's own background, never a sky alone */
+enum { kMinDrawnDiv = 50 };
 static void camDone(const char *how, unsigned px3d) {
-    const unsigned t0 = msNow(); camFinish(); edgeCopy(); writeBmp(gBuf); camGrabbed = 1;
-    const Pose *q = camPose();
-    PSPNativeMemLog("[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d, %d tiles clear behind you, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms): saved to battle_area_camera.bmp",
+    const unsigned t0 = msNow(); const Pose *q = camPose();
+    const int empty = px3d < (unsigned)(PW * 192 / kMinDrawnDiv);
+    if (!empty) camFinish();
+    edgeCopy();
+    const unsigned t1 = msNow();
+    static int saved;   /* the BMP is written once per start-up (one SD write of the whole file): run 1137 spent about 1 s here */
+    const int save = !empty && !saved; if (save) { saved = 1; writeBmp(gBuf); }
+    camEmpty = empty; camGrabbed = 1;
+    PSPNativeMemLog("[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d far %d, %d tiles clear behind you, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms%s)",
                     kKindName[camKind], how, kFrameName[camFrame], camHook == 2 ? (camDir >= 0 ? kDirName[camDir] : "facing unknown") : "north (hook 0341 missing)",
-                    camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, camClear, px3d, PW * 192, (int)camHorizon(), camHoldFrames, camBlackSeen, msNow() - t0);
-    if (px3d == 0) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (no 3D drawn): sky only");
+                    camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, q->far < kFarMax ? q->far : kFarMax, camClear,
+                    px3d, PW * 192, (int)camHorizon(), camHoldFrames, camBlackSeen, t1 - t0, save ? "" : ", not saved");
+    if (save) PSPNativeMemLog("[BATTLEBG] camera picture saved to battle_area_camera.bmp in %u ms (first picture since start-up only)", msNow() - t1);
+    if (empty) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (%u pixels drawn): the game's own background for this battle", px3d);
     else if (px3d >= (unsigned)(PW * 192)) PSPNativeMemLog("[BATTLEBG] camera: every pixel came back drawn (no sky): the 3D layer may not keep empty pixels empty");
 }
 static int camStart(void) {
@@ -337,17 +354,20 @@ void P3DS_BaCamTakeNative(const u32 *rb) {
 /* gpucomp.c, first composed frame of a battle: this battle's picture (uploaded there), or NULL = the game's own background */
 const u32 *P3DS_BaBattleStart(void) {
     if (P3DS_BattleAreaCfg() != 1) return NULL;
+    if (camGrabbed && camEmpty && camBattleNote == noteN) { PSPNativeMemLog("[BATTLEBG] camera picture was empty: the game's own background for this battle"); return NULL; }
     if (camGrabbed && camBattleNote == noteN) { PSPNativeMemLog("[BATTLEBG] camera picture shown for this battle (%s, %s)", kKindName[camKind], kFrameName[camFrame]); return camPic; }
     if (!camFail) PSPNativeMemLog("[BATTLEBG] camera: no picture for this battle (it did not start from the overworld, or hook 0340 is missing): the game's own background");
     return NULL;
 }
 /* gpucomp.c, the battle ended: the next battle starts clean */
-void P3DS_BaBattleEnd(void) { noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
+void P3DS_BaBattleEnd(void) { noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = camEmpty = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
 
 #ifndef SS3DS
 /* tools/battle_camera_test.c on a PC: run camFinish on a picture (512x256) as if outdoors at time of day tod, framing f */
 void P3DS_BaCamFinishForTest(u32 *buf, int f, int indoor, int tod_unused) {
     (void)tod_unused; gBuf = buf; camKind = indoor ? K_CAVE : K_GRASS; camFrame = f; camFinish(); edgeCopy();
 }
+/* tools/battle_camera_test.c: the far plane each pose hands the hook (must keep 2 * 150 * far under 2^19 units) */
+int P3DS_BaFarForTest(int indoor, int f) { const Pose *q = &kPose[indoor][f]; return q->far < kFarMax ? q->far : kFarMax; }
 void P3DS_BaCamBackForTest(u32 *buf, int f, int indoor) { gBuf = buf; camKind = indoor ? K_CAVE : K_GRASS; camFrame = f; camBack(); }
 #endif

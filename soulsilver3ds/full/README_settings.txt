@@ -573,8 +573,9 @@ battle_area=0      L+R+Y > DEBUG > Battle area (press SELECT in the menu to show
   with you facing the trainer; a wall or tree right behind you moves the
   camera in closer and a little higher), with no people or Pokemon. Past the loaded
   map is a sky for the time of day, and the far part gets a little haze.
-  That picture is the battle's backdrop; it is also saved as
-  battle_area_camera.bmp here.
+  That picture is the battle's backdrop; the first one after the game
+  starts is also saved as battle_area_camera.bmp here. If the camera
+  sees nothing, the battle keeps the game's own background.
   OFF (0, default): the game's own battle background.
   Platforms, Pokemon, HP boxes and move pictures stay the game's own. Gym,
   Elite Four and Frontier rooms keep the game's art. Frames the CPU still
