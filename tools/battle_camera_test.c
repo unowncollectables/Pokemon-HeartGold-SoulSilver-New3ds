@@ -80,11 +80,14 @@ int main(int argc, char **argv) {
                 jit[njit++ & 15] = p[5]; }
             if (P3DS_BaCamGrabNow()) { grabs++;
                 /* brown ground (6-bit B 10 G 20 R 30); row 100 is drawn in 2 of the 4 shots only (an outline seen by half the shots) */
-                for (int i = 0; i < 256 * 192; i++) nf[i] = pass && i >= 256 * 60 && (i / 256 != 100 || (grabs & 1)) ? 0x3F102030u : 0;
+                /* pass 1: the first shot is still the normal view (3D delay: green everywhere), and must be dropped */
+                if (pass && grabs == 1) for (int i = 0; i < 256 * 192; i++) nf[i] = 0x3F083808u;
+                else for (int i = 0; i < 256 * 192; i++) nf[i] = pass && i >= 256 * 60 && (i / 256 != 100 || (grabs & 1)) ? 0x3F102030u : 0;
                 P3DS_BaCamGrabCpu(nf, NULL); }
         }
-        /* 4 shots, each looking a different quarter pixel row (hook 0342 pose) */
-        if (grabs < 4) { fprintf(stderr, "only %d shots taken\n", grabs); return 15; }
+        /* 4 shots, each looking a different quarter pixel row (hook 0342 pose); pass 1 drops its first (stale) shot */
+        if (grabs != 4 + pass) { fprintf(stderr, "%d shots taken, want %d\n", grabs, 4 + pass); return 15; }
+        if (pass && held > 6) { fprintf(stderr, "camera held %d frames for 1 stale + 4 shots\n", held); return 22; }
         { int d = 0; for (int a = 0; a < 4 && a < njit; a++) for (int b2 = a + 1; b2 < 4 && b2 < njit; b2++) d += jit[a] != jit[b2];
           if (d < 6) { fprintf(stderr, "shots do not look at 4 different rows (%d %d %d %d)\n", jit[0], jit[1], jit[2], jit[3]); return 16; } }
         const u32 *pic = P3DS_BaBattleStart();
@@ -98,6 +101,9 @@ int main(int argc, char **argv) {
             const float lin = 0.30f * 0x40 + 0.59f * 0xB0 + 0.11f * 0x48, lout = 0.30f * (o >> 24) + 0.59f * ((o >> 16) & 255) + 0.11f * ((o >> 8) & 255);
             fprintf(stderr, "platform green %08x -> %08x, dark %08x -> %08x\n", green, o, dark, od);
             if (!((o >> 24) > ((o >> 16) & 255) && ((o >> 16) & 255) > ((o >> 8) & 255))) { fputs("platform colour is not the ground's hue\n", stderr); return 13; }
+            { const u32 sky = pic[(30 + 24) * 512 + 72 + 128], gr = pic[(150 + 24) * 512 + 72 + 128];
+              if (((sky >> 16) & 255) > 200 && (sky >> 24) < 80) { fputs("the stale green frame was kept\n", stderr); return 23; }
+              if (((gr >> 16) & 255) > (gr >> 24)) { fprintf(stderr, "the ground is not brown (%08x): stale shot mixed in\n", gr); return 24; } }
             if (lout < lin * 0.85f || lout > lin * 1.15f || (od & 0xFF) != 0xFF || (od >> 24) >= (o >> 24)) { fputs("platform brightness not kept\n", stderr); return 14; }
             /* row 100 (drawn in half the shots): half ground, half sky */
             { const u32 g = pic[(100 + 24) * 512 + 72 + 128], full = pic[(110 + 24) * 512 + 72 + 128], sky = pic[(100 + 24) * 512 + 72 + 128 - 0];
@@ -125,5 +131,6 @@ int main(int argc, char **argv) {
             P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0);
         }
     }
+    P3DS_BaBattleEnd();   /* the first picture is saved here, after its battle (the save fails on a PC: no sdmc:, logged) */
     puts("ok"); free(b); return 0;
 }

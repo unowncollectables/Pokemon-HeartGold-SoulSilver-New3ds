@@ -172,8 +172,12 @@ static void edgeCopy(void) {   /* one more texel around the picture for the GPU'
    good"): at the trainer's eye level the DS textures are sampled very coarsely far away (no mipmaps), so a single frame shows
    rows that smear sideways. Each frame looks a quarter pixel row higher or lower (kJit) and the frames are averaged: 4x vertical
    supersampling, which takes the streaks out and smooths the outline against the sky. kHoldMax leaves room for kCamFrames +
-   kShots black frames (about a quarter of a second). */
-enum { kHoldMax = 14, kCamFrames = 3, kShots = 4, kLookMul = 16 };
+   kShots black frames and the frames of the normal view dropped on the way (shotCheck).
+   2026-12-20, Nathan: "Keep improving this please as much as possible with the shortest delay on battle start": shots start on
+   the first camera frame (kCamFrames 1, was 3, which waited out up to 2 frames of 3D delay blind). A shot whose picture is clearly
+   not the one before it (a frame of the normal view still in the 3D layer) drops the shots so far, so the hold is the real delay
+   plus kShots frames instead of always 7. */
+enum { kHoldMax = 14, kCamFrames = 1, kShots = 4, kLookMul = 16 };
 /* camera pose, in field units (16 per tile): back = how far behind you, up = height above your feet, look = ground distance
    from the camera to the point it looks at, atUp = that point's height, fov = half the vertical view in 1/65536 turns, far =
    far plane. [outdoors / caves and indoors][CLOSE, WIDE, HIGH]. The horizon sits at y = 96 - 96 * ((up - atUp) / look) / tan(fov):
@@ -199,6 +203,8 @@ static unsigned camHoldFrames, camBlackSeen, camNotBlack;
 static int lookEff, atUpEff;                 /* the pose last handed to hook 0341/0342, look point moved kLookMul times further out */
 static volatile int camWantFinal;           /* the hold ran out with some shots taken: the render thread puts them together */
 static int shots; static unsigned camGrabDrawn; static u16 *accC; static u8 *accN; static const char *shotHow;
+static int shotDropped, shotFirst;   /* frames of the normal view dropped this battle; camera frame of the first shot kept */
+static int bmpPending;               /* the first picture since start-up waits in camPic to be saved at the battle's end */
 static int blackNow(void) {
     const unsigned mb = *(const unsigned short *)(PSPNative_GfxRegisters + 0x6C), m = mb >> 14;
     return (m == 1 || m == 2) && (mb & 0x1F) >= 16;
@@ -223,7 +229,7 @@ int P3DS_BattleCamHold(void) {
         camKind = placeKind(noteBg, noteTerrain); camBattleNote = noteN;
         if (camKind < 0) { camFail = 1; PSPNativeMemLog("[BATTLEBG] camera: no picture for this battle (battle bg %d, terrain %d: the game's own art)", noteBg, noteTerrain); return 0; }
         { const int f = P3DS_BattleCameraCfg(); camFrame = f >= 0 && f <= 2 ? f : 1; }
-        free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camGrabDrawn = 0; camWantFinal = 0; lookEff = atUpEff = 0;
+        free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camGrabDrawn = 0; camWantFinal = 0; lookEff = atUpEff = 0; shotDropped = 0; shotFirst = -1; bmpPending = 0;
         camHold = 1; camHoldFrames = camDrawn = camGrabbed = camEmpty = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1;
     }
     if (camGrabbed) { camHold = 0; return 0; }
@@ -282,19 +288,19 @@ void P3DS_BattleCamDrew(void) { camDrawn++; }
 /* the picture lives in a normal heap buffer (512x256 RGBA8); gpucomp.c uploads it at the battle's first composed frame */
 static u32 *camPic;
 static int picAlloc(u32 **p) { if (!*p) *p = (u32 *)malloc(512 * 256 * 4); return *p != NULL; }
-/* 1 = the 3D layer of the frame being presented is a battle camera picture (kCamFrames drawn: covers up to 2 frames of 3D delay).
-   Shots: one per presented frame, only after a new camera frame was drawn (never a frame of the normal view). */
+/* 1 = take a shot of the 3D layer of the frame being presented: once per new camera frame. The first ones can still show the
+   normal view (3D delay): shotCheck drops those. */
 int P3DS_BaCamGrabNow(void) { return camHold && !camGrabbed && (camWantFinal || (camDrawn >= kCamFrames && (unsigned)camDrawn != camGrabDrawn)); }
-static void writeBmp(const u32 *buf) {   /* the whole file is put together in memory and written with one fwrite */
-    const u32 sz = 54 + PW * 3 * 192; u8 *m = (u8 *)malloc(sz); if (!m) return;
+static int writeBmp(const u32 *buf) {   /* the whole file is put together in memory and written with one fwrite; 1 = written */
+    const u32 sz = 54 + PW * 3 * 192; u8 *m = (u8 *)malloc(sz); if (!m) return 0;
     memset(m, 0, 54); u8 *h = m; h[0] = 'B'; h[1] = 'M';
     h[2] = (u8)sz; h[3] = (u8)(sz >> 8); h[4] = (u8)(sz >> 16); h[10] = 54; h[14] = 40; h[18] = PW & 255; h[19] = PW >> 8; h[22] = 192; h[26] = 1; h[28] = 24;
     u8 *row = m + 54;
     for (int y = 191; y >= 0; y--, row += PW * 3) { const u32 *s = buf + (y + 24) * 512 + 72 + PX0;
         for (int x = 0; x < PW; x++) { row[x * 3] = (u8)(s[x] >> 8); row[x * 3 + 1] = (u8)(s[x] >> 16); row[x * 3 + 2] = (u8)(s[x] >> 24); } }
     FILE *f = fopen("sdmc:/3ds/soulsilver3ds/battle_area_camera.bmp", "wb");
-    if (f) { fwrite(m, 1, sz, f); fclose(f); }
-    free(m);
+    const int ok = f && fwrite(m, 1, sz, f) == sz; if (f) fclose(f);
+    free(m); return ok;
 }
 static float camHorizon(void) {
     const Pose *q = camPose(); const int up = camUpUsed >= 0 ? camUpUsed : q->up;
@@ -385,14 +391,13 @@ static void camDone(const char *how, unsigned px3d) {
     platReady = 0; if (!empty) { platSample(); camFinish(); }
     edgeCopy();
     const unsigned t1 = msNow();
-    static int saved;   /* the BMP is written once per start-up (one SD write of the whole file): run 1137 spent about 1 s here */
-    const int save = !empty && !saved; if (save) { saved = 1; writeBmp(gBuf); }
+    static int saved;   /* the BMP is written once per start-up, at the end of that battle (P3DS_BaBattleEnd): never at its start */
+    const int save = !empty && !saved; if (save) { saved = 1; bmpPending = 1; }
     camEmpty = empty; camGrabbed = 1;
     PSPNativeMemLog("[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d far %d near %d%s, %d tiles clear behind you, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms%s)",
                     kKindName[camKind], how, kFrameName[camFrame], camHook >= 2 ? (camDir >= 0 ? kDirName[camDir] : "facing unknown") : "north (hook 0341 missing)",
                     camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, q->far < kFarMax ? q->far : kFarMax, camNear(), camHook == 3 ? "" : " (hook 0342 missing)", camClear,
-                    px3d, PW * 192, (int)camHorizon(), camHoldFrames, camBlackSeen, t1 - t0, save ? "" : ", not saved");
-    if (save) PSPNativeMemLog("[BATTLEBG] camera picture saved to battle_area_camera.bmp in %u ms (first picture since start-up only)", msNow() - t1);
+                    px3d, PW * 192, (int)camHorizon(), camHoldFrames, camBlackSeen, t1 - t0, save ? ", saved at the battle's end" : ", not saved");
     if (empty) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (%u pixels drawn): the game's own background for this battle", px3d);
     else if (px3d >= (unsigned)(PW * 192)) PSPNativeMemLog("[BATTLEBG] camera: every pixel came back drawn (no sky): the 3D layer may not keep empty pixels empty");
 }
@@ -412,8 +417,38 @@ static void shotFinish(void) {
         const int drawn = k * 2 >= (unsigned)shots; n += drawn;
         *at(x, y) = (pack(mixc(sky, m, cov)) & ~0xFFu) | (drawn ? 0xFE : 0xFF); }
     const int took = shots; free(accC); free(accN); accC = NULL; accN = NULL; shots = 0;
-    char how[96]; snprintf(how, sizeof how, "%s, %d shot%s", shotHow ? shotHow : "?", took, took == 1 ? "" : "s");
+    char how[144]; snprintf(how, sizeof how, "%s, %d shot%s from camera frame %d, %d early frame%s dropped", shotHow ? shotHow : "?", took, took == 1 ? "" : "s",
+                            shotFirst, shotDropped, shotDropped == 1 ? "" : "s");
     camDone(how, n);
+}
+/* each shot's look in small: 16x12 boxes of 16x16 DS pixels, the mean colour of 16 points in each and whether most were drawn */
+typedef struct { u8 r[192], g[192], b[192], d[192]; } Sig;
+static Sig sigLast, sigNow;
+static void sigPut(int bx, int by, int n, unsigned r, unsigned g, unsigned b) {
+    const int i = by * 16 + bx; sigNow.d[i] = n >= 8;
+    sigNow.r[i] = n ? (u8)(r / n) : 0; sigNow.g[i] = n ? (u8)(g / n) : 0; sigNow.b[i] = n ? (u8)(b / n) : 0;
+}
+/* get(x, y) = R<<24|G<<16|B<<8 with the low byte non-zero when drawn, for DS pixel (x, y), 0..255 x 0..191 */
+#define SIG_BUILD(GET) do { for (int by = 0; by < 12; by++) for (int bx = 0; bx < 16; bx++) { unsigned r = 0, g = 0, b = 0; int n = 0; \
+        for (int sy = 2; sy < 16; sy += 4) for (int sx = 2; sx < 16; sx += 4) { const int x = bx * 16 + sx, y = by * 16 + sy; const u32 c = GET; \
+            if (c & 0xFF) { r += c >> 24; g += (c >> 16) & 255; b += (c >> 8) & 255; n++; } } \
+        sigPut(bx, by, n, r, g, b); } } while (0)
+/* 1 = this shot is a different picture from the shot before it: more than an eighth of the boxes changed between drawn and empty,
+   or the boxes drawn in both moved by more than kSigColour (R+G+B, mean). The quarter-row steps between shots change far less. */
+enum { kSigFlip = 24, kSigColour = 60 };
+static int sigDiffers(void) {
+    int flip = 0, n = 0; unsigned sum = 0;
+    for (int i = 0; i < 192; i++) {
+        if (sigNow.d[i] != sigLast.d[i]) { flip++; continue; }
+        if (!sigNow.d[i]) continue;
+        sum += (unsigned)abs(sigNow.r[i] - sigLast.r[i]) + (unsigned)abs(sigNow.g[i] - sigLast.g[i]) + (unsigned)abs(sigNow.b[i] - sigLast.b[i]); n++; }
+    return flip > kSigFlip || (n && sum / (unsigned)n > kSigColour);
+}
+/* after SIG_BUILD: a shot that does not match the ones before it starts the picture again (those were the normal view) */
+static void shotCheck(void) {
+    if (shots > 0 && sigDiffers()) { shotDropped += shots; memset(accC, 0, (size_t)PW * 192 * 3 * sizeof(u16)); memset(accN, 0, (size_t)PW * 192); shots = 0; }
+    if (!shots) shotFirst = camDrawn;
+    sigLast = sigNow;
 }
 static int shotBegin(const char *how) {
     if (camWantFinal) { shotFinish(); return 0; }
@@ -430,6 +465,8 @@ static void shotEnd(void) { if (++shots >= kShots) shotFinish(); }
 /* CPU 3D layer: nf = GPU3D::NativeFrame (256x192, 6-bit 0xAA_BB_GG_RR, alpha 0 = empty); strip = wide side strips (64x192 PICA RGBA8, alpha 0 = empty) or NULL */
 void P3DS_BaCamGrabCpu(const u32 *nf, const u32 *strip) {
     if (!shotBegin(strip ? "3D layer and wide strips" : "3D layer, sides copied")) return;
+    SIG_BUILD(nf[y * 256 + x] >> 24 ? (((nf[y * 256 + x] & 0x3F) << 26) | (((nf[y * 256 + x] >> 8) & 0x3F) << 18) | (((nf[y * 256 + x] >> 16) & 0x3F) << 10) | 1u) : 0u);
+    shotCheck();
     for (int y = 0; y < 192; y++) {
         u32 c0 = 0, c255 = 0; int d0 = 0, d255 = 0;
         for (int x = 0; x < 256; x++) { const u32 c = nf[y * 256 + x]; if (!(c >> 24)) continue;
@@ -445,6 +482,8 @@ void P3DS_BaCamGrabCpu(const u32 *nf, const u32 *strip) {
 /* native wide: rb = gpucomp.c's readback of the 400x240 field picture (512x256 RGBA8, DS pixel (x, y) at rb[(y + 32) * 512 + x + 72], alpha 0 = empty) */
 void P3DS_BaCamTakeNative(const u32 *rb) {
     if (!shotBegin("native wide field picture")) return;
+    SIG_BUILD(rb[(y + 32) * 512 + x + 72]);
+    shotCheck();
     for (int y = 0; y < 192; y++) for (int x = PX0; x < PX1; x++) { const u32 c = rb[(y + 32) * 512 + x + 72]; if (c & 0xFF) shotPut(x, y, c); }
     shotEnd();
 }
@@ -463,7 +502,11 @@ const u32 *P3DS_BaBattleStart(void) {
     return NULL;
 }
 /* gpucomp.c, the battle ended: the next battle starts clean */
-void P3DS_BaBattleEnd(void) { cpuArmed = 0; platOn = 0; picShown = 0; free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camWantFinal = 0; noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = camEmpty = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
+void P3DS_BaBattleEnd(void) {
+    if (bmpPending && camPic) { const unsigned t = msNow(); const int ok = writeBmp(camPic);
+        PSPNativeMemLog(ok ? "[BATTLEBG] camera picture saved to battle_area_camera.bmp in %u ms, after the battle (first picture since start-up only)"
+                           : "[BATTLEBG] camera picture could not be saved to battle_area_camera.bmp (%u ms)", msNow() - t); }
+    bmpPending = 0; cpuArmed = 0; platOn = 0; picShown = 0; free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camWantFinal = 0; noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = camEmpty = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
 
 /* ---------------------------------------------------------------- frames the CPU draws (hook 0343, GPU2D_Soft.cpp)
    2026-12-20, Nathan: the backdrop flashed during move animations ("minus the flash effects"). His run 1137 log: 37 and 30 frames a
