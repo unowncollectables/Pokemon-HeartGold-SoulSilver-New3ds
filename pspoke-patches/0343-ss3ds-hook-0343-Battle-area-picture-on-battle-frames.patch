@@ -1,0 +1,147 @@
+From a51707f869779d701eafeccd95914bf847399e22 Mon Sep 17 00:00:00 2001
+From: unowncollectables <unowncollectables@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 16:51:44 +0000
+Subject: [PATCH] ss3ds: hook 0343 Battle area picture on battle frames the CPU
+ draws (GPU2D_Soft.cpp)
+
+Settings > DEBUG "Battle area" CAMERA (port side in soulsilver3ds/platform/battlearea.c and gpucomp.c). Frames the CPU draws
+(the game turned on a DS window, e.g. during Intimidate: 30-37 frames a battle in run 1137) showed the game's own background, a
+flash in the middle of the battle area picture. This adds one call to melonDS's SoftRenderer::DrawScanline_BGOBJ in the staged
+native-render-opt/GPU2D_Soft.cpp: after engine A's layers are drawn and before the colour effects, P3DS_BaCpuLine (declared
+weak) gives BG3's pixels the picture's colour; platforms keep the game's colour, and windows, priorities and blends stay the
+game's own. The port arms it only for a battle frame whose BG3 still holds the battle background. If the text is not found or
+GPU2D_Soft.o does not compile, the file is put back. Never writes the save. Optional hook, logs when skipped. Checked with
+devkitARM g++ -fsyntax-only on pspoke's file after 0008 and 0277; not run on device.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0343_battlearea_cpu.py  |  48 ++++++++++++++++++
+ scripts/ss3ds_hooks.d/0343_battlearea_cpu.sh  |  13 +++++
+ .../0343_battlearea_cpu.cpython-313.pyc       | Bin 0 -> 3284 bytes
+ 3 files changed, 61 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0343_battlearea_cpu.py
+ create mode 100644 scripts/ss3ds_hooks.d/0343_battlearea_cpu.sh
+ create mode 100644 scripts/ss3ds_hooks.d/__pycache__/0343_battlearea_cpu.cpython-313.pyc
+
+diff --git a/scripts/ss3ds_hooks.d/0343_battlearea_cpu.py b/scripts/ss3ds_hooks.d/0343_battlearea_cpu.py
+new file mode 100644
+index 0000000..909ff65
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0343_battlearea_cpu.py
+@@ -0,0 +1,48 @@
++#!/usr/bin/env python3
++"""ss3ds 0343: Battle area CAMERA stays on frames the CPU draws (port side: soulsilver3ds/platform/battlearea.c P3DS_BaCpuLine,
++gpucomp.c P3DS_GcCapCpuFrame).
++
++Nathan, 2026-12-20: the backdrop flashed to the game's own background during move animations ("minus the flash effects"). His
++run 1137 log shows why: 37 and 30 frames a battle were drawn by the CPU (the game turned on a DS window, "ineligible ... win 37"),
++and the CPU path drew BG3 as the game's background. This hook adds one call to melonDS's SoftRenderer::DrawScanline_BGOBJ in the
++staged native-render-opt/GPU2D_Soft.cpp ($T): after engine A's layers and sprites are drawn into BGOBJLine and before the colour
++effects, P3DS_BaCpuLine(line, BGOBJLine, layers) replaces the colour of BG3's pixels with the battle area picture (platform
++pixels keep the game's colour). Windows, priorities and blends stay the game's own. The port only arms it for a battle frame
++whose BG3 still holds the battle background. The function is declared weak, so an object linked without the port still links.
++
++Idempotent ('SS3DS 0343'). If the text is not found, or GPU2D_Soft.o does not compile, the .sh puts the file back and CPU frames
++keep the game's background as before. Never touches the save.
++"""
++import os
++import sys
++
++TAG = 'SS3DS 0343'
++
++
++def sub1(s, old, new, what):
++    if s.count(old) != 1:
++        sys.exit('0343_battlearea_cpu: %s: expected text found %d times (skipped): %s' % (what, s.count(old), old[:70].replace('\n', ' / ')))
++    return s.replace(old, new)
++
++
++def soft(p):
++    s = open(p).read()
++    if TAG in s:
++        print('0343_battlearea_cpu: GPU2D_Soft.cpp already hooked')
++        return False
++    s = sub1(s, '#include "native_gpu.h"\n',
++             '#include "native_gpu.h"\n'
++             '/* SS3DS 0343: Battle area CAMERA on frames the CPU draws (soulsilver3ds/platform/battlearea.c) */\n'
++             'extern "C" void P3DS_BaCpuLine(u32 line, u32* bgobj, int layers) __attribute__((weak));\n',
++             'GPU2D_Soft.cpp includes')
++    s = sub1(s, '    // color special effects\n',
++             '    if (CurUnit->Num == 0 && P3DS_BaCpuLine) /* SS3DS 0343 */\n'
++             '        P3DS_BaCpuLine(line, BGOBJLine, GPU3D::CurrentRenderer->Accelerated ? 3 : 2);\n\n'
++             '    // color special effects\n',
++             'DrawScanline_BGOBJ colour effects')
++    open(p, 'w').write(s)
++    print('0343_battlearea_cpu: GPU2D_Soft.cpp hooked (battle area picture on CPU-drawn battle frames)')
++    return True
++
++
++soft(os.environ.get('SS3DS_GPU2D_SOFT') or 'GPU2D_Soft.cpp')
+diff --git a/scripts/ss3ds_hooks.d/0343_battlearea_cpu.sh b/scripts/ss3ds_hooks.d/0343_battlearea_cpu.sh
+new file mode 100644
+index 0000000..a6600dd
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0343_battlearea_cpu.sh
+@@ -0,0 +1,13 @@
++# ss3ds 0343: Battle area CAMERA stays on battle frames the CPU draws (windows, e.g. Intimidate), L+R+Y > DEBUG > Battle area.
++# Adds one call to the staged native-render-opt/GPU2D_Soft.cpp ($T) and rebuilds GPU2D_Soft.o. Optional: if it cannot be
++# applied or does not compile, the file is put back and rebuilt, and CPU-drawn battle frames keep the game's background.
++export SS3DS_GPU2D_SOFT="$T/native-render-opt/GPU2D_Soft.cpp"
++cp "$SS3DS_GPU2D_SOFT" "$SS3DS_GPU2D_SOFT.pre0343" 2>/dev/null
++if ! (python3 "$ROOT/scripts/ss3ds_hooks.d/0343_battlearea_cpu.py" && make -C "$T/native-render-opt" GPU2D_Soft.o); then
++  if [ -f "$SS3DS_GPU2D_SOFT.pre0343" ]; then
++    cp "$SS3DS_GPU2D_SOFT.pre0343" "$SS3DS_GPU2D_SOFT"
++    make -C "$T/native-render-opt" GPU2D_Soft.o >/dev/null 2>&1 || true
++  fi
++  log "ss3ds 0343 battle area on CPU frames: skipped (see message above); CPU-drawn battle frames keep the game's background"
++fi
++rm -f "$SS3DS_GPU2D_SOFT.pre0343"
+diff --git a/scripts/ss3ds_hooks.d/__pycache__/0343_battlearea_cpu.cpython-313.pyc b/scripts/ss3ds_hooks.d/__pycache__/0343_battlearea_cpu.cpython-313.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..bd7a6c8d84e42601b6b3bec9852baecb074e91c5
+GIT binary patch
+literal 3284
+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
+Q2gxg)53c-!d>kI|U)R5h=Kufz
+
+literal 0
+HcmV?d00001
+
+-- 
+2.43.0
+
