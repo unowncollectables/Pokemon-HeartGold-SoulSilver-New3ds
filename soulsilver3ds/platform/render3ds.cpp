@@ -1172,7 +1172,7 @@ extern "C" int P3DS_NativeEdges(u32*tex,int fading){
  return out.dirty;
 }
 /* battle_area (gpucomp.c) */
-extern "C" {extern int P3DS_GcCapShown,P3DS_GcCapDx,P3DS_GcCapStripOk;extern unsigned P3DS_GcCapGen;extern u32 P3DS_GcCapStrip[64*192];void P3DS_GcCapCount(int);int P3DS_BaCamGrabNow(void);void P3DS_BaCamGrabCpu(const u32*,const u32*);int P3DS_GcCamGrabNative(void);}
+extern "C" {extern int P3DS_GcCapShown,P3DS_GcCapDx,P3DS_GcCapStripOk;extern unsigned P3DS_GcCapGen;extern u32 P3DS_GcCapStrip[64*192];void P3DS_GcCapCount(int);int P3DS_BaCamGrabNow(void);void P3DS_BaCamGrabCpu(const u32*,const u32*);int P3DS_GcCamGrabNative(void);void P3DS_GcCapCpuFrame(const u8*,const u8*);}
 static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static unsigned wnRestores;static void wideNative(){const u64 t0=svcGetSystemTick();
  const bool capW=P3DS_GcCapShown&&P3DS_GcCapStripOk;  /* battle_area: the centre shows the battle area picture on BG3, so the strips do too */
  const u8*R=(const u8*)PSPNative_GfxRegisters;const u32 dc=*(const u32*)R;const unsigned mode=dc&7;
@@ -2737,6 +2737,7 @@ static int PresentFrame(bool){
     pfT[PF_GCR]+=svcGetSystemTick()-tq;pfU[PU_RB]+=P3DS_GcBeginUs;pfU[PU_RE]+=P3DS_GcEndUs;pfU[PU_RS]+=P3DS_GcSyncUs;pfR++;
    }if(gcStR)gcStN++;}}
  P3DS_GcFinish();  /* fps_tweaks 6 overlap: a left eye still pending is converted before anything reads display[0] */
+ P3DS_GcCapCpuFrame(!gcDone&&!hidePanelTop?(const u8*)PSPNative_GfxRegisters:nullptr,GPU::VRAMFlat_ABG);  /* battle_area: a CPU frame keeps the picture in BG3 (hook 0343) */
  P3DS_GcCapCount(gcDone);
  if(!gcDone||(gcSt&&!gcStR))G3G_DirectResolveWhy(4);  /* gpu_direct3d: GPU compose rejected the frame, fall back to the CPU pixels */
  {const u64 ta=svcGetSystemTick();

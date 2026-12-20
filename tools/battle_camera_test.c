@@ -16,6 +16,8 @@ void P3DS_BaEyePoseForTest(int indoor, int *o);
 int P3DS_BattleCamDraw3(int *p);
 int P3DS_BaPlatTintOn(void);
 u32 P3DS_BaPlatColor(u32 c);
+void P3DS_BaCpuArm(int on, const unsigned char *bgv, unsigned charb, unsigned mapb, unsigned w, unsigned h, unsigned hofs, unsigned vofs);
+void P3DS_BaCpuLine(u32 line, u32 *bg, int layers);
 void P3DS_BattleAreaNote(int battleBg, int terrain);
 int P3DS_BattleCamHold(void);
 int P3DS_BattleCamDraw2(int *p);
@@ -71,12 +73,23 @@ int main(int argc, char **argv) {
         P3DS_BaBattleEnd();
         PSPNative_GfxRegisters[0x6C] = 0x1F; PSPNative_GfxRegisters[0x6D] = 0x40;   /* MASTER_BRIGHT: fully black (fade to black, 31) */
         P3DS_BattleAreaNote(0, 2);   /* plain grass, as in run 1137 */
-        int held = 0, p[8];
+        int held = 0, p[8], jit[16], njit = 0, grabs = 0;
         while (P3DS_BattleCamHold()) {
             if (++held > 12) { fputs("camera hold never ended\n", stderr); return 4; }
-            memset(p, 0, sizeof p); if (P3DS_BattleCamDraw3(p)) { P3DS_BattleCamDrew(); if (p[6] <= 0 || 2LL * p[6] * p[4] >= (1LL << 19) || p[0] != 24) { fputs("hook 0342 got a bad pose\n", stderr); return 5; } }
-            if (P3DS_BaCamGrabNow()) { for (int i = 0; i < 256 * 192; i++) nf[i] = pass && i >= 256 * 60 ? 0x3F102030u : 0;   /* brown ground (6-bit B 10 G 20 R 30) */ P3DS_BaCamGrabCpu(nf, NULL); }
+            memset(p, 0, sizeof p); if (P3DS_BattleCamDraw3(p)) { P3DS_BattleCamDrew(); if (p[6] <= 0 || 2LL * p[6] * p[4] >= (1LL << 19) || p[0] != 24 || p[2] != 320 * 16) { fputs("hook 0342 got a bad pose\n", stderr); return 5; }
+                jit[njit++ & 15] = p[5]; }
+            if (P3DS_BaCamGrabNow()) { grabs++;
+                /* brown ground (6-bit B 10 G 20 R 30); row 100 is drawn in 2 of the 4 shots only (an outline seen by half the shots) */
+                /* pass 1: the first shot is still the normal view (3D delay: green everywhere), and must be dropped */
+                if (pass && grabs == 1) for (int i = 0; i < 256 * 192; i++) nf[i] = 0x3F083808u;
+                else for (int i = 0; i < 256 * 192; i++) nf[i] = pass && i >= 256 * 60 && (i / 256 != 100 || (grabs & 1)) ? 0x3F102030u : 0;
+                P3DS_BaCamGrabCpu(nf, NULL); }
         }
+        /* 4 shots, each looking a different quarter pixel row (hook 0342 pose); pass 1 drops its first (stale) shot */
+        if (grabs != 4 + pass) { fprintf(stderr, "%d shots taken, want %d\n", grabs, 4 + pass); return 15; }
+        if (pass && held > 6) { fprintf(stderr, "camera held %d frames for 1 stale + 4 shots\n", held); return 22; }
+        { int d = 0; for (int a = 0; a < 4 && a < njit; a++) for (int b2 = a + 1; b2 < 4 && b2 < njit; b2++) d += jit[a] != jit[b2];
+          if (d < 6) { fprintf(stderr, "shots do not look at 4 different rows (%d %d %d %d)\n", jit[0], jit[1], jit[2], jit[3]); return 16; } }
         const u32 *pic = P3DS_BaBattleStart();
         if (pass == 0 && pic) { fputs("empty picture was shown\n", stderr); return 6; }
         if (pass == 1 && !pic) { fputs("drawn picture was not shown\n", stderr); return 7; }
@@ -88,8 +101,36 @@ int main(int argc, char **argv) {
             const float lin = 0.30f * 0x40 + 0.59f * 0xB0 + 0.11f * 0x48, lout = 0.30f * (o >> 24) + 0.59f * ((o >> 16) & 255) + 0.11f * ((o >> 8) & 255);
             fprintf(stderr, "platform green %08x -> %08x, dark %08x -> %08x\n", green, o, dark, od);
             if (!((o >> 24) > ((o >> 16) & 255) && ((o >> 16) & 255) > ((o >> 8) & 255))) { fputs("platform colour is not the ground's hue\n", stderr); return 13; }
+            { const u32 sky = pic[(30 + 24) * 512 + 72 + 128], gr = pic[(150 + 24) * 512 + 72 + 128];
+              if (((sky >> 16) & 255) > 200 && (sky >> 24) < 80) { fputs("the stale green frame was kept\n", stderr); return 23; }
+              if (((gr >> 16) & 255) > (gr >> 24)) { fprintf(stderr, "the ground is not brown (%08x): stale shot mixed in\n", gr); return 24; } }
             if (lout < lin * 0.85f || lout > lin * 1.15f || (od & 0xFF) != 0xFF || (od >> 24) >= (o >> 24)) { fputs("platform brightness not kept\n", stderr); return 14; }
+            /* row 100 (drawn in half the shots): half ground, half sky */
+            { const u32 g = pic[(100 + 24) * 512 + 72 + 128], full = pic[(110 + 24) * 512 + 72 + 128], sky = pic[(100 + 24) * 512 + 72 + 128 - 0];
+              (void)sky; if (g == full) { fputs("an outline seen by half the shots is not blended\n", stderr); return 17; } }
+            /* CPU frame splice (hook 0343): BG3 pixels take the picture, platform pixels (tile 608+, index 0x71-0x7F) stay, other layers stay */
+            static unsigned char vram[0x80000]; memset(vram, 0, sizeof vram);
+            const unsigned charb = 0x10000, mapb = 0x8000;
+            for (int ty = 0; ty < 32; ty++) for (int tx = 0; tx < 32; tx++) { const unsigned short me = (tx == 5 && ty == 12) ? 700 : 1;
+                vram[mapb + (ty * 32 + tx) * 2] = me & 255; vram[mapb + (ty * 32 + tx) * 2 + 1] = me >> 8; }
+            memset(vram + charb + 700 * 64, 0x75, 64);   /* the platform tile: every pixel index 0x75 */
+            memset(vram + charb + 1 * 64, 0x22, 64);
+            P3DS_BaCpuArm(1, vram, charb, mapb, 32, 32, 0, 0);
+            static u32 line[256 * 3];
+            for (int x = 0; x < 256; x++) { line[x] = 0x08000000u | 0x000F0F0Fu; line[256 + x] = 0x20000000u | 0x00010203u; line[512 + x] = 0x10000000u | 0x00030303u; }
+            line[7] = 0x10000000u | 0x00112233u;   /* a sprite on top: stays */
+            P3DS_BaCpuLine(100, line, 3);
+            const u32 want = pic[(100 + 24) * 512 + 72 + 20], w666 = ((want >> 26) & 0x3F) | (((want >> 18) & 0x3F) << 8) | (((want >> 10) & 0x3F) << 16);
+            if (line[20] != (0x08000000u | w666)) { fprintf(stderr, "CPU splice: BG3 pixel %08x, want %08x\n", line[20], 0x08000000u | w666); return 18; }
+            if (line[7] != (0x10000000u | 0x00112233u) || line[256 + 20] != (0x20000000u | 0x00010203u)) { fputs("CPU splice touched another layer\n", stderr); return 19; }
+            /* tile column 5 of tile row 12 (pixels x 40-47 on line 100) is the platform: tinted, not the picture */
+            { const u32 pc = pic[(100 + 24) * 512 + 72 + 44], p666 = 0x08000000u | ((pc >> 26) & 0x3F) | (((pc >> 18) & 0x3F) << 8) | (((pc >> 10) & 0x3F) << 16);
+              if (line[44] == p666) { fputs("CPU splice painted over a platform pixel\n", stderr); return 20; } }
+            if ((line[44] >> 24) != 0x08) { fputs("CPU splice lost the platform's layer flag\n", stderr); return 21; }
+            fprintf(stderr, "CPU splice ok: BG3 %08x, platform %08x\n", line[20], line[44]);
+            P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0);
         }
     }
+    P3DS_BaBattleEnd();   /* the first picture is saved here, after its battle (the save fails on a PC: no sdmc:, logged) */
     puts("ok"); free(b); return 0;
 }

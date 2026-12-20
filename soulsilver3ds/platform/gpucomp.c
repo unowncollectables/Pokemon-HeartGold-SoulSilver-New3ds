@@ -639,6 +639,21 @@ static int capTrack(const u8 *regs, const u8 *bgv, u32 dc) {
     else if (capRef && h != capRef && capStable >= 600) { capRef = h; PSPNativeMemLog("[BATTLEBG] BG3 kept a new picture for 600 frames (%08lx): battle area picture over it again", (unsigned long)h); }
     return !capRef || h == capRef;
 }
+/* render3ds, every frame before engine A is drawn by the CPU (regs NULL = this frame is GPU-composed): a CPU frame keeps the battle
+   area picture where BG3 still holds the battle background (2026-12-20: windows, e.g. Intimidate, sent 30-37 frames a battle to the
+   CPU, which showed the game's background). battlearea.c P3DS_BaCpuLine (hook 0343 in GPU2D_Soft.cpp) puts the picture into BG3's
+   pixels line by line; the wide strips follow (P3DS_GcCapShown). 256-colour BG3 only, as the platform rule needs. */
+extern void P3DS_BaCpuArm(int on, const u8 *bgv, unsigned charb, unsigned mapb, unsigned w, unsigned h, unsigned hofs, unsigned vofs);
+void P3DS_GcCapCpuFrame(const u8 *regs, const u8 *bgv) {
+    if (!regs || !bgv) { P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0); return; }
+    const u32 dc = rg(regs, 0); const u16 cnt = rh(regs, 0xE);
+    if (!capCand(dc) || !(cnt & 0x80) || (dc & 7) != 0 || !capTrack(regs, bgv, dc)) { P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0); return; }
+    const unsigned charb = ((cnt >> 2) & 15) * 0x4000 + ((dc >> 24) & 7) * 0x10000;
+    const unsigned mapb = ((cnt >> 8) & 31) * 0x800 + ((dc >> 27) & 7) * 0x10000;
+    const unsigned sz = cnt >> 14, w = (sz & 1) ? 64 : 32, h = (sz & 2) ? 64 : 32;
+    P3DS_BaCpuArm(1, bgv, charb, mapb, w, h, rh(regs, 0x1C) & 0x1FF, rh(regs, 0x1E) & 0x1FF);
+    P3DS_GcCapShown = 1;
+}
 /* BG3 as 24 bands of the battle area picture, DS x -32..288 plus the right eye's BG3 shift (ground plane rows too) */
 static void capBands(void) {
     const int rowOn = P3DS_GcRowSd >= 0 && P3DS_GcRowOn[3];
