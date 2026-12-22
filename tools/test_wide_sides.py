@@ -84,6 +84,10 @@ int main(int argc,char**argv){
  stripFadeDir=2;stripFadeAmt=8;screen(C,st,1);assert(out[(24+147)*400]==0x10252dff);stripFadeDir=0;stripFadeAmt=0;
  P3DS_AppBase=C;screen(C,st,1);assert(out[(24+147)*400]==0x10252dff);P3DS_AppBase=nullptr;P3DS_BattleStripBg=nullptr;
  assert(abgrHalf(0xFFFFFFFFu)==0xFF7F7F7Fu&&abgrHalf(0xFF102040u)==0xFF081020u);
+ /* a screen with black sides has a black band above and below too; coloured sides keep theirs */
+ for(int i=0;i<64*192;i++)st[i]=0xff;for(int i=0;i<256*192;i++)C[i]=0x20c040;
+ screen(C,st,0);assert(out[5*400+200]==0xff&&out[235*400+200]==0xff&&out[100*400+5]==0xff);
+ for(int i=0;i<64*192;i++)st[i]=0x40c020ff;screen(C,st,0);assert(out[5*400+200]==0x40c020ff&&out[235*400+5]==0x40c020ff);
  /* Pokedex page: a header with dark ends and a white arrow, its shadow, 40 px paper mostly hidden by a map */
  P3DS_InWideKind=2;
  for(int y=0;y<192;y++)for(int x=0;x<256;x++){u32 c=(x%40==27||y%40==4)?0xaaaaaa:0xfbfbfb;

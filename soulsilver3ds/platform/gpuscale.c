@@ -454,7 +454,7 @@ void P3DS_SetWideHazeCfg(int v) { hazeCfg = v != 0; }
    pixels (including both 32px wide-layout strips) and continue background
    colours only. Never read a stale CPU centre on a direct GPU frame. */
 static C3D_Tex margins[5]; /* real L/bottom/R, then midpoint L/R */
-extern int P3DS_InBattle;
+extern int P3DS_InBattle, P3DS_InIntroMovie;
 static int marginReady[5], marginCap[5];
 static u32 edgeColour(const u32 *p, int count, int step, int strip) {
     // A majority wins over a stray glyph or sprite. Average textured edges.
@@ -558,9 +558,16 @@ static int marginPixels(u32 *dst, const u32 *centre, const u32 *strip, int battl
             marginLine(dst, side, y, c);
         }
         int y = side ? 191 : 0;
-        // The last line of a battle picture is the text box, not the ground.
-        u32 c = centre && !(battle && strip && side)
+        // Battles: the last line of the picture is the text box, not the ground.
+        u32 c = centre && !(battle && strip)
               ? edgeColour(centre + y*256, 64, 4, 0) : edgeColour(strip + y*64, 64, 1, 1);
+        /* A screen whose sides are left black (no clean way to widen it) gets a black frame all round, not a coloured bar across
+           the whole top and bottom. */
+        if (strip && !battle) {
+            int l = 0, rr = 0;
+            for (int x = 0; x < 32; ++x) { l += !(strip[y*64 + x] >> 8); rr += !(strip[y*64 + 32 + x] >> 8); }
+            if (l == 32 || rr == 32) c = 255u;
+        }
         marginLine(dst, 2+side, 0, c);
     }
     return 0;
@@ -716,7 +723,7 @@ static void fixedTop(C3D_RenderTarget *t, int eye, const u32 *src) {
     const u32 *centre = P3DS_AppBase ? P3DS_AppBase : dirOf(i) ? NULL : src;
     nativeCentre(t, i);
     if (P3DS_WideStrip[eye]) drawStrips(t, eye, 1, centre);
-    else drawMargins(i, centre, NULL, 1);
+    else if (!P3DS_InIntroMovie) drawMargins(i, centre, NULL, 1); /* the intro movie's sides stay dark (wideFillCfg), here too */
 }
 /* run 38: called when leaving the GPU-scaled path (mode 0): wait until citro3d's queue (last transfer + its async
    gfxScreenSwapBuffers) is done, and turn 3D off so the never-written right-eye buffer isn't shown. */
