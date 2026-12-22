@@ -573,7 +573,7 @@ extern int P3DS_InBattle; extern int P3DS_BattleAreaCfg(void);
 extern int G3G_NativeEyes; extern C3D_Tex *G3G_FieldTexture(int mid, int eye);
 static u32 *camRb; extern void P3DS_LogPin(int slot, const char *line); extern int P3DS_BaCamHolding(void);
 /* battle_area LIVE (battlearea.c P3DS_BaLiveFrame -> g3gpu.c G3G_LiveRender): this compose's BG3 picture, NULL = capTex (the still picture) */
-static C3D_Tex *capBind; extern void *P3DS_BaLiveFrame(void *base);
+static C3D_Tex *capBind; extern void *P3DS_BaLiveFrame(void *base); extern int P3DS_BaLiveEyeRows(void);
 extern const u32 *P3DS_BaBattleStart(void); extern void P3DS_BaBattleEnd(void); extern void P3DS_BaCamTakeNative(const u32 *rb);
 static C3D_Tex capTex; static int capOk = -1;
 static int capHave, capShowL, capTag; static u32 capTagB, capTagBd;
@@ -662,7 +662,7 @@ void P3DS_GcCapCpuFrame(const u8 *regs, const u8 *bgv) {
 }
 /* BG3 as 24 bands of the battle area picture, DS x -32..288 plus the right eye's BG3 shift (ground plane rows too) */
 static void capBands(void) {
-    const int rowOn = P3DS_GcRowSd >= 0 && P3DS_GcRowOn[3];
+    const int rowOn = P3DS_GcRowSd >= 0 && P3DS_GcRowOn[3] && !P3DS_BaLiveEyeRows();   /* LIVE right eye: the scene carries the ground's depth itself */
     for (int r = 0; r < 24; r++) { if (nq >= MAXQ) { fail = 1; return; }
         const int sy = r * 8;
         const float s = (float)(P3DS_GcCapDx + (rowOn ? P3DS_BattleRowExtra(sy + 4, P3DS_GcRowSd) : 0));

@@ -587,6 +587,31 @@ void P3DS_BaBattleEnd(void) {
    and frames the CPU draws (window effects) show the still picture. base = capTex (gpucomp.c), drawn first underneath. NULL =
    show the still picture. 2026-12-22. */
 enum { kLiveMs = 1100, kSwayMs = 9000 };
+/* Each eye (2026-12-22): with the 3D slider up, render3ds composes the right eye with BG3 moved by P3DS_GcCapDx and each tile row
+   of it by P3DS_BattleRowExtra (the FOE DEEPER ground plane the Pokemon's feet follow). In LIVE the right eye's scene is drawn from
+   a camera moved sideways and turned (liveEye) so that the ground under the foe's feet (row 96) and under yours (row 160) gets
+   exactly those row shifts, and gpucomp.c then moves the picture by P3DS_GcCapDx alone: the ground still matches the Pokemon,
+   while trees, hills and buildings get their own depth. If the ground's depth cannot be worked out, the rows stay as before. */
+extern int P3DS_GcCapDx, P3DS_GcRowSd, P3DS_GcRowOn[4]; extern int P3DS_BattleRowExtra(int y, int sd);
+static float groundDepth(int y) {   /* depth along the view of the flat ground seen at DS row y, from the picture's pose; <0 = none */
+    const Pose *q = camPose(); const float up = (float)(camUpUsed >= 0 ? camUpUsed : q->up), tf = tanf(q->fov * 6.2831853f / 65536.0f);
+    const float pitch = atanf((up - (float)q->atUp) / (float)q->look), beta = pitch + atanf(((float)y - 96.0f) / 96.0f * tf);
+    if (up <= 1.0f || beta < 0.02f) return -1.0f;
+    return up / sinf(beta) * cosf(beta - pitch);
+}
+/* this compose's eye: 1 = the scene is drawn for the right eye (sideways + turn in le, th) and the bands drop their row shifts */
+static int liveEye(float *le, float *th) {
+    *le = *th = 0;
+    if (P3DS_GcRowSd < 0 || !P3DS_GcRowOn[3]) return 0;
+    const float D1 = groundDepth(100), D2 = groundDepth(164); if (D1 <= 0 || D2 <= 0 || D1 <= D2 + 1.0f) return 0;
+    const float R1 = (float)P3DS_BattleRowExtra(100, P3DS_GcRowSd), R2 = (float)P3DS_BattleRowExtra(164, P3DS_GcRowSd);
+    const float c = 128.0f * liveCot / 1.3333f;   /* DS px per unit of sideways view (the same aspect as the render) */
+    const float l = -(R1 - R2) / (c * (1.0f / D1 - 1.0f / D2)), t = -R1 / c - l / D1;
+    if (!(l > -8.0f && l < 8.0f && t > -0.12f && t < 0.12f)) return 0;
+    *le = l; *th = t; return 1;
+}
+/* gpucomp.c capBands (before the compose draws): 1 = this compose draws LIVE for the right eye, so the bands keep only P3DS_GcCapDx */
+int P3DS_BaLiveEyeRows(void) { float l, t; return liveReady && picShown && G3G_LiveKept() && liveEye(&l, &t); }
 static const float kLiveBack = 28.0f, kLiveUp = 12.0f, kLiveZoom = 0.90f, kSwayL = 1.2f, kSwayH = 0.4f, kPivot = 80.0f, kAspect = 1.3333f;
 static unsigned liveLastLog;
 void *P3DS_BaLiveFrame(void *base) {
@@ -599,7 +624,10 @@ void *P3DS_BaLiveFrame(void *base) {
     const float u = t < 1.0f ? 1.0f - t : 0.0f, e = u * u * u;   /* what is left of the opening move (ease out) */
     const float sw = sinf(ts * 6.2831853f), sw2 = sinf(ts * 2.0f * 6.2831853f + 1.0f);
     const float ramp = t < 1.0f ? 0.0f : t < 2.0f ? t - 1.0f : 1.0f;   /* the sway fades in after the opening move */
-    const float lat = kSwayL * sw * ramp, yaw = -atanf(lat / kPivot);
+    float le, th; const int eye = liveEye(&le, &th);
+    static int saidEye; if (eye && !saidEye) { saidEye = 1; PSPNativeMemLog("[BATTLEBG] live: right eye drawn from its own camera (%.2f units sideways, turned %.3f rad; ground rows %d and %d px)", le, th,
+                                                                    P3DS_BattleRowExtra(100, P3DS_GcRowSd), P3DS_BattleRowExtra(164, P3DS_GcRowSd)); }
+    const float lat = kSwayL * sw * ramp + le, yaw = -atanf(kSwayL * sw * ramp / kPivot) + th;
     const float p[11] = { liveS, liveCot, liveA, -kLiveBack * e, kLiveUp * e + kSwayH * sw2 * ramp, 1.0f - (1.0f - kLiveZoom) * e, 1.0f,
                           lat, yaw, kAspect, liveB };
     void *r = G3G_LiveRender(base, p);

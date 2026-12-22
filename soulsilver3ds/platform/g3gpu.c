@@ -1701,7 +1701,7 @@ static void lvFreeNow(void) {
 }
 void G3G_LiveFree(void) { lvDropRec(); if (kv || ktexN || liveTexOk) lvFreeWant = 1; }
 void G3G_LiveFreeWaited(void) { if (lvFreeWant) lvFreeNow(); }   /* called right after a C3D_FrameBegin that waited for the GPU */
-int G3G_LiveKept(void) { return kv != NULL && kvN > 0 && !lvFreeWant; }
+int G3G_LiveKept(void) { return kv != NULL && kvN > 0 && !lvFreeWant && liveTexOk >= 0; }
 /* gpucomp.c, inside its frame (after its C3D_FrameBegin): the kept scene from the moved camera over base (the battle area picture,
    same layout). p: [0] s, [1] cot of the half view, [2] A, [3] d forward, [4] h up, [7] l right (field units), [8] yaw (radians,
    + = turns right), [9] the view's aspect (only scales how far l looks), [5] zoom, [6] fade (1 opaque), [10] B.
