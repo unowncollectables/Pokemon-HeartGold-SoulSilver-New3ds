@@ -27,6 +27,7 @@ void P3DS_BaCamGrabCpu(const u32 *nf, const u32 *strip);
 const u32 *P3DS_BaBattleStart(void);
 void P3DS_BaBattleEnd(void);
 void PSPNativeMemLog(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); fputc('\n', stderr); }
+static char lastPin[8][400]; void P3DS_LogPin(int s, const char *l) { if (s >= 0 && s < 8) snprintf(lastPin[s], sizeof lastPin[0], "%s", l); }
 int P3DS_BattleAreaCfg(void) { return 1; }
 int P3DS_BattleCameraCfg(void) { return 1; }
 int P3DS_InField = 1, P3DS_InBattle;
@@ -128,9 +129,18 @@ int main(int argc, char **argv) {
               if (line[44] == p666) { fputs("CPU splice painted over a platform pixel\n", stderr); return 20; } }
             if ((line[44] >> 24) != 0x08) { fputs("CPU splice lost the platform's layer flag\n", stderr); return 21; }
             fprintf(stderr, "CPU splice ok: BG3 %08x, platform %08x\n", line[20], line[44]);
+            /* no side strips: the sides mirror the picture's edge (no row repeating one pixel 32 times) */
+            for (int y = 70; y < 190; y += 17) for (int j = 0; j < 32; j++)
+                if (pic[(y + 24) * 512 + 72 - 1 - j] != pic[(y + 24) * 512 + 72 + j]) { fprintf(stderr, "side not mirrored at x %d y %d\n", -1 - j, y); return 25; }
             P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0);
         }
     }
+    /* a transition that does not end black: the camera gives up after 2 frames, not kHoldMax */
+    P3DS_BaBattleEnd(); PSPNative_GfxRegisters[0x6C] = 0; PSPNative_GfxRegisters[0x6D] = 0; P3DS_BattleAreaNote(0, 2);
+    { int held = 0, p[8]; while (P3DS_BattleCamHold()) { if (++held > 12) break; P3DS_BattleCamDraw3(p); }
+      fprintf(stderr, "not black: held %d frames\n", held);
+      if (held > 2) { fprintf(stderr, "camera held %d frames with the screen not black\n", held); return 26; }
+      if (P3DS_BaBattleStart()) { fputs("picture shown with the screen never black\n", stderr); return 27; } }
     P3DS_BaBattleEnd();   /* the first picture is saved here, after its battle (the save fails on a PC: no sdmc:, logged) */
     puts("ok"); free(b); return 0;
 }

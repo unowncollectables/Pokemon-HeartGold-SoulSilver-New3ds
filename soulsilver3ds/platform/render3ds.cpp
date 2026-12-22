@@ -1194,7 +1194,7 @@ extern "C" int P3DS_NativeEdges(u32*tex,int fading){
  return out.dirty;
 }
 /* battle_area (gpucomp.c) */
-extern "C" {extern int P3DS_GcCapShown,P3DS_GcCapDx,P3DS_GcCapStripOk;extern unsigned P3DS_GcCapGen;extern u32 P3DS_GcCapStrip[64*192];void P3DS_GcCapCount(int);int P3DS_BaCamGrabNow(void);void P3DS_BaCamGrabCpu(const u32*,const u32*);int P3DS_GcCamGrabNative(void);void P3DS_GcCapCpuFrame(const u8*,const u8*);}
+extern "C" {extern int P3DS_GcCapShown,P3DS_GcCapDx,P3DS_GcCapStripOk;extern unsigned P3DS_GcCapGen;extern u32 P3DS_GcCapStrip[64*192];void P3DS_GcCapCount(int);int P3DS_BaCamGrabNow(void);int P3DS_BaCamHolding(void);void P3DS_BaCamGrabCpu(const u32*,const u32*);int P3DS_GcCamGrabNative(void);void P3DS_GcCapCpuFrame(const u8*,const u8*);}
 static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static unsigned wnRestores;static void wideNative(){const u64 t0=svcGetSystemTick();
  const bool capW=P3DS_GcCapShown&&P3DS_GcCapStripOk;  /* battle_area: the centre shows the battle area picture on BG3, so the strips do too */
  const u8*R=(const u8*)PSPNative_GfxRegisters;const u32 dc=*(const u32*)R;const unsigned mode=dc&7;
@@ -3467,7 +3467,11 @@ static int PresentFrame(bool){
   const u32 dc=reg32(0);const bool act=wideCfg&&P3DS_InField&&mode==1&&gpuOk==1&&(dc&8)&&(dc&0x100)&&((dc>>16)&3)==1&&engineA.Enabled;
   {static int lastAct=-1;if((int)act!=lastAct){lastAct=act;PSPNativeMemLog("[WIDE] active=%d (cfg %d field %d mode %d 3Dbg0 %d)",(int)act,wideCfg,P3DS_InField,mode,(int)((dc&0x108)==0x108));}}
   {const u64 tds=svcGetSystemTick();G3G_DirectStrips();pfT[PF_DSTRIP]+=svcGetSystemTick()-tds;}/* gpu_direct3d wide: convert this frame's side strips from the readback G3G_End queued */
-  P3DS_WideStrip[0]=act&&G3G_Wide&&G3G_StripValid>=1?G3G_Strip[0]:nullptr;P3DS_WideStrip[1]=act&&G3G_Wide&&G3G_StripValid>=2?G3G_Strip[1]:nullptr;
+  /* battle_area CAMERA (2026-12-22): the camera frames are drawn while the screen is black, when the game may have BG0 off, so act is
+     false and the 3D pass drew no side strips: the picture's sides were then made up. While the camera holds, the 3D pass is asked
+     for its wide strips anyway (they only feed the picture; the black screen shows nothing). */
+  const bool camWide=wideCfg&&P3DS_InField&&mode==1&&gpuOk==1&&P3DS_BaCamHolding();
+  P3DS_WideStrip[0]=(act||camWide)&&G3G_Wide&&G3G_StripValid>=1?G3G_Strip[0]:nullptr;P3DS_WideStrip[1]=(act||camWide)&&G3G_Wide&&G3G_StripValid>=2?G3G_Strip[1]:nullptr;
   if(P3DS_BaCamGrabNow()){/* battle_area CAMERA (hook 0340): this hidden black frame's 3D layer is the battle camera picture; empty pixels become sky in battlearea.c */
    if(G3G_NativeEyes>0)P3DS_GcCamGrabNative();else{G3G_DirectResolve();P3DS_BaCamGrabCpu(GPU3D::NativeFrame,P3DS_WideStrip[0]);}}
   if(act&&P3DS_WideStrip[0]){/* window-aware 3D strips (see winEdge): rows where the DS hides BG0 (the 3D) at the edge get the backdrop; rows where a black BG covers the edge (edgeBgBlack) go black */
@@ -3483,11 +3487,11 @@ static int PresentFrame(bool){
   if(wideFxCfg()&&wideFxReal>=1&&P3DS_WideStrip[0])P3DS_WideStrip[0]=P3DS_WideFxBuf[0];if(wideFxCfg()&&wideFxReal>=2&&P3DS_WideStrip[1])P3DS_WideStrip[1]=P3DS_WideFxBuf[1];
   if(gWlDone&&P3DS_WideStrip[0]==P3DS_WideFillBuf)P3DS_WideFxOn=1; /* wide_layouts: widecomp applied brightness and blends itself; strips() must not add the 3D fade rule (BG0 off = black) */
   if((panelPartyCfg()||pxNativeGear(1))&&P3DS_InField&&!P3DS_PanelPartyWant&&!P3DS_PanelPartyOn&&!sRetHold){sStripHoldOk=0;for(int e=0;e<2;e++)if(P3DS_WideStrip[e]){memcpy(sStripHold[e],P3DS_WideStrip[e],sizeof sStripHold[e]);sStripHoldOk|=1<<e;}} /* run 136 */
-  G3G_Wide=act;
+  G3G_Wide=act||camWide;
   /* run 45 wide_cull=1 (default; only while wideview is active): the game's box test (map props / buildings) uses a
      1.25x wider view so the side strips are populated. 0 = DS culling (edge pop-in). */
   static int wideCull=-1;if(wideCull<0){wideCull=1;FILE*f=fopen("sdmc:/3ds/soulsilver3ds/config.txt","r");char l[64];int x;if(f){while(fgets(l,sizeof l,f))if(sscanf(l,"wide_cull=%d",&x)==1)wideCull=x!=0;fclose(f);}PSPNativeMemLog("[WIDE] wide_cull=%d",wideCull);}
-  P3DS_WideCull=act&&wideCull?(nativeMode?2:1):0;
+  P3DS_WideCull=(act||camWide)&&wideCull?(nativeMode?2:1):0;  /* battle_area: the camera frames keep the props at the picture's sides */
   showNative=act&&nativeMode&&G3G_NativeEyes>0&&(power&0x8000)&&!P3DS_InBattle;
   /* run 47 land_fastload=1 (default: only while wideview is active; 2 = always, 0 = off): the game's lazy map-block
      loader reads a new block's model in 56 KiB chunks, one per frame, then binds/initialises it on later frames; with
