@@ -79,8 +79,20 @@ static int cc(unsigned char c) {
     case '\'': return 0x1B3; case '"': return 0x1B5; case '(': return 0x1B9; case ')': return 0x1BA; case '+': return 0x1BD; case '-': return 0x1BE; case '*': return 0x1BF;
     case '#': return 0x1C0; case '=': return 0x1C1; case '&': return 0x1C2; case '~': return 0x1C3; case ':': return 0x1C4; case ';': return 0x1C5; case '%': return 0x1D2; case 0xE9: return 0x188; /* Latin-1 e acute: Pok\xe9mon */ }
   return 0; }
+/* 2026-12-22: "<", ">" and "|" are not in the game's font and came out as "?" ("NEXT ?", "26% egg chance ? ..."). Small ones of our own
+   in the font's format: ink rows 5..11 like its other signs, shadow to the right and below. One byte per ink row, bit 7 = left. */
+static const uint8_t *ownGlyph(int c, int *w) {
+  static const uint8_t kInk[3][9] = { { 0, 0, 0x20, 0x40, 0x80, 0x40, 0x20, 0, 0 }, { 0, 0, 0x80, 0x40, 0x20, 0x40, 0x80, 0, 0 },
+                                      { 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40 } };
+  static uint8_t g[3][64]; static int made; const int k = c == '<' ? 0 : c == '>' ? 1 : c == '|' ? 2 : -1; if (k < 0) return 0;
+  if (!made) { for (int q = 0; q < 3; q++) for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+#define INK(X, Y) ((X) >= 0 && (X) < 8 && (Y) >= 3 && (Y) < 12 && (kInk[q][(Y) - 3] >> (7 - (X)) & 1))
+      const int v = INK(x, y) ? 1 : INK(x - 1, y) || INK(x, y - 1) || INK(x - 1, y - 1) ? 2 : 3;
+#undef INK
+      g[q][((y >> 3) * 2 + (x >> 3)) * 16 + (y & 7) * 2 + (((x & 7) >> 2) ^ 1)] |= (uint8_t)(v << (6 - 2 * (x & 3))); } made = 1; }
+  *w = k == 2 ? 4 : 5; return g[k]; }
 static const uint8_t *glyph(int font, int c, int *w) {
-  const uint8_t *d = gf[font & 1]; if (!d) return 0; uint32_t hs = rd32(d), wt = rd32(d + 4), ng = rd32(d + 8);
+  const uint8_t *d = gf[font & 1]; if (!d) return 0; const uint8_t *own = ownGlyph(c, w); if (own) return own; uint32_t hs = rd32(d), wt = rd32(d + 4), ng = rd32(d + 8);
   int g = cc((unsigned char)c); if (!g || (uint32_t)g > ng) g = 0x1AC; g--;
   if (hs + (uint32_t)(g + 1) * 64 > gfLen[font & 1] || wt + (uint32_t)g >= gfLen[font & 1]) return 0;
   *w = d[wt + g]; return d + hs + g * 64; }

@@ -72,6 +72,22 @@ Patch 0317 updates the 0110 wildvis hook. L+R+Y > LOOK > Town showers defaults t
 
 An isolated ARM build with a copied save in Azahar started a 4,680-tick shower in Mahogany and saved SHORT and LONG. A host harness ran the generated timer across all 23 profiles with both settings and both jitter endpoints, including a second storm and weather overrides. Hardware retest pending.
 
+## Native wide screen check (2026-12-22)
+
+Platform only, no hook. Host tests and devkitARM compiles only: no full link, no emulator, no console yet. Changes, with what to do if one looks wrong:
+
+- Battles: the game's backdrop ends at DS line 160 behind the text box, so both sides of the box (and the 24 px band under it in ALL) were black. `battleGround` in render3ds.cpp carries the last ground lines down in one flat colour, only while the text box covers the end of the picture. CAMERA backdrops skip it. The top and bottom bands of a battle now come from the side strips, never from the text box.
+- Battle margins: a platform reaching the end of a strip made a flat bar to the screen edge. `battleEdges` gives the two corners without an HP box the backdrop's own colour (rows with platform pixels take the nearest row without). HP boxes still run to the edge.
+- Shiny flash: `shinySides` whitens the strips and margins with the picture.
+- Settings and online settings: the present call had no native flags, so the top jumped to the 1.25x picture with black sides. They now keep the last frame's kind (`gTopField`, `gTopFixed`). `P3DS_AppBase` halves everything drawn around the picture; `appBox` draws the settings box at its usual 1.25x size over it.
+- Settings descriptions longer than three lines use the small text (up to five lines) instead of ending in "..".
+- Pokedex: `wideTile` finds the 40 px paper on pages where a map hides most lines, and `paperLines` in gpuscale.c continues it to the screen edges. The header's arrow no longer runs out as a white line. Log: `[WIDE] tiled strips: grid 40 x 40`.
+- A screen whose sides are left black gets a black frame all round instead of a coloured bar across the top and bottom. The intro movie's sides stay dark in ALL too.
+- The game font has no `<`, `>` or `|`: p3ds_gamefont.c `ownGlyph` draws them (they showed as "?"). The BAG and PARTY titles in the JOHTO panel sit 2 px higher so the strip no longer cuts them.
+
+Tests: `python3 tools/test_wide_sides.py` (add `in.png out.png` for a preview of a Pokedex page) and `python3 tools/test_native_wide.py`.
+Still plain beyond the 320 px picture in ALL, by choice for now: the moving pattern on the trainer card, the Geonet grid, the Apricorn stripes. They need the wide compositor to draw 400x240 instead of 320x192. Black sides stay on the Pokeathlon event record and totals, the starter choice, the naming screen and the intro movie.
+
 ## Wide weather after a town shower (2026-12-13)
 
 Mahogany left 82 hidden weather objects at y=192 with their original X and graphics. The native border wrapped them to screen y=152 even after the town shower cleared. Both weather passes now check whether a sprite intersects the DS picture before counting it as a particle or copying it. Partly visible drops still wrap across the edges. Town shower timing is unchanged.
