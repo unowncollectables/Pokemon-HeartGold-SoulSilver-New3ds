@@ -571,6 +571,7 @@ static u32 gcClearWord(const C3D_RenderTarget *tgt, u32 rgba) {
  * the game's own background. Never touches the save. */
 extern int P3DS_InBattle; extern int P3DS_BattleAreaCfg(void);
 extern int G3G_NativeEyes; extern C3D_Tex *G3G_FieldTexture(int mid, int eye);
+static u32 *camRb; extern void P3DS_LogPin(int slot, const char *line); extern int P3DS_BaCamHolding(void);
 extern const u32 *P3DS_BaBattleStart(void); extern void P3DS_BaBattleEnd(void); extern void P3DS_BaCamTakeNative(const u32 *rb);
 static C3D_Tex capTex; static int capOk = -1;
 static int capHave, capShowL, capTag; static u32 capTagB, capTagBd;
@@ -611,12 +612,15 @@ static int capLoad(const u32 *pic) {
 int P3DS_GcCamGrabNative(void) {
     C3D_Tex *ft = G3G_FieldTexture(0, 0);
     if (!ft || !ft->data) return 0;
-    u32 *buf = (u32 *)linearAlloc(512 * 256 * 4);
+    if (!camRb) camRb = (u32 *)linearAlloc(512 * 256 * 4);   /* one 512 KB buffer for all the shots, freed when the battle ends */
+    u32 *buf = camRb;
     if (!buf) { PSPNativeMemLog("[BATTLEBG] camera: no linear memory to read the native wide picture"); return 0; }
     gcIdle(); C3D_FrameBegin(0); C3D_SyncDisplayTransfer((u32 *)ft->data, GX_BUFFER_DIM(512, 256), buf, GX_BUFFER_DIM(512, 256), RB_FLAGS); P3DS_FrameEnd();
     C3D_FrameBegin(0); C3D_FrameEnd(GX_CMDLIST_FLUSH); gpuBusy = 0;
     P3DS_DcInval(buf, 512 * 256 * 4);
-    P3DS_BaCamTakeNative(buf); linearFree(buf); return 1;
+    P3DS_BaCamTakeNative(buf);
+    if (!P3DS_BaCamHolding()) { linearFree(camRb); camRb = NULL; }   /* the picture is done: give the linear memory back before the battle loads */
+    return 1;
 }
 /* BG3's backdrop: control bits, map blocks and its tiles below 608 (not its scroll, palette or the platform tiles) */
 static u32 capBg3Hash(const u8 *regs, const u8 *bgv, u32 dc) {
@@ -671,9 +675,11 @@ void P3DS_GcCapCount(int composed) {
     static int lastB;
     if (P3DS_InBattle && capHave && P3DS_BattleAreaCfg()) { if (P3DS_GcCapShown) capNArea++; else if (composed) capNGame++; else capNCpu++; }
     if (P3DS_InBattle != lastB) {
-        if (lastB && (capNArea || capNGame || capNCpu))
-            PSPNativeMemLog("[BATTLEBG] battle over: battle area picture on %u frames, game's background on %u GPU frames (move pictures) and %u CPU frames, %u frames blended exactly, %u blends left to the CPU",
-                            capNArea, capNGame, capNCpu, capNTag, capNRej);
+        if (lastB && (capNArea || capNGame || capNCpu)) {
+            char b[300]; snprintf(b, sizeof b, "[BATTLEBG] battle over: battle area picture on %u frames, game's background on %u GPU frames (move pictures) and %u CPU frames, %u frames blended exactly, %u blends left to the CPU",
+                                  capNArea, capNGame, capNCpu, capNTag, capNRej);
+            PSPNativeMemLog("%s", b); P3DS_LogPin(3, b); }
+        if (lastB && camRb) { linearFree(camRb); camRb = NULL; }   /* the native wide shots' readback buffer, kept for one camera hold */
         if (lastB) P3DS_BaBattleEnd();
         capNArea = capNGame = capNCpu = capNTag = capNRej = 0; lastB = P3DS_InBattle; }
 }
