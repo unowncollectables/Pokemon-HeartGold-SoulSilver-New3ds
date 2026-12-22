@@ -251,7 +251,7 @@ static const CfgEnt cfgTab[] = {
     { "dexnav", 1, 0 },
     { "wild_mix", 0, 0 }, /* ss3ds 0320 */
     { "stereo_look", 0, 0 }, /* 3D look: 0 CLASSIC, 1 DEEP, 2 POP (g3soft.cpp stLatch) */
-    { "battle_area", 0, 0 }, /* Battle area: 0 OFF, 1 CAMERA, 2 ART (battlearea.c, gpucomp.c, render3ds.cpp row 170, hook 0340) */
+    { "battle_area", 0, 0 }, /* Battle area: 0 OFF, 1 CAMERA, 2 old ART (read as CAMERA), 3 LIVE (battlearea.c, gpucomp.c, render3ds.cpp row 170, hook 0340) */
     /* read by this build but missing from this list until the Dec 17 sweep (run 1092 log tagged some UNLISTED) */
     { "ach_toasts", 1, 0 }, { "audio_ceiling", 14000, 0 }, { "fps_leanflush", 0, 0 }, { "g3_batchcull", 1, 0 }, { "g3_guardclip", 0, 0 }, { "gc_direct", 1, 0 },
     { "menu_grey_unsupported", 1, 0 }, { "panel_handles", 1, 0 }, { "panel_live", 0, 0 }, { "pokewalker_trace", 0, 0 }, { "save_backup_bg", 1, 0 }, { "slot2", 0, 0 },

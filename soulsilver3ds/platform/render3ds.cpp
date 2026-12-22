@@ -1678,7 +1678,8 @@ static const MItem mItems[]={
  {"BATTLE CAMERA","battle_camera",3,{"CLOSE","WIDE","HIGH"}},
  /* 2026-12-17 battle_area (gpucomp.c): the retired "Preview unlock" row; the field's 3D stands in for the battle background. Default OFF.
     2026-12-19: ART removed (Nathan: "the art section all looks like shit scrap it"); a saved 2 reads as CAMERA. */
- {"BATTLE AREA","battle_area",2,{"OFF","CAMERA"}},
+ /* 2026-12-22 LIVE (battle_area 3): the camera's 3D is kept and drawn again by the GPU in battle (g3gpu.c G3G_Live*, battlearea.c) */
+ {"BATTLE AREA","battle_area",3,{"OFF","CAMERA","LIVE"}},
  /* 2026-11-22 visual Slot 2 prototype: GBA SLOT button on the continue menu. Default OFF. Never writes a save. */
  {"GBA SLOT","slot2",2,{"OFF","ON"}},
  /* 2026-11-25 Black 2 battle sprites (hook 0298, b2sprites.c): animated Black 2 / White 2 sprites for every battler, from
@@ -1720,7 +1721,9 @@ static int stereoLookV=-1;extern "C" int P3DS_StereoLookCfg(void){if(stereoLookV
 enum{kBattleAreaItem=MENU_N-8};static_assert(kBattleAreaItem==kMobilePcPreviewItem,"Battle area reuses the retired PREVIEW MOBILE PC row");
 /* battle_area 0 OFF (default) / 1 CAMERA: read by gpucomp.c every compose (field picture, battle background); live from the menu.
    2026-12-19: ART is gone, so a saved 2 (ART) reads as CAMERA. */
-static int battleAreaV=-1;extern "C" int P3DS_BattleAreaCfg(void){if(battleAreaV<0){{const int v=P3DS_CfgInt("battle_area",0);battleAreaV=v==1||v==2?1:0;}PSPNativeMemLog("[BATTLEBG] battle_area=%d",battleAreaV);}return battleAreaV;}
+/* 2026-12-22: LIVE is saved as 3 (2 stays the old ART value, read as CAMERA); P3DS_BattleAreaCfg is 1 for CAMERA and LIVE alike */
+static int battleAreaV=-1,battleLiveV=0;extern "C" int P3DS_BattleAreaCfg(void){if(battleAreaV<0){{const int v=P3DS_CfgInt("battle_area",0);battleAreaV=v==1||v==2||v==3?1:0;battleLiveV=v==3;}PSPNativeMemLog("[BATTLEBG] battle_area=%d%s",battleAreaV,battleLiveV?" (LIVE)":"");}return battleAreaV;}
+extern "C" int P3DS_BattleLiveCfg(void){return P3DS_BattleAreaCfg()&&battleLiveV;}
 /* battle_camera 0 CLOSE / 1 WIDE (default) / 2 HIGH: the CAMERA framing (battlearea.c kPose); live from the next battle */
 enum{kBattleCameraItem=kMobilePcDevItem};
 static int battleCamV=-1;extern "C" int P3DS_BattleCameraCfg(void){if(battleCamV<0){const int v=P3DS_CfgInt("battle_camera",1);battleCamV=v>=0&&v<=2?v:1;PSPNativeMemLog("[BATTLEBG] battle_camera=%d (0 CLOSE, 1 WIDE, 2 HIGH)",battleCamV);}return battleCamV;}
@@ -1829,7 +1832,7 @@ static int menuGet(int i){
  if(i==kB2Item)return P3DS_B2Cfg();
  if(i==kSlot2Item)return P3DS_Slot2Cfg();
  if(i==kMobilePcItem)return P3DS_MobilePcCfg();
- if(i==kBattleAreaItem)return P3DS_BattleAreaCfg();
+ if(i==kBattleAreaItem)return P3DS_BattleAreaCfg()?(battleLiveV?2:1):0;
  if(i==kBattleCameraItem)return P3DS_BattleCameraCfg(); /* the retired MOBILE PC DEV row, Battle camera since 2026-12-19 */
  if(i==kGtsPickerItem)return P3DS_CfgInt("gts_picker",0)!=0;
  if(i==kFastTabsItem)return fastTabsCfg()?1:0;
@@ -1881,7 +1884,7 @@ static void menuSet(int i,int v){
  if(i==kB2Item){P3DS_B2SetCfg(v);BLINV;return;}
  if(i==kSlot2Item){P3DS_Slot2SetCfg(v);BLINV;return;}
  if(i==kMobilePcItem){P3DS_MobilePcSetCfg(v);BLINV;return;}
- if(i==kBattleAreaItem){battleAreaV=v==1?1:0;P3DS_CfgWrite(mItems[i].key,battleAreaV);PSPNativeMemLog("[BATTLEBG] battle_area=%d from settings (live from the next battle)",battleAreaV);return;}
+ if(i==kBattleAreaItem){battleAreaV=v==1||v==2?1:0;battleLiveV=v==2;P3DS_CfgWrite(mItems[i].key,battleLiveV?3:battleAreaV);PSPNativeMemLog("[BATTLEBG] battle_area=%d%s from settings (live from the next battle)",battleAreaV,battleLiveV?" (LIVE)":"");return;}
  if(i==kBattleCameraItem){battleCamV=v>=0&&v<=2?v:1;P3DS_CfgWrite(mItems[i].key,battleCamV);PSPNativeMemLog("[BATTLEBG] battle_camera=%d from settings (live from the next battle)",battleCamV);return;}
  if(i==kGtsPickerItem){P3DS_CfgWrite("gts_picker",v);return;}
  if(i==kSharpGameItem){sharpGameV=v!=0;P3DS_CfgWrite("sharp_game_text",sharpGameV);PSPNativeMemLog("[GTEXT] sharp_game_text=%d from settings (applies at once)",sharpGameV);return;}
@@ -2148,7 +2151,7 @@ static const SAppTab kTabs[kTotalTabs]={
  {5,{{0,"FPS counter","Shows the frame rate on screen."},
      {51,"Save backups","Keeps 8 rotating copies of your save: at launch, after each save, at exit."},
      {kGtsPickerItem,"GTS server picker","Adds Online Settings to the title menu."},
-     {kBattleAreaItem,"Battle area","Experimental. CAMERA: the real place you are in, seen from behind you the way you face (taken while the screen is black before the battle). Platforms and move pictures stay. Gym and Frontier rooms keep the game's art. Default OFF."},
+     {kBattleAreaItem,"Battle area","Experimental. CAMERA: the real place you are in, seen from behind you the way you face (taken while the screen is black before the battle). LIVE: the same place drawn again by the 3DS in battle, with a camera move as the battle opens. Platforms and move pictures stay. Gym and Frontier rooms keep the game's art. Default OFF."},
      {kBattleCameraItem,"Battle camera","How CAMERA frames the place. CLOSE: low and near. WIDE: from your trainer's eyes, the ground running under the Pokemon (default). HIGH: from above, more ground."}}},
 };
 static void prettyLab(char*d,const char*s,int n){/* run 64: "WIDE VIEW FX" -> "Wide view FX" (acronyms kept) */
