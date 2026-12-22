@@ -35,11 +35,11 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/gameplay.gif" alt="Capture tour of current main: Cianwood, Ecruteak and Olivine, then a Groudon battle and the new battle-info and damage pages" width="360">
+  <img src="assets/readme/gameplay.gif" alt="Capture tour of current main: Mahogany Town, the party with BOXES, DexNav, a Black 2 sprite battle, the battle companion and Settings" width="360">
 </p>
 
 <p align="center">
-  <sub>Johto towns, a Groudon battle, and the battle toolkit. The gallery is the 19 November tour; later additions are in <a href="#whats-new">What’s new</a>.</sub>
+  <sub>Mahogany Town, the touch-screen tools, Black 2 sprites in battle, and Settings, from the 21 December gallery.</sub>
 </p>
 
 ## Contents
@@ -149,17 +149,54 @@ This repository holds source code, patches, tooling, and documentation. It conta
 
 ### A new view of Johto
 
-A bright morning in Cianwood, with Feraligatr following. In battle, the new Y overlay keeps the information close without pausing the fight.
+Wide View puts more of the town on the top screen, and the touch screen keeps the Johto map one tap away. Ambient weather and seasonal trees start on, and Town life dresses a town for the season.
 
 <table>
   <tr>
     <td align="center" width="50%" valign="top">
-      <img src="assets/screens/field-cianwood.png" alt="Cianwood City in Wide View, with Feraligatr following and the Johto map below" width="320"><br>
-      <sub>Cianwood: Wide View, your partner, and the Johto map on the touch screen.</sub>
+      <img src="assets/screens/field-mahogany.png" alt="Mahogany Town in Wide View with snow falling, the holiday Town life notice on the top screen, and the Johto map below" width="320"><br>
+      <sub>Mahogany Town in December: Wide View, falling snow, and a Town life notice. The touch screen shows the Johto map.</sub>
     </td>
     <td align="center" width="50%" valign="top">
-      <img src="assets/screens/battle-info.png" alt="Groudon battle above the new tabbed battle-info overlay" width="320"><br>
-      <sub>Press Y for battle info. Browse the available pages by tab or swipe; the battle keeps running.</sub>
+      <img src="assets/screens/field-route31.png" alt="Route 31 in Wide View with trees, tall grass and the Johto map below" width="320"><br>
+      <sub>Route 31 in Wide View, with more of the woods and tall grass showing at the sides.</sub>
+    </td>
+  </tr>
+</table>
+
+### Black 2 sprites in battle
+
+With the optional [Black 2 sprite pack](#black-2-battle-sprites-optional), every battler uses the animated Black 2 sprites. Here they are on the Wide View top screen, with the touch-screen command menu below.
+
+<table>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/battle-black2.png" alt="Wild Hoothoot battle with the animated Black 2 sprites for Hoothoot and Chikorita, above the touch-screen command menu" width="320"><br>
+      <sub>A wild Hoothoot with Black 2 sprites on both sides, and the command menu on the touch screen.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/battle-attack.png" alt="Razor Leaf hitting a wild Hoothoot, with leaves flying across the battle scene" width="320"><br>
+      <sub>Razor Leaf in motion. The move effects are still the game’s own, drawn over the Black 2 sprites.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/battle-moves.png" alt="The FIGHT screen with Razor Leaf marked as resisted against Hoothoot" width="320"><br>
+      <sub>FIGHT shows a move-effectiveness hint under the move, here Razor Leaf resisted against Hoothoot.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/battle-info.png" alt="The Y battle companion on its INFO page for a wild Hoothoot, with level, nature, health, ability and individual values" width="320"><br>
+      <sub>Press Y for battle info: level, nature, health, ability, and the wild Pokémon’s individual values.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/battle-catch.png" alt="The CATCH page of the battle companion with catch odds per Poké Ball" width="320"><br>
+      <sub>The CATCH page shows the chance per throw for each ball in the bag.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/battle-damage.png" alt="The DAMAGE page of the battle companion with speed order and damage ranges for each move" width="320"><br>
+      <sub>The DAMAGE page shows who moves first and a damage range for each of your moves.</sub>
     </td>
   </tr>
 </table>
@@ -171,72 +208,37 @@ Close-ups of the actual touch screen:
 <table>
   <tr>
     <td align="center" width="50%" valign="top">
-      <img src="assets/screens/finder.png" alt="Species encounter finder on the Pokégear, with a true-colour species icon and encounter locations" width="320"><br>
-      <sub>Tap a species to pin its encounter locations and filter by time of day.</sub>
+      <img src="assets/screens/party-boxes.png" alt="The Pokégear party tab with a BOXES button next to the Choose a Pokémon prompt" width="320"><br>
+      <sub>Mobile PC on: the party tab gets a BOXES chip that opens your PC boxes from anywhere.</sub>
     </td>
     <td align="center" width="50%" valign="top">
-      <img src="assets/screens/finder-list.png" alt="The encounter finder LIST with readable location names, encounter-slot chances and paging controls" width="320"><br>
-      <sub>LIST shows where to catch it, with encounter-slot chances and paged locations.</sub>
+      <img src="assets/screens/bag.png" alt="The Pokégear bag tab showing the Items pocket" width="320"><br>
+      <sub>The bag, with its pocket tabs, inside the Pokégear panel.</sub>
     </td>
   </tr>
-</table>
-<table>
   <tr>
     <td align="center" width="50%" valign="top">
-      <img src="assets/screens/party.png" alt="The party screen embedded in the touch-screen Pokégear panel" width="320"><br>
-      <sub>Your actual party in the touch-screen panel.</sub>
+      <img src="assets/screens/finder-card.png" alt="A Pokégear place card for Ice Path with its Pokémon counts and a WILD POKÉMON button" width="320"><br>
+      <sub>Tap a place on the map for its card, with a shortcut to what lives there.</sub>
     </td>
     <td align="center" width="50%" valign="top">
-      <img src="assets/screens/bag.png" alt="The bag screen embedded in the touch-screen Pokégear panel" width="320"><br>
-      <sub>Browse bag pockets and items without leaving the field.</sub>
+      <img src="assets/screens/finder-list.png" alt="The wild Pokémon list for Ice Path on the Pokégear" width="320"><br>
+      <sub>The WILD POKÉMON list. Tap a species to find it on the map.</sub>
     </td>
   </tr>
-</table>
-
-<table>
   <tr>
     <td align="center" width="50%" valign="top">
-      <img src="assets/screens/battle-fight.png" alt="Groudon battle with the FIGHT move-selection screen" width="320"><br>
-      <sub>Sharper battle text and move-effectiveness hints.</sub>
+      <img src="assets/screens/dexnav.png" alt="The species finder card for Zubat showing nineteen places, time-of-day filters, a LIST button and a DEXNAV button" width="320"><br>
+      <sub>A species card: places on the map, time-of-day filters, a LIST of locations, and DEXNAV to start a search.</sub>
     </td>
     <td align="center" width="50%" valign="top">
-      <img src="assets/screens/battle-damage.png" alt="The DAMAGE page of the battle overlay showing speed and move estimates against Groudon" width="320"><br>
-      <sub>Check speed and rough move damage from the same battle overlay.</sub>
+      <img src="assets/screens/pokedex-area.png" alt="The Johto Pokédex Area page in Wide View with a Pidgeotto and its range on the Johto map" width="320"><br>
+      <sub>The Pokédex Area page, filling the wide top screen.</sub>
     </td>
   </tr>
 </table>
 
-<details>
-<summary><strong>Take the scenic route · more from the November tour</strong></summary>
-
-<table>
-  <tr>
-    <td align="center" width="50%" valign="top">
-      <img src="assets/screens/ecruteak.png" alt="Ecruteak City with Feraligatr and ambient town Pokémon" width="320"><br>
-      <sub>Ecruteak: your follower and the town’s ambient Pokémon.</sub>
-    </td>
-    <td align="center" width="50%" valign="top">
-      <img src="assets/screens/olivine.png" alt="Olivine City near the Pokémon Center, with Feraligatr following" width="320"><br>
-      <sub>Olivine: the seaside streets in Wide View.</sub>
-    </td>
-  </tr>
-</table>
-<table>
-  <tr>
-    <td align="center" width="50%" valign="top">
-      <img src="assets/screens/bellchime.png" alt="Feraligatr on Bellchime Trail beneath autumn trees" width="320"><br>
-      <sub>Bellchime Trail’s autumn canopy, falling leaves, and Feraligatr.</sub>
-    </td>
-    <td align="center" width="50%" valign="top">
-      <img src="assets/screens/bellchime-geodude.png" alt="Geodude following on Bellchime Trail beneath autumn trees" width="320"><br>
-      <sub>Switch partners and take Geodude through the autumn canopy.</sub>
-    </td>
-  </tr>
-</table>
-
-</details>
-
-<sub>Fresh SoulSilver captures from main <a href="https://github.com/unowncollectables/Pokemon-HeartGold-SoulSilver-New3ds/commit/5e39a63d3412facf1c5df21f038a696e80e161a0">5e39a63</a>, 19 November 2026, using <a href="https://github.com/estyseesghosts/lotus">Jules’s LOTUS/CITnLO</a> and <a href="https://github.com/estyseesghosts/SAV4HGSS-cli">SAV4HGSS-cli</a>. A fixed morning clock, Ambient weather, camera settings and copied-save warps were used for the tour; achievement popups and the FPS counter were disabled. The Groudon scene uses a staged postgame save. Images show mono output; stereo depth and hardware frame rate cannot be demonstrated by these screenshots. DexNav, daily tasks, Wild mix, Town life, Weather look, and the battle backdrop came later and are not in these pictures. <a href="assets/screens/README.md">Capture notes</a>.</sub>
+<sub>Fresh SoulSilver captures from main <a href="https://github.com/unowncollectables/Pokemon-HeartGold-SoulSilver-New3ds/commit/e4d2a48b2a06a1217764c06f57f602e21aa9d955">e4d2a48</a>, 21 December 2026, built from source and recorded in standard <a href="https://azahar-emu.org/">Azahar</a> 2127.1.1 at native 1× (a 400×240 top screen over the 320×240 touch screen). The Mahogany Town, touch-screen and Settings pictures use a copy of a progressed save with its own settings, with the FPS counter off; the Route 31 field and battle pictures use a disposable early-game save. Black 2 sprites come from a pack built with the builder from your own Black 2 ROM, so none of that art lives here. Images show mono output; stereo depth and hardware frame rate cannot be demonstrated by these screenshots. <a href="assets/screens/README.md">Capture notes</a>.</sub>
 
 - **Top screen.** Walk through towns and routes in widescreen, with optional stereoscopic depth in the field and in battles on consoles with a 3D slider. LOOK can switch the overworld depth (DEEP or POP) or try a 1:1 Native wide view.
 - **Touch screen.** Check your party, bag, map, phone, or radio without leaving the field. The panel can also show encounter locations, a DexNav search, Fly destinations, egg progress, daily tasks, a seasonal forecast, and Bug-Catching Contest stats.
@@ -380,6 +382,19 @@ The port can swap the battle sprites for the animated ones from Black 2 / White 
 
 It covers every battler, outside battle too (party and summary art), female forms, move effects, and no 1-pixel seams on moving sprites. Black 2 has no attack animations, so sprites idle and flourish only. Checked in Azahar and played on a New 3DS in early rounds; the latest round still needs a hardware check.
 
+<table>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/battle-black2.png" alt="Wild Hoothoot battle using the animated Black 2 sprites" width="320"><br>
+      <sub>Black 2 sprites on both sides of a wild battle.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/settings-battle.png" alt="The Settings BATTLE tab with the Black 2 sprites row selected" width="320"><br>
+      <sub>The switch lives under BATTLE in Settings.</sub>
+    </td>
+  </tr>
+</table>
+
 ## Settings
 
 <p align="center">
@@ -388,10 +403,31 @@ It covers every battler, outside battle too (party and summary art), female form
 
 Open Settings with <kbd>L</kbd> + <kbd>R</kbd> + <kbd>Y</kbd>, or hold the top-left corner of the touch screen.
 
-<p align="center">
-  <img src="assets/screens/settings.png" alt="November tour settings on the old Display tab, with Wide view, seasonal trees, Ambient weather and 60 fps field on" width="320"><br>
-  <sub>The 19 November tour, on the old Display tab. The menu is now LOOK, BATTLE, PLAY, and SYSTEM. Camera zoom in this shot is the tour’s −2; a fresh setup uses 0. Ambient weather starts on, and 60 fps in the field is built in.</sub>
-</p>
+<p align="center">Settings, as it looks now:</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/settings-look.png" alt="The Settings app on the LOOK tab with Native wide set to ALL and the help text on the top screen" width="320"><br>
+      <sub>LOOK: Native wide, bottom size, camera zoom, Ambient weather, Town showers, Seasonal trees, and Weather look.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/settings-battle.png" alt="The Settings app on the BATTLE tab with Black 2 sprites selected and its description on the top screen" width="320"><br>
+      <sub>BATTLE, scrolled to Black 2 sprites. The top screen explains whichever row is selected.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/settings-play.png" alt="The Settings app on the PLAY tab with Wild mix selected and its description on the top screen" width="320"><br>
+      <sub>PLAY: Pokémon menu X/Y, text options, Daily tasks, Town life, and Wild mix.</sub>
+    </td>
+    <td align="center" width="50%" valign="top">
+      <img src="assets/screens/settings-system.png" alt="The Settings app on the SYSTEM tab showing Bottom menu, Auto run, Export save, Panel handles, Mobile PC and GBA Slot" width="320"><br>
+      <sub>SYSTEM: Bottom menu, Auto run, Export save, Panel handles, Mobile PC, and GBA Slot.</sub>
+    </td>
+  </tr>
+</table>
+
 
 The player tabs are **LOOK**, **BATTLE**, **PLAY**, and **SYSTEM**. **SELECT** shows or hides **DEBUG**.
 
@@ -600,8 +636,7 @@ Conduct, contributing, and security live in [`.github/`](.github/).
 - [unowncollectables](https://github.com/unowncollectables) leads the project and tests on hardware.
 - [pret/pokeheartgold](https://github.com/pret/pokeheartgold), [pret/pokeplatinum](https://github.com/pret/pokeplatinum), and [IbrahimIrfan/pspoke](https://github.com/IbrahimIrfan/pspoke) provide the decompilation and native build foundations.
 - [3ds-platinum](https://github.com/unowncollectables/3ds-platinum) and [GabeSud0/pokeplatinum-3ds](https://github.com/GabeSud0/pokeplatinum-3ds) contributed platform code, patches, and interface work.
-- [Jules (estyseesghosts)](https://github.com/estyseesghosts) created [LOTUS / CITnLO](https://github.com/estyseesghosts/lotus) and [SAV4HGSS-cli](https://github.com/estyseesghosts/SAV4HGSS-cli). Her tools made this showcase possible: direct control and clean captures of both screens, plus reproducible warp and story scenes on disposable save copies.
-- [devkitPro](https://devkitpro.org/), libctru, citro3d, and [Azahar](https://azahar-emu.org/) provide tooling for development and testing. Claude, Grok Bot, and Codex contributed code, tooling, and documentation.
+- [devkitPro](https://devkitpro.org/), libctru, citro3d, and [Azahar](https://azahar-emu.org/) provide tooling for development and testing, and the README screenshots were recorded in standard Azahar. Claude, Grok Bot, and Codex contributed code, tooling, and documentation.
 - New3DS FBI is this project's installer fork of [FBI by Steveice10](https://github.com/Steveice10/FBI).
 - Thanks to everyone who tests builds and shares logs. See [third-party notices](docs/THIRD_PARTY.md) for full attributions.
 
