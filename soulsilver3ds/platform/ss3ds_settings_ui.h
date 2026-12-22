@@ -184,9 +184,15 @@ static void suiAppTop(uint32_t *b, const SUiText &T, const char *ver, const char
   int x = X0 + 8; for (const char *t : { (const char *)c1, (const char *)c2, (const char *)hash }) { if (!*t) continue; const int w = suiSWidth(T, t) + 10;
     saBox(b, x, Y0 + 38, x + w, Y0 + 52, kSaMint, kSaEdge, 1); suiSDraw(T, b, x + 5, Y0 + 39, t, kSaGreenO, kSaMint); x += w + 4; }
   suiFill(b, X0 + 8, Y0 + 58, X1 - 8, Y0 + 59, kSaEdge);
-  { char crumb[64]; snprintf(crumb, sizeof crumb, "%s  >  %s", tabName ? tabName : "", name ? name : ""); suiSDraw(T, b, X0 + 8, Y0 + 61, crumb, kSaDim, kSaPaper); }
+  { const char *const tn = tabName ? tabName : ""; const int ax = X0 + 8 + suiSWidth(T, tn) + 5; /* the arrow is drawn: the game font has no ">" and showed "?" */
+    suiSDraw(T, b, X0 + 8, Y0 + 61, tn, kSaDim, kSaPaper); suiArrow(b, ax, Y0 + 64, 1, kSaDim); suiSDraw(T, b, ax + 9, Y0 + 61, name ? name : "", kSaDim, kSaPaper); }
   T.draw(b, X0 + 8, Y0 + 74, name ? name : "", kSaGreenO, kSaPaper);
-  char ln[3][kSuiTipLen]; const int nl = suiWrap(T, tip ? tip : "", X1 - X0 - 16, ln, 3);
-  for (int i = 0; i < nl; i++) T.draw(b, X0 + 8, Y0 + 92 + i * 14, ln[i], SUI_RGB(60, 74, 80), kSaPaper);
+  /* three lines at the normal size; a longer description uses the small text instead of ending in ".." */
+  const uint32_t tipInk = SUI_RGB(60, 74, 80); const int tipW = X1 - X0 - 16; const char *const tp = tip ? tip : "";
+  char ln[6][kSuiTipLen];
+  if (suiWrap(T, tp, tipW, ln, 4) <= 3) { const int nl = suiWrap(T, tp, tipW, ln, 3);
+    for (int i = 0; i < nl; i++) T.draw(b, X0 + 8, Y0 + 92 + i * 14, ln[i], tipInk, kSaPaper); }
+  else { SUiText S = T; if (T.drawS) S.draw = T.drawS; if (T.widthS) S.width = T.widthS; const int nl = suiWrap(S, tp, tipW, ln, 5);
+    for (int i = 0; i < nl; i++) S.draw(b, X0 + 8, Y0 + 91 + i * 11, ln[i], tipInk, kSaPaper); }
   saBox(b, X0 + 8, Y1 - 22, X1 - 8, Y1 - 6, kSaMint, kSaEdge, 1);
   suiSDraw(T, b, X0 + 14, Y1 - 21, "Changes are saved when you close.", kSaGreenO, kSaMint); }

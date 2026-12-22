@@ -404,7 +404,7 @@ static void pxParty(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y
   if (P3DS_PanelPartyWant || P3DS_PanelPartyOn || (panelPartyCfg() && !panelLiveCfg())) {
     // The live game picture will replace this pane once the app is ready.
     gPx.listY0 = gPx.listY1;
-    T.draw(b, X0 + 4, Y0 + 2, "PARTY", wh, kBlNavy);
+    T.draw(b, X0 + 4, Y0, "PARTY", wh, kBlNavy); /* as "BAG" below */
     return;
   }
   if (!pxLiveHeader(b, T, X0, Y0, X1)) {
@@ -440,7 +440,7 @@ static void pxBag(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y1)
   if (P3DS_PanelPartyWant || P3DS_PanelPartyOn || (panelPartyCfg() && !panelLiveCfg())) {
     gPx.listY0 = gPx.listY1;
     gPx.bagLX0 = gPx.bagLX1 = gPx.bagRX0 = gPx.bagRX1 = 0;
-    T.draw(b, X0 + 4, Y0 + 2, "BAG", wh, kBlNavy);
+    T.draw(b, X0 + 4, Y0, "BAG", wh, kBlNavy); /* 2026-12-22: at Y0 + 2 the 13 px strip cut the letters off at the bottom */
     return;
   }
   pxBagBuild();
