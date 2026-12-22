@@ -718,11 +718,77 @@ static void drawStrips(C3D_RenderTarget *t, int eye, int native, const u32 *cent
     if (haze) tevPlain();
 }
 static void strips(C3D_RenderTarget *t, int eye) { drawStrips(t, eye, 0, NULL); }
+/* battle_area in Native wide (2026-12-22, Nathan: "the camera view is starting to look really good if you can make the wide view stop
+   smearing the edges"): around the battle's 320x192 (picture and side strips) the screen's last 40 px each side and the 24 rows above
+   and below were margins that repeat each row's edge colour, which streaked the camera picture sideways. The picture now holds the real
+   place over the whole 400x240 screen (battlearea.c, from the native wide field picture), so those margins are drawn from it, row by row
+   where the strip shows the picture (render3ds.cpp P3DS_WnCapRow): rows with an HP box, a black band or the shiny flash keep the edge
+   colour as before. LIVE: its moving picture is also drawn over the strip rows that show only the picture, so the sides move with the
+   centre, and each 8-row band moves sideways like BG3's band in the centre (the right eye's depth); the camera picture's margins stay
+   unshifted like its strips. The screen fade and BG3's brighten /
+   darken are applied like the centre's. */
+extern int P3DS_GcCapOuterOk, P3DS_GcCapOuterLive[2], P3DS_WnCapOn; extern C3D_Tex *P3DS_GcCapOuterTex[2]; extern float P3DS_GcCapRowX[2][24];
+extern unsigned char P3DS_WnCapRow[2][192], P3DS_WnCapFull[2][192];
+static void capRect(float x0, float y0, float x1, float y1, float s) {   /* screen rectangle; the picture's texel = the screen pixel moved by s */
+    C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
+    C3D_ImmSendAttrib(x0, y0, 0, 0); C3D_ImmSendAttrib((x0 - s) / 512.0f, y0 / 256.0f, 0, 0);
+    C3D_ImmSendAttrib(x0, y1, 0, 0); C3D_ImmSendAttrib((x0 - s) / 512.0f, y1 / 256.0f, 0, 0);
+    C3D_ImmSendAttrib(x1, y0, 0, 0); C3D_ImmSendAttrib((x1 - s) / 512.0f, y0 / 256.0f, 0, 0);
+    C3D_ImmSendAttrib(x1, y1, 0, 0); C3D_ImmSendAttrib((x1 - s) / 512.0f, y1 / 256.0f, 0, 0);
+    C3D_ImmDrawEnd();
+}
+static void capRuns(const unsigned char *rows, float x0, float x1, const float *rx, unsigned *n) {   /* runs of flagged rows inside each 8-row band */
+    for (int b = 0; b < 24; b++) for (int y = b * 8; y < b * 8 + 8;) {
+        if (!rows[y]) { y++; continue; }
+        int e = y; while (e < b * 8 + 8 && rows[e]) e++;
+        capRect(x0, 24.0f + y, x1, 24.0f + e, rx[b]); *n += (unsigned)(e - y); y = e; }
+}
+static void capOuter(C3D_RenderTarget *t, int eye) {
+    static unsigned frames, shown, rowsSum, liveRows, said;
+    if (!P3DS_InBattle) return;
+    if (eye == 0) frames++;
+    if (!P3DS_GcCapOuterOk || !P3DS_WnCapOn || P3DS_AppBase || !P3DS_WideStrip[eye]) goto stats;
+    {
+    C3D_Tex *tx = P3DS_GcCapOuterTex[eye] ? P3DS_GcCapOuterTex[eye] : P3DS_GcCapOuterTex[0]; if (!tx || !tx->data) goto stats;
+    const int ue = P3DS_GcCapOuterTex[eye] ? eye : 0, live = P3DS_GcCapOuterLive[ue];
+    static const float zero[24];   /* the camera picture: the strips are drawn unshifted in both eyes, so the margins next to them are too */
+    const float *rx = live ? P3DS_GcCapRowX[ue] : zero;
+    C3D_FrameDrawOn(t);
+    C3D_Mtx proj; Mtx_OrthoTilt(&proj, 0.0f, 400.0f, 240.0f, 0.0f, 1.0f, -1.0f, true); C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
+    C3D_TexBind(0, tx);
+    int dir; unsigned amt; fadeNow(&dir, &amt);
+    { const unsigned char *R = PSPNative_GfxRegisters; const u16 bc = *(const u16 *)(R + 0x50); unsigned y = *(const u16 *)(R + 0x54) & 31, eff = (bc >> 6) & 3; if (y > 16) y = 16;
+      if ((bc & 8) && !(bc & 1) && (eff == 2 || eff == 3) && y) { const int d2 = eff == 2 ? 1 : 2;   /* BG3 brightened / darkened (move flashes), as the centre */
+          if (!dir) { dir = d2; amt = y; } else if (d2 == dir) amt = amt + y * (16 - amt) / 16; } }
+    if (amt) {
+        C3D_TexEnv *env = C3D_GetTexEnv(0); C3D_TexEnvInit(env);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_TEXTURE0, GPU_CONSTANT);
+        C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_ALPHA);
+        C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
+        C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, 0, 0); C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
+        C3D_TexEnvColor(env, (dir == 1 ? 0x00ffffff : 0) | ((amt * 255 / 16) << 24));
+    } else if (P3DS_HazeOn) applyHaze();
+    unsigned n = 0, nl = 0;
+    capRuns(P3DS_WnCapRow[0], 0, 40, rx, &n); capRuns(P3DS_WnCapRow[1], 360, 400, rx, &n);
+    if (live) { capRuns(P3DS_WnCapFull[0], 40, 72, rx, &nl); capRuns(P3DS_WnCapFull[1], 328, 360, rx, &nl); }
+    const int top = P3DS_WnCapRow[0][0] && P3DS_WnCapRow[1][0], bot = P3DS_WnCapRow[0][191] && P3DS_WnCapRow[1][191];
+    if (top) capRect(0, 0, 400, 24, rx[0]);
+    if (bot) capRect(0, 216, 400, 240, rx[23]);
+    if (amt || P3DS_HazeOn) tevPlain();
+    if (eye == 0) { shown++; rowsSum += n; liveRows += nl;
+        if (!said) { said = 1; PSPNativeMemLog("[BATTLEBG] Native wide: the screen around the battle drawn from the %s picture (%u of 384 side rows, band above %s, below %s)",
+                                               live ? "LIVE" : "camera", n, top ? "yes" : "no", bot ? "yes" : "no"); } }
+    }
+stats:
+    if (eye == 0 && frames >= 600) { if (shown) PSPNativeMemLog("[BATTLEBG] Native wide margins: the picture on %u of %u battle frames, avg %u of 384 side rows%s",
+                                                                 shown, frames, rowsSum / shown, liveRows ? " (LIVE over the strips too)" : "");
+        frames = shown = rowsSum = liveRows = 0; }
+}
 static void fixedTop(C3D_RenderTarget *t, int eye, const u32 *src) {
     int i = eye ? 2 : 0;
     const u32 *centre = P3DS_AppBase ? P3DS_AppBase : dirOf(i) ? NULL : src;
     nativeCentre(t, i);
-    if (P3DS_WideStrip[eye]) drawStrips(t, eye, 1, centre);
+    if (P3DS_WideStrip[eye]) { drawStrips(t, eye, 1, centre); capOuter(t, eye); }
     else if (!P3DS_InIntroMovie) drawMargins(i, centre, NULL, 1); /* the intro movie's sides stay dark (wideFillCfg), here too */
 }
 /* run 38: called when leaving the GPU-scaled path (mode 0): wait until citro3d's queue (last transfer + its async

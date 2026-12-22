@@ -579,6 +579,11 @@ static C3D_Tex capTex; static int capOk = -1;
 static int capHave, capShowL, capTag; static u32 capTagB, capTagBd;
 static u32 capRef, capLastH; static unsigned capStable;
 int P3DS_GcCapShown, P3DS_GcCapDx, P3DS_GcCapStripOk; unsigned P3DS_GcCapGen;
+/* gpuscale.c fixedTop (Native wide battles): the screen around the battle's 320x192 drawn from the picture too (2026-12-22, Nathan: "if
+   you can make the wide view stop smearing the edges"). OuterOk: the last left-eye frame showed the picture on BG3 (GPU or CPU frame)
+   and the picture holds the whole screen; OuterTex: what BG3 showed for each eye (capTex, or LIVE's picture); RowX: each band's
+   sideways shift (the right eye's BG3 depth), so the outside lines up with the bands. */
+int P3DS_GcCapOuterOk, P3DS_GcCapOuterLive[2]; C3D_Tex *P3DS_GcCapOuterTex[2]; float P3DS_GcCapRowX[2][24]; extern int P3DS_BaPicFull;
 u32 P3DS_GcCapStrip[64 * 192];
 static unsigned capNArea, capNGame, capNCpu, capNTag, capNRej;
 #define CAP_UP_FLAGS (GX_TRANSFER_FLIP_VERT(1) | GX_TRANSFER_OUT_TILED(1) | GX_TRANSFER_RAW_COPY(0) | \
@@ -653,19 +658,24 @@ extern void P3DS_BaCpuArm(int on, const u8 *bgv, unsigned charb, unsigned mapb, 
 void P3DS_GcCapCpuFrame(const u8 *regs, const u8 *bgv) {
     if (!regs || !bgv) { P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0); return; }
     const u32 dc = rg(regs, 0); const u16 cnt = rh(regs, 0xE);
-    if (!capCand(dc) || !(cnt & 0x80) || (dc & 7) != 0 || !capTrack(regs, bgv, dc)) { P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0); return; }
+    if (!capCand(dc) || !(cnt & 0x80) || (dc & 7) != 0 || !capTrack(regs, bgv, dc)) { P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0); P3DS_GcCapOuterOk = 0; return; }
     const unsigned charb = ((cnt >> 2) & 15) * 0x4000 + ((dc >> 24) & 7) * 0x10000;
     const unsigned mapb = ((cnt >> 8) & 31) * 0x800 + ((dc >> 27) & 7) * 0x10000;
     const unsigned sz = cnt >> 14, w = (sz & 1) ? 64 : 32, h = (sz & 2) ? 64 : 32;
     P3DS_BaCpuArm(1, bgv, charb, mapb, w, h, rh(regs, 0x1C) & 0x1FF, rh(regs, 0x1E) & 0x1FF);
     P3DS_GcCapShown = 1;
+    if (capHave && capOk == 1) {   /* the CPU frame shows the still picture in BG3, unshifted */
+        P3DS_GcCapOuterOk = P3DS_BaPicFull; P3DS_GcCapOuterTex[0] = P3DS_GcCapOuterTex[1] = &capTex; P3DS_GcCapOuterLive[0] = P3DS_GcCapOuterLive[1] = 0;
+        memset(P3DS_GcCapRowX, 0, sizeof P3DS_GcCapRowX); }
 }
 /* BG3 as 24 bands of the battle area picture, DS x -32..288 plus the right eye's BG3 shift (ground plane rows too) */
 static void capBands(void) {
+    P3DS_GcCapOuterTex[fpEye] = capBind ? capBind : &capTex; P3DS_GcCapOuterLive[fpEye] = capBind != NULL; if (!fpEye) P3DS_GcCapOuterOk = P3DS_BaPicFull;
     const int rowOn = P3DS_GcRowSd >= 0 && P3DS_GcRowOn[3] && !P3DS_BaLiveEyeRows();   /* LIVE right eye: the scene carries the ground's depth itself */
     for (int r = 0; r < 24; r++) { if (nq >= MAXQ) { fail = 1; return; }
         const int sy = r * 8;
         const float s = (float)(P3DS_GcCapDx + (rowOn ? P3DS_BattleRowExtra(sy + 4, P3DS_GcRowSd) : 0));
+        P3DS_GcCapRowX[fpEye][r] = s;
         const float x0 = -32.0f + s, x1 = 288.0f + s, y0 = (float)sy, y1 = (float)(sy + 8);
         const float u0 = 40.0f / 512, u1 = 360.0f / 512, v0 = (24.0f + sy) / 256, v1 = (32.0f + sy) / 256;
         GV *v = vb + nq * 6; nq++;
@@ -811,6 +821,7 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
     /* battle_area: capS = BG3 is drawn from the battle area picture; relax1 = a blend P3DS_GcEligible let through only for tag mode */
     const int capC = capCand(dc); int capS = 0;
     if (capC) { if (!fpEye) capShowL = capTrack(regs, bgv, dc); capS = capShowL; } else if (!fpEye && !gcEngineB) capShowL = 0;
+    if (!fpEye && !gcEngineB) P3DS_GcCapOuterOk = 0;   /* capBands sets it again when this frame draws BG3 from the picture */
     capTag = 0; capTagB = (blendB * 255 + 8) >> 4; capTagBd = (bl & 0x2000) ? capTagB : 0;
     const int tagOk = blendA + blendB == 16, relax1 = capC && P3DS_GcBlendOn && rejects3DBlend(regs, dc, (u16)rh(regs, 0x50));
     if (relax1 && !capS) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, 1); if (!fpEye) capNRej++; P3DS_GcCpuUs = (svcGetSystemTick() - t0) / 268; return 0; }

@@ -24,6 +24,8 @@ int P3DS_BattleCamDraw2(int *p);
 void P3DS_BattleCamDrew(void);
 int P3DS_BaCamGrabNow(void);
 void P3DS_BaCamGrabCpu(const u32 *nf, const u32 *strip);
+void P3DS_BaCamTakeNative(const u32 *rb);
+extern int P3DS_BaPicFull;
 const u32 *P3DS_BaBattleStart(void);
 void P3DS_BaBattleEnd(void);
 void PSPNativeMemLog(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); fputc('\n', stderr); }
@@ -137,6 +139,30 @@ int main(int argc, char **argv) {
             P3DS_BaCpuArm(0, 0, 0, 0, 0, 0, 0, 0);
         }
     }
+    /* native wide (2026-12-22, "stop smearing the edges"): the picture keeps the whole 400x240 screen the field picture brought,
+       so the margins outside the battle's 320x192 show the real place; the CPU path above never claims that */
+    if (P3DS_BaPicFull) { fputs("CPU path picture claims the whole screen\n", stderr); return 28; }
+    { static u32 rb[512 * 256];
+      P3DS_BaBattleEnd(); PSPNative_GfxRegisters[0x6C] = 0x1F; PSPNative_GfxRegisters[0x6D] = 0x40; P3DS_BattleAreaNote(0, 2);
+      int held = 0, p[8], grabs = 0;
+      while (P3DS_BattleCamHold()) { if (++held > 12) { fputs("native: camera hold never ended\n", stderr); return 29; }
+          if (P3DS_BattleCamDraw3(p)) P3DS_BattleCamDrew();
+          if (P3DS_BaCamGrabNow()) { grabs++;
+              /* DS (x, y) at rb[(y + 32) * 512 + x + 72]: sky above row 40 (empty), brown ground below; the screen's outer parts blue-grey */
+              for (int sy = 0; sy < 256; sy++) for (int sx = 0; sx < 512; sx++) { const int x = sx - 72, y = sy - 32;
+                  u32 c = 0; if (y >= 40) c = (x < -32 || x >= 288 || y >= 192) ? 0x5060A0FFu : 0x80603CFFu; rb[sy * 512 + sx] = c; }
+              P3DS_BaCamTakeNative(rb); } }
+      const u32 *pic = P3DS_BaBattleStart();
+      if (!pic) { fputs("native: no picture\n", stderr); return 30; }
+      if (!P3DS_BaPicFull) { fputs("native: picture does not claim the whole screen\n", stderr); return 31; }
+      const int pts[4][2] = { { -70, 120 }, { 326, 150 }, { 100, 200 }, { -50, 214 } };
+      for (int k = 0; k < 4; k++) { const u32 c = pic[(pts[k][1] + 24) * 512 + 72 + pts[k][0]];
+          const int r = (int)(c >> 24), g = (int)((c >> 16) & 255), bl = (int)((c >> 8) & 255);
+          if (!(bl > r && bl > g && r > 0x30)) { fprintf(stderr, "native: outer pixel %d,%d is %08x, not the field picture's\n", pts[k][0], pts[k][1], c); return 32; } }
+      { const u32 c = pic[(-20 + 24) * 512 + 72 - 60]; if (((c >> 8) & 255) < (c >> 24)) { fprintf(stderr, "native: top corner %08x is not sky\n", c); return 33; } }
+      fprintf(stderr, "native: whole screen kept (%d shots), outer %08x\n", grabs, pic[(120 + 24) * 512 + 2]);
+      P3DS_BaBattleEnd();
+      if (P3DS_BaPicFull) { fputs("native: whole-screen flag left after the battle\n", stderr); return 34; } }
     /* a transition that does not end black: the camera gives up after 2 frames, not kHoldMax */
     P3DS_BaBattleEnd(); PSPNative_GfxRegisters[0x6C] = 0; PSPNative_GfxRegisters[0x6D] = 0; P3DS_BattleAreaNote(0, 2);
     { int held = 0, p[8]; while (P3DS_BattleCamHold()) { if (++held > 12) break; P3DS_BattleCamDraw3(p); }
