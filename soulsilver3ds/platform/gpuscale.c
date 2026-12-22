@@ -348,10 +348,14 @@ static void fadeNow(int *dir, unsigned *amt) {   /* dir 1 = white, 2 = black; am
         if (!*dir) { *dir = d2; *amt = y; } else if (d2 == *dir) *amt = *amt + y * (16 - *amt) / 16; }
 }
 int P3DS_HazeOn; unsigned P3DS_HazeK, P3DS_HazeB; /* ABGR constants for the combiner */
-static void applyHaze(void) { C3D_TexEnv *e0 = C3D_GetTexEnv(0), *e1 = C3D_GetTexEnv(1); C3D_TexEnvInit(e0); C3D_TexEnvInit(e1);
-        C3D_TexEnvSrc(e0, C3D_RGB, GPU_TEXTURE0, GPU_CONSTANT, 0); C3D_TexEnvFunc(e0, C3D_RGB, GPU_MODULATE); C3D_TexEnvColor(e0, P3DS_HazeK);
+/* 2026-12-22: the settings screen shows the paused game at half brightness behind its box. P3DS_AppBase = that picture without the box
+   (NULL = not in settings): everything drawn around it (scenery, side strips, margins) is halved to match. */
+const u32 *P3DS_AppBase;
+static u32 abgrHalf(u32 c) { return ((c >> 1) & 0x007F7F7Fu) | 0xFF000000u; }
+static void applyHaze(void) { const u32 k = P3DS_HazeOn ? P3DS_HazeK : 0xFFFFFFFFu, b = P3DS_HazeOn ? P3DS_HazeB : 0xFF000000u; C3D_TexEnv *e0 = C3D_GetTexEnv(0), *e1 = C3D_GetTexEnv(1); C3D_TexEnvInit(e0); C3D_TexEnvInit(e1);
+        C3D_TexEnvSrc(e0, C3D_RGB, GPU_TEXTURE0, GPU_CONSTANT, 0); C3D_TexEnvFunc(e0, C3D_RGB, GPU_MODULATE); C3D_TexEnvColor(e0, P3DS_AppBase ? abgrHalf(k) : k);
         C3D_TexEnvSrc(e0, C3D_Alpha, GPU_TEXTURE0, 0, 0); C3D_TexEnvFunc(e0, C3D_Alpha, GPU_REPLACE);
-        C3D_TexEnvSrc(e1, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, 0); C3D_TexEnvFunc(e1, C3D_RGB, GPU_ADD); C3D_TexEnvColor(e1, P3DS_HazeB);
+        C3D_TexEnvSrc(e1, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, 0); C3D_TexEnvFunc(e1, C3D_RGB, GPU_ADD); C3D_TexEnvColor(e1, P3DS_AppBase ? abgrHalf(b) : b);
         C3D_TexEnvSrc(e1, C3D_Alpha, GPU_PREVIOUS, 0, 0); C3D_TexEnvFunc(e1, C3D_Alpha, GPU_REPLACE); }
 
 extern int G3G_NativeEyes, G3G_FieldHold;
@@ -410,16 +414,32 @@ static void nativeField(C3D_RenderTarget *t, int eye, int mid) {
         C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
         C3D_TexEnvColor(env, (dir == 1 ? 0x00ffffff : 0) | ((amt*255/16)<<24));
     }
-    if (P3DS_HazeOn && !amt) applyHaze();
+    const int tint = (P3DS_HazeOn || P3DS_AppBase) && !amt;
+    if (tint) applyHaze();
     fieldBorder();
-    if (P3DS_HazeOn && !amt) tevPlain();
+    if (tint && !P3DS_AppBase) tevPlain();
     if (drawEdges) {
         C3D_TexBind(0, &edgeTex);
         C3D_AlphaTest(true, GPU_GREATER, 0);
         fieldBorder();
         C3D_AlphaTest(false, GPU_ALWAYS, 0);
     }
-    if (amt) tevPlain();
+    if (amt || P3DS_AppBase) tevPlain();
+}
+/* The settings box at the size it has without Native wide (1.25x), over the paused picture. Same place as suiAppTop's box. */
+static void appBox(C3D_RenderTarget *t) {
+    static const float X0 = 12, Y0 = 10, X1 = 244, Y1 = 182;
+    C3D_FrameDrawOn(t);
+    C3D_Mtx proj; Mtx_OrthoTilt(&proj, 0.0f, 400.0f, 240.0f, 0.0f, 1.0f, -1.0f, true);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
+    C3D_TexBind(0, &up[0]);
+    const float x0 = 40 + X0*1.25f, x1 = 40 + X1*1.25f, y0 = Y0*1.25f, y1 = Y1*1.25f;
+    C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
+    C3D_ImmSendAttrib(x0, y0, 0, 0); C3D_ImmSendAttrib(X0/256, Y0/256, 0, 0);
+    C3D_ImmSendAttrib(x0, y1, 0, 0); C3D_ImmSendAttrib(X0/256, Y1/256, 0, 0);
+    C3D_ImmSendAttrib(x1, y0, 0, 0); C3D_ImmSendAttrib(X1/256, Y0/256, 0, 0);
+    C3D_ImmSendAttrib(x1, y1, 0, 0); C3D_ImmSendAttrib(X1/256, Y1/256, 0, 0);
+    C3D_ImmDrawEnd();
 }
 
 /* run 61 wide_haze=1 (default; only while wide-view strips are drawn): a 2D haze/fog layer alpha-blended over the 3D
@@ -450,6 +470,18 @@ static u32 edgeColour(const u32 *p, int count, int step, int strip) {
     if (votes > count / 4) return c;
     return (r/count << 24) | (g/count << 16) | (b/count << 8) | 255u;
 }
+/* 2026-12-22: in a battle the HP boxes run on into the margins, but the Pokemon's platforms are sprites too and their last pixel made a
+   flat bar out to the screen edge. The foe's box is at the top left and yours at the bottom right, so the other two corners take the
+   background's own colour (the strips before any sprite). */
+const u32 *P3DS_BattleStripBg;
+static int stripFadeDir; static unsigned stripFadeAmt;
+static u32 stripFade(u32 c, int dir, unsigned amt) {   /* dir 1 = white, 2 = black; amt 0..16 */
+    unsigned r = c >> 24, g = (c >> 16) & 255, b = (c >> 8) & 255;
+    if (dir == 1) { r += (255 - r) * amt / 16; g += (255 - g) * amt / 16; b += (255 - b) * amt / 16; }
+    else { r -= r * amt / 16; g -= g * amt / 16; b -= b * amt / 16; }
+    return (r << 24) | (g << 16) | (b << 8) | 0xFF;
+}
+static u32 stripHalf(u32 c) { return ((c >> 1) & 0x7F7F7F00u) | 255u; }
 static void marginLine(u32 *dst, int row, int x, u32 c) {
     // 256x8 PICA tiled texture. The top row is memory row 7.
     const int y = 7 - row;
@@ -516,13 +548,19 @@ static int marginPixels(u32 *dst, const u32 *centre, const u32 *strip, int battl
                                  : centre + y*256 + (side ? 240 : 0);
             // Only two clear pixels separate a wide HP box name from the edge.
             int outer = side ? 15 : 0;
-            u32 c = battle && strip && p[outer] == p[outer ^ 1]
+            u32 c;
+            if (battle && strip && P3DS_BattleStripBg && (side ? y < 80 : y >= 72)) {
+                c = stripFade(edgeColour(P3DS_BattleStripBg + y*64 + (side ? 48 : 0), 16, 1, 1), stripFadeDir, stripFadeAmt);
+                if (P3DS_AppBase) c = stripHalf(c);
+            }
+            else c = battle && strip && p[outer] == p[outer ^ 1]
                   ? (p[outer] | 255u) : edgeColour(p, 16, 1, strip != NULL);
             marginLine(dst, side, y, c);
         }
         int y = side ? 191 : 0;
-        u32 c = centre ? edgeColour(centre + y*256, 64, 4, 0)
-                       : edgeColour(strip + y*64, 64, 1, 1);
+        // The last line of a battle picture is the text box, not the ground.
+        u32 c = centre && !(battle && strip && side)
+              ? edgeColour(centre + y*256, 64, 4, 0) : edgeColour(strip + y*64, 64, 1, 1);
         marginLine(dst, 2+side, 0, c);
     }
     return 0;
@@ -536,6 +574,59 @@ static void marginQuad(int x0, int y0, int x1, int y1, int row) {
     C3D_ImmSendAttrib(x1,y0,0,0); C3D_ImmSendAttrib(a,v,0,0);
     C3D_ImmSendAttrib(x1,y1,0,0); C3D_ImmSendAttrib(b,v,0,0);
     C3D_ImmDrawEnd();
+}
+/* 2026-12-22: the Pokedex paper (render3ds.cpp wideTile measures its grid): the margins only have one colour per row, so the upright
+   lines stopped 40 px from the screen edge and nothing was drawn under the picture. DS coordinates; the picture starts at 72,24. */
+int P3DS_PaperOn, P3DS_PaperP = 1, P3DS_PaperQ = 1, P3DS_PaperY0[2];
+unsigned long long P3DS_PaperV, P3DS_PaperH;
+u32 P3DS_PaperLine;
+/* Lines as x0,y0,x1,y1 on the 400x240 screen; returns how many (at most `max`). */
+static int paperLines(short (*out)[4], int max) {
+    const int p = P3DS_PaperP, q = P3DS_PaperQ;
+    const int bottom = P3DS_PaperY0[0] < 192 && P3DS_PaperY0[1] < 192;
+    const int top = !P3DS_PaperY0[0] && !P3DS_PaperY0[1];
+    int n = 0;
+    for (int sx = 0; sx < 400; ++sx) {
+        if (!(P3DS_PaperV >> ((sx - 72 + 64*p) % p) & 1)) continue;
+        const int side = sx < 40 ? 0 : sx >= 360 ? 1 : -1;
+        if (side >= 0 && P3DS_PaperY0[side] < 192) {
+            if (n >= max) return n;
+            out[n][0] = sx; out[n][1] = top ? 0 : 24 + P3DS_PaperY0[side];
+            out[n][2] = sx + 1; out[n++][3] = bottom ? 240 : 216;
+        } else if (side < 0) {
+            for (int k = 0; k < 2; ++k) {
+                if (!(k ? bottom : top)) continue;
+                if (n >= max) return n;
+                out[n][0] = sx; out[n][1] = k ? 216 : 0; out[n][2] = sx + 1; out[n++][3] = k ? 240 : 24;
+            }
+        }
+    }
+    for (int sy = 0; sy < 240; ++sy) {
+        if (sy == 24) sy = 216;
+        if (!(sy < 24 ? top : bottom) || !(P3DS_PaperH >> ((sy - 24 + 64*q) % q) & 1)) continue;
+        if (n >= max) return n;
+        out[n][0] = 0; out[n][1] = sy; out[n][2] = 400; out[n++][3] = sy + 1;
+    }
+    return n;
+}
+static void drawPaper(void) {
+    short l[48][4];
+    const int n = paperLines(l, 48);
+    if (!n) return;
+    u32 c = stripFade(__builtin_bswap32(P3DS_PaperLine), stripFadeDir, stripFadeAmt);
+    if (P3DS_AppBase) c = stripHalf(c);
+    C3D_TexEnv *env = C3D_GetTexEnv(0);
+    C3D_TexEnvInit(env);
+    C3D_TexEnvSrc(env, C3D_Both, GPU_CONSTANT, 0, 0);
+    C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+    C3D_TexEnvColor(env, __builtin_bswap32(c));
+    C3D_ImmDrawBegin(GPU_TRIANGLES);
+    for (int i = 0; i < n; ++i) {
+        static const unsigned char v[6][2] = { {0,1}, {2,1}, {0,3}, {2,1}, {2,3}, {0,3} };
+        for (int k = 0; k < 6; ++k) { C3D_ImmSendAttrib(l[i][v[k][0]], l[i][v[k][1]], 0, 0); C3D_ImmSendAttrib(0, 0, 0, 0); }
+    }
+    C3D_ImmDrawEnd();
+    tevPlain();
 }
 static void drawMargins(int i, const u32 *centre, const u32 *strip, int fresh) {
     int index = stripMid ? (i == 2 ? 4 : 3) : i;
@@ -559,6 +650,7 @@ static void drawMargins(int i, const u32 *centre, const u32 *strip, int fresh) {
     marginQuad(w-gutter,24,w,216,1);
     marginQuad(0,0,w,24,2);
     marginQuad(0,216,w,240,3);
+    if (i != 1 && strip && P3DS_PaperOn) drawPaper();
     if (marginCap[index]) {
         // Rows 4..7 of the margin texture are already in screen order.
         C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
@@ -590,15 +682,15 @@ static void drawStrips(C3D_RenderTarget *t, int eye, int native, const u32 *cent
         if (sLin != src) memcpy(sLin, src, 64 * 192 * sizeof(u32));
     }
     else if (fAmt >= 16) { const u32 c = fDir == 1 ? 0xFFFFFFFFu : 0x000000FFu; for (unsigned i = 0; i < 64 * 192; i++) sLin[i] = c; }
-    else for (unsigned i = 0; i < 64 * 192; i++) { u32 c = src[i]; unsigned r = c >> 24, g = (c >> 16) & 255, b = (c >> 8) & 255;
-        if (fDir == 1) { r += (255 - r) * fAmt / 16; g += (255 - g) * fAmt / 16; b += (255 - b) * fAmt / 16; } else { r -= r * fAmt / 16; g -= g * fAmt / 16; b -= b * fAmt / 16; }
-        sLin[i] = (r << 24) | (g << 16) | (b << 8) | 0xFF; }
+    else for (unsigned i = 0; i < 64 * 192; i++) sLin[i] = stripFade(src[i], fDir, fAmt);
     { extern u32 P3DS_WeatherObj[]; extern int P3DS_WeatherOn; if (P3DS_WeatherOn && !fAmt) for (unsigned i = 0; i < 64 * 192; i++) if (P3DS_WeatherObj[i]) sLin[i] = P3DS_WeatherObj[i]; } /* run 70 wide_weather */
+    if (P3DS_AppBase && !(P3DS_HazeOn && !fAmt)) for (unsigned i = 0; i < 64 * 192; i++) sLin[i] = stripHalf(sLin[i]); /* with haze: applyHaze halves */
     P3DS_DcFlush(sLin, 64 * 192 * 4);
     C3D_SyncDisplayTransfer(sLin, GX_BUFFER_DIM(64, 256), sTx->data, GX_BUFFER_DIM(64, 256), TEX_FLAGS);
     C3D_FrameDrawOn(t);
     C3D_Mtx proj; Mtx_OrthoTilt(&proj, 0.0f, 400.0f, 240.0f, 0.0f, 1.0f, -1.0f, true);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
+    stripFadeDir = fDir; stripFadeAmt = fAmt;
     if (native) drawMargins(eye ? 2 : 0, centre, sLin, 1);
     C3D_TexSetFilter(sTx, native ? GPU_NEAREST : GPU_LINEAR, native ? GPU_NEAREST : GPU_LINEAR);
     C3D_TexBind(0, sTx);
@@ -621,7 +713,7 @@ static void drawStrips(C3D_RenderTarget *t, int eye, int native, const u32 *cent
 static void strips(C3D_RenderTarget *t, int eye) { drawStrips(t, eye, 0, NULL); }
 static void fixedTop(C3D_RenderTarget *t, int eye, const u32 *src) {
     int i = eye ? 2 : 0;
-    const u32 *centre = dirOf(i) ? NULL : src;
+    const u32 *centre = P3DS_AppBase ? P3DS_AppBase : dirOf(i) ? NULL : src;
     nativeCentre(t, i);
     if (P3DS_WideStrip[eye]) drawStrips(t, eye, 1, centre);
     else drawMargins(i, centre, NULL, 1);
@@ -1230,7 +1322,7 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
         f60MidUs = (unsigned)((svcGetSystemTick() - tm) / 268); }
     C3D_RenderTarget *const tT = f60 ? tgtTopB : tgtTop, *const tTR = f60 ? tgtTopRB : tgtTopR;
     P3DS_Crumb("gp-prescale", 0); const u64 tDr0 = svcGetSystemTick();
-    if (!fixed && !showNative) { prescale(0); if (st) prescale(2); }
+    if ((!fixed && !showNative) || P3DS_AppBase) { prescale(0); if (st) prescale(2); }
     if (drawBottom && botFresh) { prescale(1); botValid = 1; }
     { static unsigned n; if (++n % 600 == 0) { PSPNativeMemLog("[3DS] present_skipbot: skipped bottom upload %u of 600", botSkips); botSkips = 0; } }
     /* run 33: mode 2 (fill) zoom from config gpuscale_zoom (1.25..1.5625, default 1.40625 = 360x270: 20px bars, 15 rows
@@ -1254,6 +1346,7 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
         if (st) { if (mode == 2) quad(tTR, 400.0f, 2, fx, fy, fx + fw, fy + fh); else { quad(tTR, 400.0f, 2, 40, 0, 360, 240); const u64 a = svcGetSystemTick(); strips(tTR, 1); stT += svcGetSystemTick() - a; } }
         if (mode == 2) { topTxDraw(tT, fx, fy, fw, fh); if (st) topTxDraw(tTR, fx, fy, fw, fh); } else { topTxDraw(tT, 40, 0, 320, 240); if (st) topTxDraw(tTR, 40, 0, 320, 240); }
     }
+    if (P3DS_AppBase && (fixed || showNative)) { appBox(tT); if (st) appBox(tTR); }
     if (P3DS_TopOvOn) { P3DS_TopOvOn = 0; topOvDraw(tT); if (st) topOvDraw(tTR); }
     if (P3DS_TopOv2On) {
         P3DS_TopOv2On = 0; topOv2Draw(tT); if (st) topOv2Draw(tTR); }

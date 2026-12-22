@@ -287,10 +287,13 @@ fixed = r"""
 #include <stddef.h>
 typedef uint32_t u32;
 static int P3DS_NativeBottom, upFmt16, mode = 1;
+static const u32 *P3DS_AppBase, *P3DS_BattleStripBg;
+static int stripFadeDir; static unsigned stripFadeAmt;
+static u32 stripHalf(u32 c) { return ((c >> 1) & 0x7F7F7F00u) | 255u; }
 static int P3DS_ScaleMode(void) { return mode; }
 """ + function(render, 'static int nativeScreenMask(') + '\n' + function(main, 'int P3DS_MapTouch(') + '\n' + '\n'.join(
     function(scale, sig) for sig in ('static u32 edgeColour(', 'static void marginLine(',
-                                     'static u32 panelColour(', 'static int battlePanel(', 'static int battleCap(',
+                                     'static u32 stripFade(', 'static u32 panelColour(', 'static int battlePanel(', 'static int battleCap(',
                                      'static int marginPixels(', 'static unsigned cadenceSample(')
 ) + r"""
 static u32 readTile(const u32 *p, int x, int row) {

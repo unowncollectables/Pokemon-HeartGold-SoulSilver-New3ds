@@ -463,6 +463,9 @@ static void blitScaled(u8 *fb, unsigned fbw, const u32 *src, unsigned W, unsigne
 extern "C" int P3DS_ScaleMode(void);
 extern "C" int P3DS_GpuInit(void);
 extern "C" void P3DS_GpuPresent(const u32*,const u32*,int,int,const u32*,int nativeField=0,int fixedScreens=0);
+extern "C" const u32*P3DS_AppBase;
+/* How the last game frame filled the top screen: the settings and online screens keep the same picture behind them (Native wide). */
+static int gTopField,gTopFixed;
 /* Stereo (slider): the 3D layer (NativeFrame) is shifted per eye before compositing engine A, so the 3D scene
    sits behind the screen while 2D BG/OBJ stay at screen depth. Left eye: 3D content moved left by d. */
 /* Debug: hold L+R and press X to dump the 3D layer and both composited screens as BMPs to sdmc:/3ds/soulsilver3ds/. */
@@ -1025,12 +1028,16 @@ static void wideFill(const u32*C){static bool clampOn[2];static const char*lastN
    8 edge pixels match that background, the strip shows the background (panels such as the text box just end at the
    edge); otherwise, if one colour fills >= 75% of the row (the red header band), the strip continues that colour;
    otherwise the background. Recomputed only when the picture changes. */
-static u32 wtBuf[64*192];static void wideTile(const u32*C){
+/* 2026-12-22: the grid paper goes on through the Native wide margins too (gpuscale.c paperLines). Line phases are DS x mod P / y mod Q;
+   Y0 = the first row from which everything below is paper on that side. */
+extern "C" {extern int P3DS_InWideKind,P3DS_PaperOn,P3DS_PaperP,P3DS_PaperQ,P3DS_PaperY0[2];extern unsigned long long P3DS_PaperV,P3DS_PaperH;extern u32 P3DS_PaperLine;}
+static u32 wtBuf[64*192];static int wtPaper;static void wideTile(const u32*C){P3DS_PaperOn=wtPaper;
  {static u32 lastH=1;u32 h=2166136261u;for(int k=0;k<256*192;k+=7)h=(h^C[k])*16777619u;if(h==lastH){memcpy(P3DS_WideFillBuf,wtBuf,sizeof wtBuf);return;}lastH=h;}
- enum{NT=9};u32 tc[NT];int nt=0;
+ P3DS_PaperOn=wtPaper=0;
+ enum{NT=12};u32 tc[NT];int nt=0;
  {static u32 col[96];static unsigned n[96];int k=0;for(int i=0;i<256*192;i+=3){const u32 c=C[i]&0xFFFFFF;int j=0;while(j<k&&col[j]!=c)j++;if(j<k)n[j]++;else if(k<96){col[k]=c;n[k]=1;k++;}}
   for(;nt<NT;nt++){int b=-1;for(int j=0;j<k;j++)if(n[j]&&(b<0||n[j]>n[b]))b=j;if(b<0)break;tc[nt]=col[b];n[b]=0;}}
- if(!nt)return;const u32 dom=tc[0];
+ if(!nt)return;u32 dom=tc[0];
  static u16 cp[NT][256],rp[NT][192];memset(cp,0,sizeof cp);memset(rp,0,sizeof rp);
  for(int y=0;y<192;y++)for(int x=0;x<256;x++){const u32 c=C[y*256+x]&0xFFFFFF;for(int k=1;k<nt;k++)if(c==tc[k]){cp[k][x]++;rp[k][y]++;break;}}
  /* evenly spaced isolated peaks of one colour = grid lines; returns the spacing and the line phases */
@@ -1040,14 +1047,25 @@ static u32 wtBuf[64*192];static void wideTile(const u32*C){
   int d=999;for(int i=1;i<nx;i++)if(px[i]-px[i-1]>=4&&px[i]-px[i-1]<d)d=px[i]-px[i-1];if(d>64)continue;bool ok=true;for(int i=1;i<nx;i++)ok&=(px[i]-px[i-1])%d==0;if(!ok||nx<=bestN)continue;
   bestN=nx;lineC=tc[k];P=d;vph=0;for(int i=0;i<nx;i++)vph|=1ull<<(px[i]%d);
   Q=1;hph=0;if(ny>=2){int e=999;for(int i=1;i<ny;i++)if(py[i]-py[i-1]>=4&&py[i]-py[i-1]<e)e=py[i]-py[i-1];bool o2=e<=64;for(int i=1;i<ny&&o2;i++)o2=(py[i]-py[i-1])%e==0;if(o2){Q=e;for(int i=0;i<ny;i++)hph|=1ull<<(py[i]%e);}}}
+ /* A page whose panels hide most of the grid (AREA: one free line) shows too few lines to measure. Every Pokedex page has the same paper:
+    lines every 40 px, at x 27 and y 4. Accept it when a colour sits on those lines and almost nowhere else (full-width bands aside). */
+ if(!bestN&&P3DS_InWideKind==2)for(int k=1;k<nt&&!bestN;k++){int hit=0,all=0;
+  for(int y=0;y<192;y++){if(rp[k][y]>=128)continue;all+=rp[k][y];if(y%40==4)hit+=rp[k][y];else for(int x=27;x<256;x+=40)hit+=(C[y*256+x]&0xFFFFFF)==tc[k];}
+  if(hit>=100&&hit*10>=all*7){bestN=1;lineC=tc[k];P=Q=40;vph=1ull<<27;hph=1ull<<4;}}
+ /* the paper is what lies beside its upright lines, even when a big panel (a map) has more pixels of one colour */
+ if(P>1){u32 v=dom;int n=0;for(int y=0;y<192;y++)for(int x=1;x<255;x++)if(((vph>>(x%P))&1)&&(C[y*256+x]&0xFFFFFF)==lineC)for(int d=-1;d<2;d+=2){const u32 c=C[y*256+x+d]&0xFFFFFF;if(c==lineC)continue;if(!n)v=c;n+=c==v?1:-1;}dom=v;}
  {static int lp=-1,lq=-1;if(P!=lp||Q!=lq){lp=P;lq=Q;PSPNativeMemLog("[WIDE] tiled strips: grid %d x %d (line colour %06x, background %06x)",P,Q,(unsigned)lineC,(unsigned)dom);}}
  auto bg=[&](int x,int y)->u32{const int fx=((x%P)+P)%P,fy=((y%Q)+Q)%Q;return (P>1&&((vph>>fx)&1))||(Q>1&&((hph>>fy)&1))?lineC:dom;};
+ int paper0[2]={0,0};
  for(int y=0;y<192;y++){const u32*r=C+y*256;
   u32 rm=0;unsigned rn=0;{u32 col[24];unsigned n[24];int k=0;for(int x=0;x<256;x++){const u32 c=r[x]&0xFFFFFF;int j=0;while(j<k&&col[j]!=c)j++;if(j<k)n[j]++;else if(k<24){col[k]=c;n[k]=1;k++;}}for(int j=0;j<k;j++)if(n[j]>rn){rn=n[j];rm=col[j];}}
-  for(int side=0;side<2;side++){int ok=0;for(int i=0;i<8;i++){const int x=side?248+i:i;ok+=(r[x]&0xFFFFFF)==bg(x,y);}
-   bool end=true;for(int i=0;i<4;i++){const u32 c=r[side?252+i:i]&0xFFFFFF;end&=c!=dom&&c!=lineC;} /* the band itself reaches the edge (no background beyond a panel) */
-   const bool row=ok<6&&rn*4>=256*3&&rm!=dom&&end; /* a panel on the background colour: background */
-   for(int i=0;i<32;i++){const int x=side?256+i:-32+i;const u32 c=row?rm:bg(x,y);wtBuf[y*64+side*32+i]=((c&255)<<24)|(((c>>8)&255)<<16)|(((c>>16)&255)<<8)|0xFF;}}}
+  const u32 e0=r[0]&0xFFFFFF;const bool band=e0!=dom&&e0!=bg(0,y)&&(r[1]&0xFFFFFF)==e0&&(r[254]&0xFFFFFF)==e0&&(r[255]&0xFFFFFF)==e0; /* one colour at both ends: a full-width band (a header's edge or shadow) */
+  for(int side=0;side<2;side++){
+   bool end=true;for(int i=0;i<2;i++){const u32 c=r[side?254+i:i]&0xFFFFFF;end&=c!=dom&&c!=lineC;} /* the band itself reaches the edge (no background beyond a panel) */
+   const bool row=rn*4>=256*3&&rm!=dom&&end; /* a panel on the background colour: background */
+   if(row||band)paper0[side]=y+1;
+   for(int i=0;i<32;i++){const int x=side?256+i:-32+i;const u32 c=row?rm:band?e0:bg(x,y);wtBuf[y*64+side*32+i]=((c&255)<<24)|(((c>>8)&255)<<16)|(((c>>16)&255)<<8)|0xFF;}}}
+ if(P>1&&Q>1&&P<=64&&Q<=64){P3DS_PaperP=P;P3DS_PaperQ=Q;P3DS_PaperV=vph;P3DS_PaperH=hph;P3DS_PaperLine=lineC;P3DS_PaperY0[0]=paper0[0];P3DS_PaperY0[1]=paper0[1];P3DS_PaperOn=wtPaper=1;}
  memcpy(P3DS_WideFillBuf,wtBuf,sizeof wtBuf);}
 /* ss3ds: default 0. SoulSilver's intro movie, summary screens and title put panels and 3D at the screen edges, so
    the continued background strips showed cut-off panels and mismatched pieces; outside the overworld the DS picture
@@ -1093,6 +1111,8 @@ static int wideScreensV=-1;static int wideScreensCfg(){if(wideScreensV<0){wideSc
    WC_ComposeObjStrips, only the lines they cover) are drawn on top of them. Needs wide view + 1.25x scale. */
 static int wideBoxV=-1;static int wideBoxCfg(){if(wideBoxV<0){wideBoxV=P3DS_CfgInt("wide_boxes",0)!=0;PSPNativeMemLog("[WIDE] wide_boxes=%d (Platinum-style HP boxes at the screen edges)",wideBoxV);}return wideBoxV;}
 extern "C" int P3DS_WideBoxExtra(void){static int lg=-1;const int e=(wideBoxCfg()&&wideCfg>0&&P3DS_ScaleMode()==1)?32:0;if(e!=lg){lg=e;PSPNativeMemLog("[WIDE] HP box offset for new battles: %d px (wide_boxes=%d wide=%d scale=%d)",e,wideBoxV,wideCfg,P3DS_ScaleMode());}return e;}
+extern "C" const u32*P3DS_BattleStripBg; /* gpuscale.c: the strips without the sprites drawn over them */
+static void battleGround(int);
 static int wnOverlayDirty; /* the HP-box overlay drew into P3DS_WideFillBuf last frame: wideNative must redraw (a reused strip kept the old sprite pixels stuck on the side) */
 static void wideBoxOverlay(){wnOverlayDirty=0;static WcPlan plan;static u32 st[64*192];static unsigned nF,nL,nPx;
  const u8*R=(const u8*)PSPNative_GfxRegisters;
@@ -1263,8 +1283,21 @@ static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static
   for(int xi=0;xi<32;xi++){wnUnres[y*64+side*32+xi]=!(done&(1u<<xi));if(!(done&(1u<<xi))){o[xi]=bd;lay[xi]=5;}}
   if(bEff){for(int xi=0;xi<32;xi++)if(bc&(1u<<lay[xi])){u32 c=o[xi];unsigned r=c>>24,g=(c>>16)&255,b=(c>>8)&255;
     if(bEff==2){r+=(255-r)*bY/16;g+=(255-g)*bY/16;b+=(255-b)*bY/16;}else{r-=r*bY/16;g-=g*bY/16;b-=b*bY/16;}o[xi]=(r<<24)|(g<<16)|(b<<8)|0xFF;}}}
+ if(P3DS_InBattle&&no&&!capW)battleGround(order[no-1]);
  memcpy(wnClean,P3DS_WideFillBuf,sizeof wnClean);wnCleanOk=1;
  wnUs+=(unsigned)((svcGetSystemTick()-t0)/CPU_TICKS_PER_USEC);if(++wnN==600){PSPNativeMemLog("[WIDE] wide_menus avg %u us/frame | layers in strips 0:%u 1:%u 2:%u 3:%u 4:%u",wnUs/600,wnLay[0],wnLay[1],wnLay[2],wnLay[3],wnLay[4]);wnUs=wnN=0;memset(wnLay,0,sizeof wnLay);}
+}
+/* 2026-12-22: the game's battle art (BG3) stops at DS line 160, behind the text box. Beside the box nothing covered the lines below,
+   so both sides (and the band under the picture in Native wide) were black. Carry the last ground lines down in one flat colour, the
+   same on both sides. Only while another layer (the text box) covers the end of the picture: with no box the centre is black there too. */
+static void battleGround(int art){
+ int y0=192;while(y0>0){bool open=true;for(int x=0;x<64&&open;x++)open=wnUnres[(y0-1)*64+x]!=0;if(!open)break;y0--;}
+ if(y0<144||y0>=192)return;
+ for(int side=0;side<2;side++){u16 c;const int l=edgeBgTop(176,side,4,&c);if(l<0||l==art)return;}
+ unsigned r=0,g=0,b=0;const u32*src=P3DS_WideFillBuf+(y0-4)*64;
+ for(int i=0;i<4*64;i++){r+=src[i]>>24;g+=(src[i]>>16)&255;b+=(src[i]>>8)&255;}
+ const u32 c=((r/256)<<24)|((g/256)<<16)|((b/256)<<8)|255u;
+ for(int i=y0*64;i<192*64;i++)P3DS_WideFillBuf[i]=c;
 }
 /* run 57 stereo_strength (menu "3D STRENGTH"): 0 = 1x (original, 6 DS px per eye at full slider), 1 = 1.5x, 2 = 2x.
    Scales the per-vertex parallax of the whole 3D world (overworld billboards/NPCs are 3D, so they follow) and the
@@ -2254,7 +2287,7 @@ static void runOnlineSettings(const u32 *top, int mode, bool gpu)
         extern int P3DS_GpuBotSame;
         P3DS_GpuBotSame = 0;
         if (mode && gpu) {
-            P3DS_GpuPresent(top, bottom, mode, true, nullptr);
+            P3DS_GpuPresent(top, bottom, mode, true, nullptr, gTopField, gTopFixed);
         } else {
             present(GFX_TOP, 400, top, 0);
             present(GFX_BOTTOM, 320, bottom, 0);
@@ -2311,7 +2344,7 @@ static void runApp(const u32*top,int mode,bool gpu){
   suiAppBottom(bimg,kSuiText,kTabNm,NT,tab,cells,cnt,ltop);
   if(txApp&&appTx){btxEnd(*gBtx,*appTx);if(appTx->gen!=txShownGen||txShownL!=appTx)btxLog("settings",appTx);btxShow(appTx);}else{if(gBtx)gBtx->on=false;P3DS_TxOn=0;}
   {extern int P3DS_GpuBotSame;P3DS_GpuBotSame=0;}
-  if(mode&&gpu)P3DS_GpuPresent(img,bimg,mode,true,nullptr);
+  if(mode&&gpu){P3DS_AppBase=base;P3DS_GpuPresent(img,bimg,mode,true,nullptr,gTopField,gTopFixed);P3DS_AppBase=nullptr;}
   else{P3DS_PresentDeferSettle();present(GFX_TOP,400,img,0);present(GFX_BOTTOM,320,bimg,0);gfxFlushBuffers();gfxSwapBuffers();}
   gspWaitForVBlank();
   if(menuAudioCfg()){static u64 mt;u64 nw=svcGetSystemTick();unsigned us=mt&&nw>mt?(unsigned)((nw-mt)/CPU_TICKS_PER_USEC):16667;mt=nw;if(us>66666)us=16667;PSPNativeSoundAdvance(us);}
@@ -2865,7 +2898,7 @@ static int PresentFrame(bool){
  /* run 54 wide_fx: before the save box / toast / fps overlay are drawn onto the centre */
  const bool titleCleanActive=titleCleanCfg()&&P3DS_InTitle;
  static bool fillReady;fillReady=false;
- static bool wnReady;wnReady=false;
+ static bool wnReady;wnReady=false;P3DS_BattleStripBg=nullptr;P3DS_PaperOn=0;
  {static bool wbPrev;const bool wbNow=wideCfg>0&&P3DS_ScaleMode()==1&&P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg());if(wbNow&&!wbPrev)PSPNativeMemLog("[WIDE] battle entered (wide_battle=1, wide native pass)");wbPrev=wbNow;}
  /* wide_layouts (2026-11-12): a screen whose game code gave layout parts (NitroPort_WideScreenParts, wideapi.c) for the engine
     on the top screen is drawn again 320 wide by widecomp (Platinum's wide layout engine): panels at their wide positions,
@@ -2892,7 +2925,7 @@ static int PresentFrame(bool){
     and cut-off grass on the other); its sides stay dark as Nathan chose on 2026-11-18 */
  const bool namingNow=P3DS_WideScreenName&&!strcmp(P3DS_WideScreenName,"naming");
  if(wlDone){wnReady=true;gWlDone=1;}else
- if(wideCfg>0&&!namingNow&&!P3DS_InIntroMovie&&P3DS_ScaleMode()==1&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&(P3DS_WideMenusCfg()||(P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg()))||(P3DS_InWideMenu&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(G3G_Wide&&(G3G_StripValid>=1||G3G_NativeEyes)&&P3DS_InField)&&(power&0x8000)&&engineA.Enabled){wideNative();wnReady=true;if(P3DS_InBattle&&wideBoxCfg())wideBoxOverlay();
+ if(wideCfg>0&&!namingNow&&!P3DS_InIntroMovie&&P3DS_ScaleMode()==1&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&(P3DS_WideMenusCfg()||(P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg()))||(P3DS_InWideMenu&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(G3G_Wide&&(G3G_StripValid>=1||G3G_NativeEyes)&&P3DS_InField)&&(power&0x8000)&&engineA.Enabled){wideNative();wnReady=true;if(P3DS_InBattle&&wideBoxCfg()){wideBoxOverlay();if(wnCleanOk)P3DS_BattleStripBg=wnClean;}
   /* 2026-11-05 (Nathan: the whole game wide): strip pixels no repeating layer reached (title, intro, plain menu screens) were
      backdrop, i.e. black bars; with edge fill on they take the mirrored, softened picture edge instead (wideFill) */
   if(!P3DS_InBattle&&P3DS_InWideKind==0&&wideFillCfg()){int un=0;for(int i=0;i<64*192;i++)un+=wnUnres[i];
@@ -3566,6 +3599,7 @@ static int PresentFrame(bool){
   const bool portBottom=bmShow||heldMenu||cyShow||P3DS_PanelPartyOn||P3DS_PanelPartyWant||
       P3DS_MenuOpen||P3DS_TxOn||P3DS_PnOn;
   const int fixedScreens=nativeScreenMask(nativeMode,wideCfg,mode,showNative,bottom1xCfg(),portBottom);
+  gTopField=showNative?2:0;gTopFixed=fixedScreens&1; /* 2 = the same field, no new one was drawn */
   {const u64 tp=svcGetSystemTick();P3DS_GpuPresent(stereo?eyeL:top,bot,mode,!P3DS_ConsoleOnBottom(),stereo?eyeR:nullptr,showNative,fixedScreens);P3DS_GtScreensNow=0;pfT[PF_PRESENT]+=svcGetSystemTick()-tp;pfU[PU_PB]+=P3DS_GpBeginUs;pfU[PU_PT]+=P3DS_GpTearUs;presentFenceIdleUs=P3DS_GpFenceIdleUs;pfU[PU_PE]+=P3DS_GpEndUs;pfU[PU_UP]+=P3DS_GpUpUs;pfU[PU_DR]+=P3DS_GpDrawUs;pfU[PU_ST]+=P3DS_GpStripUs;}}
  else{P3DS_PresentDeferSettle();topTouch();present(GFX_TOP,400,top,0);if(!P3DS_ConsoleOnBottom())present(GFX_BOTTOM,320,bot,0);gfxFlushBuffers();gfxSwapBuffers();}
  P3DS_GameFramePresented();
