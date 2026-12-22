@@ -227,7 +227,7 @@ static int shotDropped, shotFirst, sideShots;   /* sideShots: shots that brought
 static int bmpPending;               /* the first picture since start-up waits in camPic to be saved at the battle's end */
 /* LIVE: liveOn = recording this hold; liveReady = a scene was kept for this battle; the camera move runs kLiveMs from the first
    battle frame that is not fully black */
-static int liveOn, liveReady, liveDone, liveFrames; static unsigned liveT0; static float liveS, liveCot, liveA;
+static int liveOn, liveReady, liveDone, liveFrames; static unsigned liveT0; static float liveS, liveCot, liveA, liveB;
 static void liveStop(void) { if (liveOn && !liveReady) G3G_LiveRecord(0); liveOn = 0; }   /* no picture after all: stop recording */
 static int blackNow(void) {
     const unsigned mb = *(const unsigned short *)(PSPNative_GfxRegisters + 0x6C), m = mb >> 14;
@@ -451,7 +451,8 @@ static void camDone(const char *how, unsigned px3d) {
         if (empty) liveStop();
         else { const float n = (float)camNear(), f = (float)(q->far < kFarMax ? q->far : kFarMax); char why[160];
             liveA = (f + n) / (n - f); liveCot = 1.0f / tanf(q->fov * 6.2831853f / 65536.0f);
-            const int tris = G3G_LiveLatch(liveA, 2.0f * f * n / (n - f), &liveS, why, sizeof why);
+            liveB = 2.0f * f * n / (n - f);
+            const int tris = G3G_LiveLatch(liveA, liveB, &liveS, why, sizeof why);
             liveReady = tris > 0; liveOn = 0;
             if (!liveReady) PSPNativeMemLog("[BATTLEBG] live: not kept (%s): the still picture for this battle", why); } }
     if (empty) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (%u pixels drawn): the game's own background for this battle", px3d);
@@ -578,23 +579,32 @@ void P3DS_BaBattleEnd(void) {
     if (liveReady || liveOn) { if (liveReady) PSPNativeMemLog("[BATTLEBG] live: scene drawn on %d frames this battle", liveFrames); G3G_LiveFree(); } liveReady = liveOn = 0; platOn = 0; picShown = 0; free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camWantFinal = 0; noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = camEmpty = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
 
 /* ---------------------------------------------------------------- LIVE: the kept scene in battle (gpucomp.c, each composed frame)
-   The camera move: it starts kLiveBack field units further back and kLiveUp higher, with a slightly wider view (kLiveZoom), and
-   eases into the picture's own pose over kLiveMs from the first battle frame that is not fully black; the last quarter fades the
-   scene into the still picture underneath (same pose: the haze and softening come back), and from then on the still picture is
-   shown as in CAMERA. base = capTex (gpucomp.c). NULL = show the still picture. */
-enum { kLiveMs = 1100 };
-static const float kLiveBack = 28.0f, kLiveUp = 12.0f, kLiveZoom = 0.90f;
+   The opening move: the camera starts kLiveBack field units further back and kLiveUp higher, with a slightly wider view
+   (kLiveZoom), and eases into the picture's own pose over kLiveMs from the first battle frame that is not fully black. After that
+   the scene stays live for the whole battle with a slow sway: the camera drifts kSwayL units to the side and back over kSwayMs,
+   turning so the ground about kPivot units ahead (where the foe's platform stands) stays put, and bobs kSwayH up and down. Near and
+   far things move against each other, which a still picture cannot do. Kept small: the platforms are the game's and do not move,
+   and frames the CPU draws (window effects) show the still picture. base = capTex (gpucomp.c), drawn first underneath. NULL =
+   show the still picture. 2026-12-22. */
+enum { kLiveMs = 1100, kSwayMs = 9000 };
+static const float kLiveBack = 28.0f, kLiveUp = 12.0f, kLiveZoom = 0.90f, kSwayL = 1.2f, kSwayH = 0.4f, kPivot = 80.0f, kAspect = 1.3333f;
+static unsigned liveLastLog;
 void *P3DS_BaLiveFrame(void *base) {
-    if (!liveReady || liveDone || !picShown || !G3G_LiveKept()) return NULL;
+    if (!liveReady || !picShown || !G3G_LiveKept()) return NULL;
     const unsigned now = msNow();
-    float t = 0;
-    if (!liveT0) { if (!blackNow()) { liveT0 = now ? now : 1; PSPNativeMemLog("[BATTLEBG] live: camera move started"); } }
-    else t = (float)(now - liveT0) / (float)kLiveMs;
-    if (t >= 1.0f) { liveDone = 1; PSPNativeMemLog("[BATTLEBG] live: camera move done after %d frames: the still picture from here", liveFrames); return NULL; }
-    const float u = 1.0f - t, e = u * u * u;   /* what is left of the move (ease out) */
-    const float p[7] = { liveS, liveCot, liveA, -kLiveBack * e, kLiveUp * e, 1.0f - (1.0f - kLiveZoom) * e, t < 0.75f ? 1.0f : 1.0f - (t - 0.75f) / 0.25f };
+    float t = 0, ts = 0;
+    if (!liveT0) { if (!blackNow()) { liveT0 = now ? now : 1; liveLastLog = now; PSPNativeMemLog("[BATTLEBG] live: camera move started"); } }
+    else { t = (float)(now - liveT0) / (float)kLiveMs; ts = (float)(now - liveT0) / (float)kSwayMs; }
+    if (t >= 1.0f && !liveDone) { liveDone = 1; PSPNativeMemLog("[BATTLEBG] live: camera move done after %d frames; the place stays live for the battle", liveFrames); }
+    const float u = t < 1.0f ? 1.0f - t : 0.0f, e = u * u * u;   /* what is left of the opening move (ease out) */
+    const float sw = sinf(ts * 6.2831853f), sw2 = sinf(ts * 2.0f * 6.2831853f + 1.0f);
+    const float ramp = t < 1.0f ? 0.0f : t < 2.0f ? t - 1.0f : 1.0f;   /* the sway fades in after the opening move */
+    const float lat = kSwayL * sw * ramp, yaw = -atanf(lat / kPivot);
+    const float p[11] = { liveS, liveCot, liveA, -kLiveBack * e, kLiveUp * e + kSwayH * sw2 * ramp, 1.0f - (1.0f - kLiveZoom) * e, 1.0f,
+                          lat, yaw, kAspect, liveB };
     void *r = G3G_LiveRender(base, p);
     if (r) liveFrames++;
+    if (liveDone && now - liveLastLog > 30000) { liveLastLog = now; PSPNativeMemLog("[BATTLEBG] live: still drawing (%d frames so far)", liveFrames); }
     return r;
 }
 

@@ -1681,7 +1681,7 @@ int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN) {
         C3D_Tex *n = NULL; for (unsigned j = 0; j < ktexN; j += 2) if (ktex[j] == t) { n = ktex[j + 1]; break; }
         if (!n) { n = (C3D_Tex *)malloc(sizeof *n);
             if (!n || !t->data || !C3D_TexInit(n, t->width, t->height, t->fmt)) { free(n); snprintf(why, whyN, "no memory for a %ux%u texture", t->width, t->height); lvDropRec(); G3G_LiveFree(); return 0; }
-            memcpy(n->data, t->data, t->size); P3DS_DcFlush(n->data, t->size); C3D_TexSetFilter(n, GPU_NEAREST, GPU_NEAREST);
+            memcpy(n->data, t->data, t->size); P3DS_DcFlush(n->data, t->size); C3D_TexSetFilter(n, GPU_LINEAR, GPU_LINEAR);   /* smoother far ground than the DS's nearest texels */
             bytes += t->size; ktex[ktexN++] = t; ktex[ktexN++] = n; }
         kb[i].tex = n; }
     lvDropRec();
@@ -1703,7 +1703,8 @@ void G3G_LiveFree(void) { lvDropRec(); if (kv || ktexN || liveTexOk) lvFreeWant 
 void G3G_LiveFreeWaited(void) { if (lvFreeWant) lvFreeNow(); }   /* called right after a C3D_FrameBegin that waited for the GPU */
 int G3G_LiveKept(void) { return kv != NULL && kvN > 0 && !lvFreeWant; }
 /* gpucomp.c, inside its frame (after its C3D_FrameBegin): the kept scene from the moved camera over base (the battle area picture,
-   same layout). p: [0] s, [1] cot of the half view, [2] A, [3] d forward, [4] h up (field units), [5] zoom, [6] fade (1 opaque).
+   same layout). p: [0] s, [1] cot of the half view, [2] A, [3] d forward, [4] h up, [7] l right (field units), [8] yaw (radians,
+   + = turns right), [9] the view's aspect (only scales how far l looks), [5] zoom, [6] fade (1 opaque), [10] B.
    Returns the texture to draw as BG3, or NULL (the caller keeps the still picture). */
 C3D_Tex *G3G_LiveRender(C3D_Tex *base, const float *p) {
     if (!G3G_LiveKept() || ok != 1 || !base) return NULL;
@@ -1713,8 +1714,11 @@ C3D_Tex *G3G_LiveRender(C3D_Tex *base, const float *p) {
         liveTgt = C3D_RenderTargetCreateFromTex(&liveTex, GPU_TEXFACE_2D, 0, GPU_RB_DEPTH16);
         if (!liveTgt) { C3D_TexDelete(&liveTex); liveTexOk = -1; PSPNativeMemLog("[BATTLEBG] live: no VRAM for the depth buffer (free %lu): the still picture", (unsigned long)vramSpaceFree()); return NULL; }
         C3D_TexSetFilter(&liveTex, GPU_NEAREST, GPU_NEAREST); C3D_TexSetWrap(&liveTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
-        liveTexOk = 1; PSPNativeMemLog("[BATTLEBG] live: picture target ready (512x256 RGB565 + depth 16, VRAM free %lu)", (unsigned long)vramSpaceFree()); }
+        liveTexOk = 1; PSPNativeMemLog("[BATTLEBG] live: picture target ready (512x256 RGB565 + depth 16, VRAM free %lu); drawn the way g3gpu draws the 3D layer (DS row 0 at the top, FlipY %d, TexFlip %d, W depth %d), so it should stand the right way up like the picture",
+                                       (unsigned long)vramSpaceFree(), lvFlipY, lvTexFlip, G3G_WDepthOn() == 2); }
     const float s = p[0], cot = p[1], A = p[2], d = p[3], h = p[4], zm = p[5], fade = p[6] < 0 ? 0 : p[6] > 1 ? 1 : p[6];
+    const float lat = p[7], yaw = p[8], asp = p[9] > 0.1f ? p[9] : 1.3333f, Bz = p[10], cy = cosf(yaw), sy = sinf(yaw), kx = s * cot / asp, ky = s * cot;
+    const int turn = lat != 0.0f || yaw != 0.0f;   /* sideways moves and turns go through camera space; forward/up stay in clip space */
     const float ys = lvFlipY ? 1.0f : -1.0f;   /* g3gpu's convention: DS row 0 at the target's v 0 (see viewY) */
     const float *L = lut255(); const int wd = G3G_WDepthOn() == 2;
     /* the base quad: the battle area picture, texel for texel */
@@ -1723,7 +1727,12 @@ C3D_Tex *G3G_LiveRender(C3D_Tex *base, const float *p) {
     for (int k = 0; k < 6; k++) { V *q = &o[k]; const float v = qv[k]; q->x = qx[k]; q->y = lvFlipY ? 1.0f - 2.0f * v : 2.0f * v - 1.0f; q->z = -0.999f; q->w = 1.0f;
         q->s = (qx[k] + 1) * 0.5f; q->t = v; q->r = q->g = q->b = q->a = 1.0f; }
     for (unsigned i = 0; i < kvN; i++) { const LV *c = &kv[i]; V *q = &o[6 + i];
-        const float w = c->w - s * d, x = c->x * zm, y = (c->y - s * cot * h) * zm, z = c->z + s * A * d;
+        float w, x, y, z;
+        if (!turn) { w = c->w - s * d; x = c->x * zm; y = (c->y - s * cot * h) * zm; z = c->z + s * A * d; }
+        else {   /* camera space: xc = x / kx, yc = y / ky, zc = -w / s; move, turn, project again */
+            const float xc = c->x / kx - lat, yc = c->y / ky - h, zc = -c->w / s + d;
+            const float xr = xc * cy + zc * sy, zr = -xc * sy + zc * cy;
+            w = -s * zr; x = kx * xr * zm; y = ky * yc * zm; z = s * (A * zr + Bz); }
         q->x = 0.5f * x - 0.21875f * w; q->y = ys * (0.75f * y + 0.0625f * w); q->w = w;
         q->z = lvZInv ? 0.5f * z - 0.5f * w : -0.5f * z - 0.5f * w; if (wd && w > 1e-6f) q->z /= w;
         q->s = c->s; q->t = lvTexFlip ? c->t : 1.0f - c->t;
