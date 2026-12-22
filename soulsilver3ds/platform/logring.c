@@ -67,6 +67,22 @@ static void keepCrashedLog(void) {
     rename("sdmc:/3ds/soulsilver3ds/log.txt", "sdmc:/3ds/soulsilver3ds/log_crash.txt");
     rename("sdmc:/3ds/soulsilver3ds/log_old.txt", "sdmc:/3ds/soulsilver3ds/log_crash_old.txt");
 }
+/* 2026-12-22: a few lines that say which run this is (the build line, the battle camera's setting, last picture and last battle)
+   are kept in RAM and written again at the top of each new log.txt when log_max_kb rolls the log over, so a rolled log.txt still
+   shows them. Slot 0 is the build line (P3DS_LogConfigHeader); the others are the callers' (battlearea.c 1-2, gpucomp.c 3). */
+#define NPIN 6
+static char pins[NPIN][320];
+void P3DS_LogPin(int slot, const char *line) {
+    if (slot < 0 || slot >= NPIN || !line) return;
+    ensureInit(); LightLock_Lock(&lk); strncpy(pins[slot], line, sizeof pins[0] - 1); pins[slot][sizeof pins[0] - 1] = 0; LightLock_Unlock(&lk);
+}
+static void writePins(FILE *f, int lock) {
+    static char cp[NPIN][320];
+    if (lock) LightLock_Lock(&lk);
+    memcpy(cp, pins, sizeof cp);
+    if (lock) LightLock_Unlock(&lk);
+    for (int i = 0; i < NPIN; i++) if (cp[i][0]) fprintf(f, "[LOG] kept from before: %s\n", cp[i]);
+}
 static void flushOnce(int lock) {
     P3DS_LogWriting = 1; int wrote = 0;
     for (;;) {
@@ -84,7 +100,7 @@ static void flushOnce(int lock) {
         { /* run 74 log_max_kb (default 1024, 0 = no limit): past the limit log.txt becomes log_old.txt and a new one starts */
           static long wr; static int mx = -1; extern int P3DS_CfgInt(const char *, int); if (mx < 0) mx = P3DS_CfgInt("log_max_kb", 1024);
           wr += n; if (mx > 0 && wr > (long)mx * 1024) { fclose(lf); remove("sdmc:/3ds/soulsilver3ds/log_old.txt"); rename("sdmc:/3ds/soulsilver3ds/log.txt", "sdmc:/3ds/soulsilver3ds/log_old.txt");
-            lf = fopen("sdmc:/3ds/soulsilver3ds/log.txt", "w"); wr = 0; if (!lf) return; fprintf(lf, "[LOG] log_max_kb=%d reached: older lines in log_old.txt\n", mx); } }
+            lf = fopen("sdmc:/3ds/soulsilver3ds/log.txt", "w"); wr = 0; if (!lf) return; fprintf(lf, "[LOG] log_max_kb=%d reached: older lines in log_old.txt\n", mx); writePins(lf, lock); } }
     }
     if (lf) { fflush(lf); if (wrote) logPending = 1; if (logPending || logSyncNow) logSync(!lock); }
     P3DS_LogWriting = 0;
@@ -280,7 +296,7 @@ static const CfgEnt cfgTab[] = {
 };
 #define NCFG ((int)(sizeof cfgTab / sizeof cfgTab[0]))
 void P3DS_LogConfigHeader(const char *version) {
-    PSPNativeMemLog("[CFG] ==== SoulSilver 3DS %s | built %s %s ====", version, __DATE__, __TIME__);
+    { char b[200]; snprintf(b, sizeof b, "[CFG] ==== SoulSilver 3DS %s | built %s %s ====", version, __DATE__, __TIME__); PSPNativeMemLog("%s", b); P3DS_LogPin(0, b); }
     FILE *f = fopen("sdmc:/3ds/soulsilver3ds/config.txt", "r"); int nkeys = 0, ndead = 0, nunl = 0;
     if (!f) PSPNativeMemLog("[CFG] config.txt: none (all defaults)");
     else {
