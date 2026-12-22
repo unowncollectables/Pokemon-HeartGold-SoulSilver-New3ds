@@ -572,6 +572,8 @@ static u32 gcClearWord(const C3D_RenderTarget *tgt, u32 rgba) {
 extern int P3DS_InBattle; extern int P3DS_BattleAreaCfg(void);
 extern int G3G_NativeEyes; extern C3D_Tex *G3G_FieldTexture(int mid, int eye);
 static u32 *camRb; extern void P3DS_LogPin(int slot, const char *line); extern int P3DS_BaCamHolding(void);
+/* battle_area LIVE (battlearea.c P3DS_BaLiveFrame -> g3gpu.c G3G_LiveRender): this compose's BG3 picture, NULL = capTex (the still picture) */
+static C3D_Tex *capBind; extern void *P3DS_BaLiveFrame(void *base);
 extern const u32 *P3DS_BaBattleStart(void); extern void P3DS_BaBattleEnd(void); extern void P3DS_BaCamTakeNative(const u32 *rb);
 static C3D_Tex capTex; static int capOk = -1;
 static int capHave, capShowL, capTag; static u32 capTagB, capTagBd;
@@ -704,7 +706,7 @@ static void gcDrawAll(C3D_RenderTarget *tgt, u32 bd, C3D_Tex *t3, unsigned q3, i
         if (capTag) {   /* battle_area exact blend: out = src*(1-dstA) + dst*dstA for a blended layer; every layer writes its own weight */
             C3D_BlendingColor((bat[b].sec ? capTagB : 0u) << 24);
             C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, bat[b].fx == 1 ? GPU_ONE_MINUS_DST_ALPHA : GPU_ONE, bat[b].fx == 1 ? GPU_DST_ALPHA : GPU_ZERO, GPU_CONSTANT_ALPHA, GPU_ZERO); }
-        if (bat[b].is3d == 2) { C3D_TexBind(0, &capTex); C3D_DrawArrays(GPU_TRIANGLES, bat[b].first * 6, bat[b].count * 6); }
+        if (bat[b].is3d == 2) { C3D_TexBind(0, capBind ? capBind : &capTex); C3D_DrawArrays(GPU_TRIANGLES, bat[b].first * 6, bat[b].count * 6); }
         else if (bat[b].is3d) { C3D_TexBind(0, t3);
             if (b3) { C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ONE_MINUS_SRC_ALPHA); C3D_DrawArrays(GPU_TRIANGLES, q3 * 6, 6); curFx = -1; }
             else C3D_DrawArrays(GPU_TRIANGLES, q3 * 6, 6); }
@@ -868,6 +870,7 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
     { const u64 tb = svcGetSystemTick(); gcFrameBegin(); P3DS_GcBeginUs = (unsigned)((svcGetSystemTick() - tb) / 268); }
     gpuBusy = 0;
     G3G_DirectSynced();   /* FrameBegin waited for every queued draw, including g3gpu's direct 3D frame */
+    capBind = capS && !gcEngineB && !gcTitleWide ? (C3D_Tex *)P3DS_BaLiveFrame(&capTex) : NULL;   /* LIVE: drawn now, into its own target */
     C3D_RenderTarget *const tgt = gcTitleWide ? titleTarget : (dfEye ? rtR : rt);
     if (gcExact) {   /* picture 1 (the layers below the blended one) in its own target; picture 2's clear is queued first, like
                         every compose (clears, then the draw list, then the readback), so no clear lands between a draw and its readback */

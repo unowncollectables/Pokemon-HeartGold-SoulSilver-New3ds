@@ -23,6 +23,10 @@ typedef struct { C3D_Tex *tex; int wrapS, wrapT, blend, dwrite, dfunc, late, fog
 #define MAXB 2048
 static unsigned vn[2];
 static V *vb[2]; static B bt[2][MAXB]; static unsigned bn[2];
+/* battle_area LIVE recorder (see the section at the end of this file): called with G3T_VbLock held */
+static volatile int lvRecSlot = -1; static volatile unsigned lvScreenN;
+static void lvRecTri(const float *c, const float *su, const float *sv, const u32 *col, void *tex, int repS, int repT, int flipS, int flipT, int blend, int dwrite, int dtest);
+static void lvFrameBegin(void); static void lvFrameEnd(void); void G3G_LiveFree(void); void G3G_LiveFreeWaited(void);
 /* stereoShareOn: game thread writes at Begin / SetStereoShare; worker reads in TriClip2 (g3_thread core 2).
    Must be atomic — plain store was invisible to the worker so share stayed dual forever (explore after 9bbfcd1). */
 static volatile int stereoShareOn, stereoPending; /* g3_stereo_share: left-only verts until G3G_StereoExpand */
@@ -504,7 +508,7 @@ static void texFill(C3D_Tex *t, const u32 *px, unsigned w, unsigned h) {
 void G3G_TexFree(void *t) { if (!t) return; if (pendN < 512) pendFree[pendN++] = t; else { C3D_TexDelete(t); free(t); } }
 extern void P3DS_Crumb(const char *tag, void *caller);
 void G3G_Begin(u32 nativeClear, unsigned clearDepth16, int stereo) {
-    lastExpandUs = 0;
+    lastExpandUs = 0; lvFrameBegin();
     P3DS_Crumb("g3-sync", 0);
     dirSync();   /* gpu_direct3d: the previous frame's draw may still be running; the vertex buffers and textures are about to change */
     P3DS_Crumb("g3-targets", 0);
@@ -657,6 +661,7 @@ void G3G_TriClip(int eye, const float *c, const float *su, const float *sv, cons
         u32 cc = col[k]; o->r = L[cc & 255]; o->g = L[(cc >> 8) & 255]; o->b = L[(cc >> 16) & 255]; o->a = L[cc >> 24];
     }
     last->count += 3;
+    if (eye == 0 && lvRecSlot >= 0) lvRecTri(c, su, sv, col, tex, repS, repT, flipS, flipT, blend, dwrite, dtest);
     G3T_VbUnlock();
 }
 /* 2026-11-04 (solid-30 fps thread): both eyes of a stereo raw triangle in one pass. Same values as two G3G_TriClip calls (only x
@@ -795,6 +800,7 @@ void G3G_TriClip2(const float *c, const float *su, const float *sv, const u32 *c
                 vn[0]++;
             }
             l0->count += 3; stereoShareTris++; __atomic_store_n(&stereoPending, 1, __ATOMIC_RELEASE);
+            if (lvRecSlot >= 0) lvRecTri(c, su, sv, col, tex, repS, repT, flipS, flipT, blend, dwrite, dtest);
             G3T_VbUnlock(); return;
         }
     }
@@ -818,6 +824,7 @@ void G3G_TriClip2(const float *c, const float *su, const float *sv, const u32 *c
         q->y = o->y; q->z = o->z; q->w = w; q->s = o->s; q->t = o->t; q->r = o->r; q->g = o->g; q->b = o->b; q->a = o->a;
     }
     l0->count += 3; l1->count += 3;
+    if (lvRecSlot >= 0) lvRecTri(c, su, sv, col, tex, repS, repT, flipS, flipT, blend, dwrite, dtest);
     G3T_VbUnlock();
 }
 /* Screen-space stereo under stereo_gpu left-only: write left eye + dsh (right_sx - left_sx in DS px).
@@ -856,6 +863,7 @@ void G3G_TriScreenShare(const float *sxL, const float *sy, const float *sz, cons
 void G3G_Tri(int eye, const float *sx, const float *sy, const float *sz, const float *su, const float *sv, const u32 *col,
              void *tex, unsigned tw, unsigned th, int repS, int repT, int flipS, int flipT, int blend, int dwrite, int dtest) {
     G3G_StereoExpand(); /* expand share before hard-clip / any screen-space write (either eye) */
+    if (eye == 0 && lvRecSlot >= 0) lvScreenN++;   /* battle_area LIVE: CPU-clipped screen triangles cannot be redrawn from another camera */
     if (G3G_MidRec && !kWantId && kCurWant) { krStart(NULL); kCurWant = 0; }   /* screen-space triangle (CPU-clipped): same place in both pictures */
     G3T_VbLock();
     B *last = batchFor(eye, tex, repS, repT, flipS, flipT, blend, dwrite, dtest, 0);
@@ -1241,6 +1249,7 @@ static int fpsVertsMoved(void) {
 }
 unsigned G3G_PipeKicks;   /* fps60_pipe kick counter; file scope so gpuscale.c can read it */
 void G3G_End(u32 *outL, u32 *outR) {
+    lvFrameEnd();
     { extern void P3DS_Fps60Poll(void); P3DS_Fps60Poll(); }
     if (ok != 1) return;
     fps60Probe();
@@ -1382,7 +1391,8 @@ void G3G_End(u32 *outL, u32 *outR) {
     C3D_FrameBegin(0);
     scisResult();
     P3DS_Crumb("g3e-draw", 0);
-    if (!G3G_Async && oldN) { for (unsigned i = 0; i < oldN; i++) { C3D_TexDelete(oldFree[i]); free(oldFree[i]); } oldN = 0; }   /* gpu_direct3d: textures held back from the previous frame; the FrameBegin above waited for it */
+    if (!G3G_Async && oldN) { for (unsigned i = 0; i < oldN; i++) { C3D_TexDelete(oldFree[i]); free(oldFree[i]); } oldN = 0; }
+    G3G_LiveFreeWaited();   /* battle_area LIVE: the battle's kept scene, now that the GPU is done with it */   /* gpu_direct3d: textures held back from the previous frame; the FrameBegin above waited for it */
     if (G3G_Async) { /* previous frame's GPU work is finished (FrameBegin waited): read it back, then free its textures */
         if (pendRB) for (int e = 0; e < pendEyes; e++) { if (rs) rbConvert(e, e ? outR : outL); else readback(e, e ? outR : outL); }
         for (unsigned i = 0; i < oldN; i++) { C3D_TexDelete(oldFree[i]); free(oldFree[i]); }
@@ -1592,4 +1602,155 @@ void G3G_End(u32 *outL, u32 *outR) {
     { static unsigned f; if (++f % 120 == 0)
  { unsigned late = 0, tx = 0; for (unsigned i = 0; i < bn[0]; i++) { if (bt[0][i].late) late += bt[0][i].count / 3; if (bt[0][i].tex) tx += bt[0][i].count / 3; }
         PSPNativeMemLog("[GPU3D] frame: eyes %d | tris %u (textured %u, translucent %u) | batches %u | gpu %u us", eyes, vn[0] / 3, tx, late, bn[0], lastUs); } }
+}
+
+/* ---------------------------------------------------------------- battle_area LIVE (2026-12-22)
+   Nathan: the Emerald 3DS port's battles "take place directly in front of the voxel overworld" and that is "what i meant". The
+   game frees the map when a battle starts, so the map itself cannot stay. Instead, while battlearea.c holds the overworld on the
+   black camera frames, every raw triangle of each frame is also recorded here as it arrives (lvRecTri: DS clip x, y, z, w, uv,
+   colour and the draw state), one frame per slot. battlearea.c then keeps the frame its camera picture came from
+   (G3G_LiveLatch: the triangles, copies of their textures, and the projection's scale checked against the camera's near/far),
+   and in battle gpucomp.c asks for that scene drawn again from a moved camera (G3G_LiveRender) into a 512x256 RGB565 texture laid
+   out like the battle area picture (DS pixel (x, y) at texel (x + 72, y + 24)), the picture underneath. Moving the camera along
+   its own view and up/down needs only the clip coordinates: x stays, w' = w - s*d, z' = z + s*A*d, y' = y - s*cot*h (s: the clip
+   scale, A, B: the DS projection's depth terms). CPU-clipped screen triangles (G3G_Tri) cannot be moved and are left out (counted).
+   Everything is freed at the battle's end; a failure anywhere returns NULL and the still picture stays. */
+typedef struct { float x, y, z, w, s, t; u32 col; } LV;
+typedef struct { C3D_Tex *tex; int ws, wt, blend, dwrite, dfunc, late; unsigned first, count; } LB;
+#define LV_MAX (3 * 16384)
+#define LB_MAX 2048
+static LV *lvBuf[2]; static LB *lbBuf[2]; static unsigned lvN[2], lbN[2], lvOver[2], lvScr[2];
+static volatile int lvLatest = -1, lvWant;
+static int lvTexFlip, lvFlipY, lvZInv;                 /* the flags of the frame that was kept */
+static LV *kv; static LB *kb; static unsigned kvN, kbN, kScreen; static C3D_Tex **ktex; static unsigned ktexN; static V *kout; static unsigned koutCap;
+static C3D_Tex liveTex; static C3D_RenderTarget *liveTgt; static int liveTexOk;   /* 0 none, 1 ready, -1 failed this battle */
+static volatile int lvFreeWant;
+static void lvRecTri(const float *c, const float *su, const float *sv, const u32 *col, void *tex, int repS, int repT, int flipS, int flipT, int blend, int dwrite, int dtest) {
+    const int s = lvRecSlot; if (s < 0 || !lvBuf[s] || !lbBuf[s]) return;
+    if (lvN[s] + 3 > LV_MAX) { lvOver[s]++; return; }
+    const int ws = wrapMode(repS, flipS), wt = wrapMode(repT, flipT), df = dtest ? GPU_EQUAL : GPU_LEQUAL;
+    LB *b = lbN[s] ? &lbBuf[s][lbN[s] - 1] : NULL;
+    if (!b || b->tex != (C3D_Tex *)tex || b->ws != ws || b->wt != wt || b->blend != blend || b->dwrite != dwrite || b->dfunc != df) {
+        if (lbN[s] >= LB_MAX) { lvOver[s]++; return; }
+        b = &lbBuf[s][lbN[s]++]; b->tex = (C3D_Tex *)tex; b->ws = ws; b->wt = wt; b->blend = blend; b->dwrite = dwrite; b->dfunc = df; b->late = blend ? 1 : 0; b->first = lvN[s]; b->count = 0; }
+    for (int k = 0; k < 3; k++) { LV *o = &lvBuf[s][lvN[s]++]; o->x = c[4 * k]; o->y = c[4 * k + 1]; o->z = c[4 * k + 2]; o->w = c[4 * k + 3]; o->s = su[k]; o->t = sv[k]; o->col = col[k]; }
+    b->count += 3;
+}
+/* battlearea.c: 1 while the camera frames are drawn (record each frame), 0 to stop (and drop what was recorded) */
+void G3G_LiveRecord(int on) {
+    if (on && !lvWant) { lvLatest = -1; }
+    lvWant = on;
+}
+static void lvFreeNow(void);
+static void lvFreeRec(int keepActive) { for (int i = 0; i < 2; i++) { if (keepActive && i == lvRecSlot) continue; free(lvBuf[i]); free(lbBuf[i]); lvBuf[i] = NULL; lbBuf[i] = NULL; } }
+static void lvFrameBegin(void) {   /* a safe point: no triangle of a frame is being recorded */
+    if (!lvWant) { lvRecSlot = -1; if (lvBuf[0] || lvBuf[1]) lvFreeRec(0); return; }
+    const int slot = lvLatest == 0 ? 1 : 0;
+    if (!lvBuf[slot]) lvBuf[slot] = (LV *)malloc(LV_MAX * sizeof(LV));
+    if (!lbBuf[slot]) lbBuf[slot] = (LB *)malloc(LB_MAX * sizeof(LB));
+    if (!lvBuf[slot] || !lbBuf[slot]) { lvWant = 0; lvRecSlot = -1; PSPNativeMemLog("[BATTLEBG] live: no memory to record the camera frame (%u KiB): the still picture", (unsigned)((LV_MAX * sizeof(LV) + LB_MAX * sizeof(LB)) >> 10)); return; }
+    lvN[slot] = lbN[slot] = lvOver[slot] = 0; lvScreenN = 0; lvTexFlip = G3G_TexFlip; lvFlipY = G3G_FlipY; lvZInv = G3G_ZInv;
+    lvRecSlot = slot;
+}
+static void lvFrameEnd(void) { const int s = lvRecSlot; if (s < 0) return; lvRecSlot = -1; lvScr[s] = lvScreenN; if (lvN[s] && lvWant) lvLatest = s; }
+/* stop recording; the slot a frame may be recording into right now is freed at the next frame's start (lvFrameBegin) */
+static void lvDropRec(void) { lvWant = 0; lvLatest = -1; lvFreeRec(1); }
+static int fcmp(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
+/* battlearea.c, when the camera picture is put together: keep the last recorded frame. A, B: the DS projection's depth terms for
+   the camera's near/far ((f+n)/(n-f), 2fn/(n-f)). Returns the triangles kept (0 = none, why says so); *sOut = the clip scale. */
+int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN) {
+    const int s = lvLatest; why[0] = 0;
+    if (ok != 1) { snprintf(why, whyN, "the 3D path is not on the GPU"); lvDropRec(); return 0; }
+    if (s < 0 || !lvN[s]) { snprintf(why, whyN, "no camera frame was recorded"); lvDropRec(); return 0; }
+    if (lvOver[s]) { snprintf(why, whyN, "the camera frame was too big to record (%u triangles left out)", lvOver[s]); lvDropRec(); return 0; }
+    if (kv || ktexN || liveTexOk) lvFreeNow();   /* a battle's leftovers: the GPU has not used them since that battle */
+    /* the clip scale: every vertex has z = s*(A*zc + B), w = -s*zc, so s = (z + A*w) / B; the frame is kept only if nearly all agree */
+    enum { NS = 1024 }; static float smp[NS]; unsigned ns = 0; const unsigned step = lvN[s] / NS + 1;
+    for (unsigned i = 0; i < lvN[s] && ns < NS; i += step) { const LV *v = &lvBuf[s][i]; if (v->w > 1e-4f) smp[ns++] = (v->z + A * v->w) / B; }
+    if (ns < 16) { snprintf(why, whyN, "too few vertices in front of the camera (%u)", ns); lvDropRec(); return 0; }
+    qsort(smp, ns, sizeof(float), fcmp); const float med = smp[ns / 2]; unsigned agree = 0;
+    for (unsigned i = 0; i < ns; i++) { const float d = smp[i] - med; if (d < 0.02f * fabsf(med) && d > -0.02f * fabsf(med)) agree++; }
+    if (!(med > 0) || agree * 10 < ns * 9) { snprintf(why, whyN, "the depth did not match the camera's projection (scale %.4g, %u of %u agree)", med, agree, ns); lvDropRec(); return 0; }
+    kv = (LV *)malloc(lvN[s] * sizeof(LV)); kb = (LB *)malloc(lbN[s] * sizeof(LB)); ktex = (C3D_Tex **)calloc(lbN[s] * 2 + 1, sizeof(C3D_Tex *));
+    koutCap = lvN[s] + 6; kout = (V *)linearAlloc(koutCap * sizeof(V));
+    if (!kv || !kb || !ktex || !kout) { snprintf(why, whyN, "no memory to keep it"); lvDropRec(); G3G_LiveFree(); return 0; }
+    memcpy(kv, lvBuf[s], lvN[s] * sizeof(LV)); memcpy(kb, lbBuf[s], lbN[s] * sizeof(LB)); kvN = lvN[s]; kbN = lbN[s]; kScreen = lvScr[s];
+    /* the textures: copies (the game's texture cache is reused by the battle) */
+    unsigned bytes = 0;
+    for (unsigned i = 0; i < kbN; i++) { C3D_Tex *t = kb[i].tex; if (!t) continue;
+        C3D_Tex *n = NULL; for (unsigned j = 0; j < ktexN; j += 2) if (ktex[j] == t) { n = ktex[j + 1]; break; }
+        if (!n) { n = (C3D_Tex *)malloc(sizeof *n);
+            if (!n || !t->data || !C3D_TexInit(n, t->width, t->height, t->fmt)) { free(n); snprintf(why, whyN, "no memory for a %ux%u texture", t->width, t->height); lvDropRec(); G3G_LiveFree(); return 0; }
+            memcpy(n->data, t->data, t->size); P3DS_DcFlush(n->data, t->size); C3D_TexSetFilter(n, GPU_NEAREST, GPU_NEAREST);
+            bytes += t->size; ktex[ktexN++] = t; ktex[ktexN++] = n; }
+        kb[i].tex = n; }
+    lvDropRec();
+    *sOut = med;
+    PSPNativeMemLog("[BATTLEBG] live: camera frame kept (%u triangles in %u draws, %u textures %u KiB, %u CPU-clipped left out, clip scale %.4g, %u of %u vertices agree)",
+                    kvN / 3, kbN, ktexN / 2, bytes >> 10, kScreen, med, agree, ns);
+    return (int)(kvN / 3);
+}
+/* battle end (gpucomp.c): everything goes; the GPU may still read it, so the textures and target are freed after the next wait */
+static void lvFreeNow(void) {
+    for (unsigned j = 1; j < ktexN; j += 2) { C3D_TexDelete(ktex[j]); free(ktex[j]); }
+    free(ktex); ktex = NULL; ktexN = 0; free(kv); kv = NULL; free(kb); kb = NULL; kvN = kbN = 0;
+    if (kout) { linearFree(kout); kout = NULL; } koutCap = 0;
+    if (liveTgt) { C3D_RenderTargetDelete(liveTgt); liveTgt = NULL; }
+    if (liveTexOk == 1) C3D_TexDelete(&liveTex);
+    liveTexOk = 0; lvFreeWant = 0;
+}
+void G3G_LiveFree(void) { lvDropRec(); if (kv || ktexN || liveTexOk) lvFreeWant = 1; }
+void G3G_LiveFreeWaited(void) { if (lvFreeWant) lvFreeNow(); }   /* called right after a C3D_FrameBegin that waited for the GPU */
+int G3G_LiveKept(void) { return kv != NULL && kvN > 0 && !lvFreeWant; }
+/* gpucomp.c, inside its frame (after its C3D_FrameBegin): the kept scene from the moved camera over base (the battle area picture,
+   same layout). p: [0] s, [1] cot of the half view, [2] A, [3] d forward, [4] h up (field units), [5] zoom, [6] fade (1 opaque).
+   Returns the texture to draw as BG3, or NULL (the caller keeps the still picture). */
+C3D_Tex *G3G_LiveRender(C3D_Tex *base, const float *p) {
+    if (!G3G_LiveKept() || ok != 1 || !base) return NULL;
+    if (liveTexOk < 0) return NULL;
+    if (!liveTexOk) {
+        if (!C3D_TexInitVRAM(&liveTex, 512, 256, GPU_RGB565)) { liveTexOk = -1; PSPNativeMemLog("[BATTLEBG] live: no VRAM for the 512x256 picture (free %lu): the still picture", (unsigned long)vramSpaceFree()); return NULL; }
+        liveTgt = C3D_RenderTargetCreateFromTex(&liveTex, GPU_TEXFACE_2D, 0, GPU_RB_DEPTH16);
+        if (!liveTgt) { C3D_TexDelete(&liveTex); liveTexOk = -1; PSPNativeMemLog("[BATTLEBG] live: no VRAM for the depth buffer (free %lu): the still picture", (unsigned long)vramSpaceFree()); return NULL; }
+        C3D_TexSetFilter(&liveTex, GPU_NEAREST, GPU_NEAREST); C3D_TexSetWrap(&liveTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+        liveTexOk = 1; PSPNativeMemLog("[BATTLEBG] live: picture target ready (512x256 RGB565 + depth 16, VRAM free %lu)", (unsigned long)vramSpaceFree()); }
+    const float s = p[0], cot = p[1], A = p[2], d = p[3], h = p[4], zm = p[5], fade = p[6] < 0 ? 0 : p[6] > 1 ? 1 : p[6];
+    const float ys = lvFlipY ? 1.0f : -1.0f;   /* g3gpu's convention: DS row 0 at the target's v 0 (see viewY) */
+    const float *L = lut255(); const int wd = G3G_WDepthOn() == 2;
+    /* the base quad: the battle area picture, texel for texel */
+    V *o = kout;
+    const float qx[6] = { -1, -1, 1, 1, -1, 1 }, qv[6] = { 0, 1, 0, 0, 1, 1 };
+    for (int k = 0; k < 6; k++) { V *q = &o[k]; const float v = qv[k]; q->x = qx[k]; q->y = lvFlipY ? 1.0f - 2.0f * v : 2.0f * v - 1.0f; q->z = -0.999f; q->w = 1.0f;
+        q->s = (qx[k] + 1) * 0.5f; q->t = v; q->r = q->g = q->b = q->a = 1.0f; }
+    for (unsigned i = 0; i < kvN; i++) { const LV *c = &kv[i]; V *q = &o[6 + i];
+        const float w = c->w - s * d, x = c->x * zm, y = (c->y - s * cot * h) * zm, z = c->z + s * A * d;
+        q->x = 0.5f * x - 0.21875f * w; q->y = ys * (0.75f * y + 0.0625f * w); q->w = w;
+        q->z = lvZInv ? 0.5f * z - 0.5f * w : -0.5f * z - 0.5f * w; if (wd && w > 1e-6f) q->z /= w;
+        q->s = c->s; q->t = lvTexFlip ? c->t : 1.0f - c->t;
+        const u32 cc = c->col; q->r = L[cc & 255]; q->g = L[(cc >> 8) & 255]; q->b = L[(cc >> 16) & 255]; q->a = L[cc >> 24] * fade; }
+    P3DS_DcFlush(kout, (6 + kvN) * sizeof(V));
+    C3D_RenderTargetClear(liveTgt, C3D_CLEAR_ALL, 0x000000FF, 0xFFFF);
+    C3D_FrameDrawOn(liveTgt);
+    C3D_BindProgram(&prog);
+    C3D_AttrInfo *ai = C3D_GetAttrInfo(); AttrInfo_Init(ai);
+    AttrInfo_AddLoader(ai, 0, GPU_FLOAT, 4); AttrInfo_AddLoader(ai, 1, GPU_FLOAT, 2); AttrInfo_AddLoader(ai, 2, GPU_FLOAT, 4);
+    C3D_BufInfo *bi = C3D_GetBufInfo(); BufInfo_Init(bi); BufInfo_Add(bi, kout, sizeof(V), 3, 0x210);
+    C3D_CullFace(GPU_CULL_NONE); C3D_DepthMap(!wd, -1.0f, 0.0f); C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false); C3D_StencilTest(false, GPU_ALWAYS, 0, 0xFF, 0xFF);
+    for (int k = 1; k < 6; k++) C3D_TexEnvInit(C3D_GetTexEnv(k));
+    C3D_TexEnv *env = C3D_GetTexEnv(0);
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_TexEnvInit(env); C3D_TexEnvSrc(env, C3D_Both, GPU_TEXTURE0, 0, 0); C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE);
+    C3D_TexBind(0, base); C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+    C3D_DepthTest(true, GPU_ALWAYS, GPU_WRITE_COLOR);
+    C3D_DrawArrays(GPU_TRIANGLES, 0, 6);
+    C3D_AlphaTest(true, GPU_GREATER, 3);
+    for (int pass = 0; pass < 2; pass++) for (unsigned i = 0; i < kbN; i++) { const LB *b = &kb[i]; if (!b->count || b->late != pass) continue;
+        C3D_TexEnvInit(env);
+        if (b->tex) { C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, GPU_TEXTURE0, 0); C3D_TexEnvFunc(env, C3D_Both, GPU_MODULATE); C3D_TexSetWrap(b->tex, b->ws, b->wt); C3D_TexBind(0, b->tex); }
+        else { C3D_TexEnvSrc(env, C3D_Both, GPU_PRIMARY_COLOR, 0, 0); C3D_TexEnvFunc(env, C3D_Both, GPU_REPLACE); }
+        if (b->blend || fade < 1.0f) C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_MAX, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ONE);
+        else C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        C3D_DepthTest(true, b->dfunc, b->dwrite ? GPU_WRITE_ALL : GPU_WRITE_COLOR);
+        C3D_DrawArrays(GPU_TRIANGLES, 6 + b->first, b->count); }
+    return &liveTex;
 }

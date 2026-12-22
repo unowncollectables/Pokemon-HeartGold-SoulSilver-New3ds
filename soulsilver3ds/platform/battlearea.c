@@ -48,6 +48,10 @@ static void logPin(int slot, const char *fmt, ...) {
 }
 extern int P3DS_BattleAreaCfg(void);     /* render3ds.cpp: 0 OFF, 1 CAMERA */
 extern int P3DS_BattleCameraCfg(void);   /* render3ds.cpp: 0 CLOSE, 1 WIDE, 2 HIGH */
+extern int P3DS_BattleLiveCfg(void);     /* render3ds.cpp: 1 = Battle area LIVE (CAMERA plus the scene drawn again in battle) */
+/* g3gpu.c (battle_area LIVE) */
+extern void G3G_LiveRecord(int on); extern int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN);
+extern void G3G_LiveFree(void); extern int G3G_LiveKept(void); extern void *G3G_LiveRender(void *base, const float *p);
 extern int P3DS_InField, P3DS_InBattle;
 extern unsigned char PSPNative_GfxRegisters[];
 
@@ -221,6 +225,10 @@ static volatile int camWantFinal;           /* the hold ran out with some shots 
 static int shots; static unsigned camGrabDrawn; static u16 *accC; static u8 *accN; static const char *shotHow;
 static int shotDropped, shotFirst, sideShots;   /* sideShots: shots that brought real side strips (x -32..-1, 256..287) */   /* frames of the normal view dropped this battle; camera frame of the first shot kept */
 static int bmpPending;               /* the first picture since start-up waits in camPic to be saved at the battle's end */
+/* LIVE: liveOn = recording this hold; liveReady = a scene was kept for this battle; the camera move runs kLiveMs from the first
+   battle frame that is not fully black */
+static int liveOn, liveReady, liveDone, liveFrames; static unsigned liveT0; static float liveS, liveCot, liveA;
+static void liveStop(void) { if (liveOn && !liveReady) G3G_LiveRecord(0); liveOn = 0; }   /* no picture after all: stop recording */
 static int blackNow(void) {
     const unsigned mb = *(const unsigned short *)(PSPNative_GfxRegisters + 0x6C), m = mb >> 14;
     return (m == 1 || m == 2) && (mb & 0x1F) >= 16;
@@ -251,23 +259,24 @@ int P3DS_BattleCamHold(void) {
         if (camKind < 0) { camFail = 1; PSPNativeMemLog("[BATTLEBG] camera: no picture for this battle (battle bg %d, terrain %d: the game's own art)", noteBg, noteTerrain); return 0; }
         { const int f = P3DS_BattleCameraCfg(); camFrame = f >= 0 && f <= 2 ? f : 1; }
         free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camGrabDrawn = 0; camWantFinal = 0; lookEff = atUpEff = 0; shotDropped = 0; shotFirst = -1; bmpPending = 0;
+        liveOn = P3DS_BattleLiveCfg(); liveReady = 0; if (liveOn) G3G_LiveRecord(1);
         camHold = 1; camHoldFrames = camDrawn = camGrabbed = camEmpty = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1;
     }
     if (camGrabbed) { camHold = 0; return 0; }
     /* the encounter's transition did not end on a black screen (no camera frame can be drawn unseen): stop after 2 frames, not
        kHoldMax (2026-12-22: it used to hold the overworld up to 14 frames for nothing) */
     if (camHoldFrames >= 2 && camBlackSeen == 0 && camNotBlack >= 2 && !shots) {
-        camHold = 0; camFail = 1;
+        camHold = 0; camFail = 1; liveStop();
         PSPNativeMemLog("[BATTLEBG] camera: the screen was not black after the transition (MASTER_BRIGHT %04x, %u frames): the game's own background",
                         *(const unsigned short *)(PSPNative_GfxRegisters + 0x6C), camHoldFrames);
         return 0; }
     if (camHoldFrames >= 3 && camBlackSeen == 0 && camNotBlack == 0) {   /* the field's 3D pass never asked for a camera frame */
-        camHold = 0; camFail = 1;
+        camHold = 0; camFail = 1; liveStop();
         PSPNativeMemLog("[BATTLEBG] camera: the field never drew a camera frame (hook 0340's fieldmap_native.c part missing?): the game's own background");
         return 0; }
     if (++camHoldFrames > kHoldMax) {
         if (shots > 0 && camHoldFrames <= kHoldMax + 3) { camWantFinal = 1; return 1; }   /* finish with the shots taken (render thread) */
-        camHold = 0; camFail = 1;
+        camHold = 0; camFail = 1; liveStop();
         PSPNativeMemLog("[BATTLEBG] camera: no picture after %u frames (black %u, not black %u, drawn %d, MASTER_BRIGHT %04x): the game's own background",
                         camHoldFrames - 1, camBlackSeen, camNotBlack, camDrawn, *(const unsigned short *)(PSPNative_GfxRegisters + 0x6C));
         return 0;
@@ -438,11 +447,18 @@ static void camDone(const char *how, unsigned px3d) {
                     kKindName[camKind], how, kFrameName[camFrame], camHook >= 2 ? (camDir >= 0 ? kDirName[camDir] : "facing unknown") : "north (hook 0341 missing)",
                     camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, q->far < kFarMax ? q->far : kFarMax, camNear(), camHook == 3 ? "" : " (hook 0342 missing)", camClear,
                     px3d, PW * 192, (int)camHorizon(), camHoldFrames, camBlackSeen, t1 - t0, save ? ", saved at the battle's end" : ", not saved");
+    if (liveOn) {   /* LIVE: keep the frame this picture came from */
+        if (empty) liveStop();
+        else { const float n = (float)camNear(), f = (float)(q->far < kFarMax ? q->far : kFarMax); char why[160];
+            liveA = (f + n) / (n - f); liveCot = 1.0f / tanf(q->fov * 6.2831853f / 65536.0f);
+            const int tris = G3G_LiveLatch(liveA, 2.0f * f * n / (n - f), &liveS, why, sizeof why);
+            liveReady = tris > 0; liveOn = 0;
+            if (!liveReady) PSPNativeMemLog("[BATTLEBG] live: not kept (%s): the still picture for this battle", why); } }
     if (empty) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (%u pixels drawn): the game's own background for this battle", px3d);
     else if (px3d >= (unsigned)(PW * 192)) PSPNativeMemLog("[BATTLEBG] camera: every pixel came back drawn (no sky): the 3D layer may not keep empty pixels empty");
 }
 static int camStart(void) {
-    if (!picAlloc(&camPic)) { camFail = 1; camHold = 0; PSPNativeMemLog("[BATTLEBG] camera: no memory for the picture"); return 0; }
+    if (!picAlloc(&camPic)) { camFail = 1; camHold = 0; liveStop(); PSPNativeMemLog("[BATTLEBG] camera: no memory for the picture"); return 0; }
     gBuf = camPic; camBack(); return 1;
 }
 /* the shots: summed per pixel (u16 R, G, B) with a count of how many shots drew it; the last one puts the picture together.
@@ -507,7 +523,7 @@ static int shotBegin(const char *how) {
     if (camWantFinal) { shotFinish(); return 0; }
     if (!accC) { accC = (u16 *)calloc((size_t)PW * 192 * 3, sizeof(u16)); accN = (u8 *)calloc((size_t)PW * 192, 1); shots = 0;
         sideShots = 0;
-        if (!accC || !accN) { free(accC); free(accN); accC = NULL; accN = NULL; camFail = 1; camHold = 0; PSPNativeMemLog("[BATTLEBG] camera: no memory for the shots"); return 0; } }
+        if (!accC || !accN) { free(accC); free(accN); accC = NULL; accN = NULL; camFail = 1; camHold = 0; liveStop(); PSPNativeMemLog("[BATTLEBG] camera: no memory for the shots"); return 0; } }
     camGrabDrawn = (unsigned)camDrawn; shotHow = how; return 1;
 }
 static inline void shotPut(int x, int y, u32 c) {   /* c: R<<24|G<<16|B<<8 */
@@ -546,7 +562,7 @@ const u32 *P3DS_BaBattleStart(void) {
     if (P3DS_BattleAreaCfg() != 1) return NULL;
     if (camGrabbed && camEmpty && camBattleNote == noteN) { PSPNativeMemLog("[BATTLEBG] camera picture was empty: the game's own background for this battle"); return NULL; }
     if (camGrabbed && camBattleNote == noteN) {
-        platOn = platReady; picShown = 1;
+        platOn = platReady; picShown = 1; liveT0 = 0; liveDone = 0; liveFrames = 0;
         PSPNativeMemLog("[BATTLEBG] camera picture shown for this battle (%s, %s); platforms %s (ground %02x %02x %02x)", kKindName[camKind], kFrameName[camFrame],
                         platOn ? "in the ground's colour" : "in the game's colours (too little ground under them)", platGround >> 24, (platGround >> 16) & 255, (platGround >> 8) & 255);
         return camPic; }
@@ -558,7 +574,29 @@ void P3DS_BaBattleEnd(void) {
     if (bmpPending && camPic) { const unsigned t = msNow(); const int ok = writeBmp(camPic);
         PSPNativeMemLog(ok ? "[BATTLEBG] camera picture saved to battle_area_camera.bmp in %u ms, after the battle (first picture since start-up only)"
                            : "[BATTLEBG] camera picture could not be saved to battle_area_camera.bmp (%u ms)", msNow() - t); }
-    bmpPending = 0; cpuArmed = 0; platOn = 0; picShown = 0; free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camWantFinal = 0; noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = camEmpty = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
+    bmpPending = 0; cpuArmed = 0;
+    if (liveReady || liveOn) { if (liveReady) PSPNativeMemLog("[BATTLEBG] live: scene drawn on %d frames this battle", liveFrames); G3G_LiveFree(); } liveReady = liveOn = 0; platOn = 0; picShown = 0; free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camWantFinal = 0; noteBg = noteTerrain = -1; camHold = camFail = camGrabbed = camEmpty = 0; camDrawn = 0; camKind = -1; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1; }
+
+/* ---------------------------------------------------------------- LIVE: the kept scene in battle (gpucomp.c, each composed frame)
+   The camera move: it starts kLiveBack field units further back and kLiveUp higher, with a slightly wider view (kLiveZoom), and
+   eases into the picture's own pose over kLiveMs from the first battle frame that is not fully black; the last quarter fades the
+   scene into the still picture underneath (same pose: the haze and softening come back), and from then on the still picture is
+   shown as in CAMERA. base = capTex (gpucomp.c). NULL = show the still picture. */
+enum { kLiveMs = 1100 };
+static const float kLiveBack = 28.0f, kLiveUp = 12.0f, kLiveZoom = 0.90f;
+void *P3DS_BaLiveFrame(void *base) {
+    if (!liveReady || liveDone || !picShown || !G3G_LiveKept()) return NULL;
+    const unsigned now = msNow();
+    float t = 0;
+    if (!liveT0) { if (!blackNow()) { liveT0 = now ? now : 1; PSPNativeMemLog("[BATTLEBG] live: camera move started"); } }
+    else t = (float)(now - liveT0) / (float)kLiveMs;
+    if (t >= 1.0f) { liveDone = 1; PSPNativeMemLog("[BATTLEBG] live: camera move done after %d frames: the still picture from here", liveFrames); return NULL; }
+    const float u = 1.0f - t, e = u * u * u;   /* what is left of the move (ease out) */
+    const float p[7] = { liveS, liveCot, liveA, -kLiveBack * e, kLiveUp * e, 1.0f - (1.0f - kLiveZoom) * e, t < 0.75f ? 1.0f : 1.0f - (t - 0.75f) / 0.25f };
+    void *r = G3G_LiveRender(base, p);
+    if (r) liveFrames++;
+    return r;
+}
 
 /* ---------------------------------------------------------------- frames the CPU draws (hook 0343, GPU2D_Soft.cpp)
    2026-12-20, Nathan: the backdrop flashed during move animations ("minus the flash effects"). His run 1137 log: 37 and 30 frames a
