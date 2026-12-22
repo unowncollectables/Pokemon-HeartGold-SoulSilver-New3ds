@@ -1112,8 +1112,9 @@ static int wideScreensV=-1;static int wideScreensCfg(){if(wideScreensV<0){wideSc
    WC_ComposeObjStrips, only the lines they cover) are drawn on top of them. Needs wide view + 1.25x scale. */
 static int wideBoxV=-1;static int wideBoxCfg(){if(wideBoxV<0){wideBoxV=P3DS_CfgInt("wide_boxes",0)!=0;PSPNativeMemLog("[WIDE] wide_boxes=%d (Platinum-style HP boxes at the screen edges)",wideBoxV);}return wideBoxV;}
 extern "C" int P3DS_WideBoxExtra(void){static int lg=-1;const int e=(wideBoxCfg()&&wideCfg>0&&P3DS_ScaleMode()==1)?32:0;if(e!=lg){lg=e;PSPNativeMemLog("[WIDE] HP box offset for new battles: %d px (wide_boxes=%d wide=%d scale=%d)",e,wideBoxV,wideCfg,P3DS_ScaleMode());}return e;}
-extern "C" const u32*P3DS_BattleStripBg; /* gpuscale.c: the strips without the sprites drawn over them */
-static void battleGround(int);static void shinySides(u64);
+extern "C" {extern u32 P3DS_BattleEdge[2][192];extern int P3DS_BattleEdgeOn;} /* gpuscale.c: the backdrop's own colour at the outer end of each strip row */
+static u32 wnEdge[2][192];static u8 wnPlat[2][192];
+static void battleGround(int);static void battleEdges();static void shinySides(u64);
 static int wnOverlayDirty; /* the HP-box overlay drew into P3DS_WideFillBuf last frame: wideNative must redraw (a reused strip kept the old sprite pixels stuck on the side) */
 static void wideBoxOverlay(){wnOverlayDirty=0;static WcPlan plan;static u32 st[64*192];static unsigned nF,nL,nPx;
  const u8*R=(const u8*)PSPNative_GfxRegisters;
@@ -1260,6 +1261,7 @@ static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static
  /* BLDCNT brighten / darken (effect 2/3, BLDY) on the 1st-target layers / backdrop, like the centre. A fade that targets
     BG0 is applied to the whole strip by gpuscale strips() instead (wide_fadefix), so it is not done twice. */
  const u16 bc=*(const u16*)(R+0x50);unsigned bY=*(const u16*)(R+0x54)&31;if(bY>16)bY=16;const int bEff=(!(bc&1)&&((bc>>6)&3)>=2&&bY)?(int)((bc>>6)&3):0;
+ memset(wnPlat,0,sizeof wnPlat);
  for(int y=0;y<192;y++)for(int side=0;side<2;side++){u32*o=P3DS_WideFillBuf+y*64+side*32;u32 done=0;const int x0=side?256:-32;u8 lay[32];
   const unsigned wmE=winEdge(y,side);
   /* 2026-11-04: a black front layer at the picture's edge (battle intro band, black frames) continues into the strip row, like
@@ -1278,13 +1280,14 @@ static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static
      trow=vram+((l.charb+(me&0x3FF)*(l.bpp8?64:32)+fy*(l.bpp8?8:4))&0x7FFFF);}
     unsigned fx=(unsigned)lx&7;if(hf)fx=7-fx;unsigned ci;if(l.bpp8)ci=trow[fx];else{u8 b=trow[fx>>1];ci=(fx&1)?b>>4:b&15;}
     (void)wm;if(!ci)continue;
+    if(l.bpp8&&(me&0x3FF)>=608&&ci>=0x71&&ci<=0x7F&&(side?xi>=24:xi<8)&&order[oi]==3)wnPlat[side][y]=1;
     if(l.extSlot>=0){u16 cc=*(const u16*)(ext+l.extSlot*0x2000+((me>>12)*256+ci)*2);u32 r=cc&31,g=(cc>>5)&31,b=(cc>>10)&31;o[xi]=(((r<<3)|(r>>2))<<24)|(((g<<3)|(g>>2))<<16)|(((b<<3)|(b>>2))<<8)|0xFF;}
     else o[xi]=lutBg[l.bpp8?ci:((me>>12)*16+ci)];
     done|=1u<<xi;lay[xi]=(u8)order[oi];}}
   for(int xi=0;xi<32;xi++){wnUnres[y*64+side*32+xi]=!(done&(1u<<xi));if(!(done&(1u<<xi))){o[xi]=bd;lay[xi]=5;}}
   if(bEff){for(int xi=0;xi<32;xi++)if(bc&(1u<<lay[xi])){u32 c=o[xi];unsigned r=c>>24,g=(c>>16)&255,b=(c>>8)&255;
     if(bEff==2){r+=(255-r)*bY/16;g+=(255-g)*bY/16;b+=(255-b)*bY/16;}else{r-=r*bY/16;g-=g*bY/16;b-=b*bY/16;}o[xi]=(r<<24)|(g<<16)|(b<<8)|0xFF;}}}
- if(P3DS_InBattle&&no&&!capW)battleGround(order[no-1]);
+ if(P3DS_InBattle){if(no&&!capW)battleGround(order[no-1]);battleEdges();}
  memcpy(wnClean,P3DS_WideFillBuf,sizeof wnClean);wnCleanOk=1;
  wnUs+=(unsigned)((svcGetSystemTick()-t0)/CPU_TICKS_PER_USEC);if(++wnN==600){PSPNativeMemLog("[WIDE] wide_menus avg %u us/frame | layers in strips 0:%u 1:%u 2:%u 3:%u 4:%u",wnUs/600,wnLay[0],wnLay[1],wnLay[2],wnLay[3],wnLay[4]);wnUs=wnN=0;memset(wnLay,0,sizeof wnLay);}
 }
@@ -1295,11 +1298,19 @@ static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static
 static void shinySides(u64 now){
  if(!shinyAt||!P3DS_InBattle)return;const unsigned ms=(unsigned)((now-shinyAt)/CPU_TICKS_PER_MSEC);if(ms>900)return;
  const unsigned a=shinyPulse(ms);if(!a)return;
- static u32*bg;if(!bg)bg=(u32*)malloc(sizeof wnClean); /* 48 KB, only once a shiny shows up */
  auto white=[a](u32 c){u32 o=255;for(int k=8;k<32;k+=8)o|=((((c>>k)&255)*(16-a)+255*a)>>4)<<k;return o;};
- if(bg&&P3DS_BattleStripBg){for(int i=0;i<64*192;i++)bg[i]=white(P3DS_BattleStripBg[i]);P3DS_BattleStripBg=bg;}
+ for(int i=0;i<2*192;i++)P3DS_BattleEdge[0][i]=white(P3DS_BattleEdge[0][i]);
  for(int i=0;i<64*192;i++)P3DS_WideFillBuf[i]=white(P3DS_WideFillBuf[i]);
  wnOverlayDirty=1; /* the next frame starts from the kept copy again */
+}
+/* The colour the Native wide margins continue on the corners without an HP box. The game paints the platforms into BG3 (tiles 608 and up,
+   256-colour index 0x71-0x7F, as gpucomp.c knows them): rows where one reaches the end of the strip take the nearest row without. */
+static void battleEdges(){
+ for(int side=0;side<2;side++){
+  for(int y=0;y<192;y++){const u32*p=P3DS_WideFillBuf+y*64+(side?48:0);unsigned r=0,g=0,b=0;for(int x=0;x<16;x++){r+=p[x]>>24;g+=(p[x]>>16)&255;b+=(p[x]>>8)&255;}
+   wnEdge[side][y]=((r/16)<<24)|((g/16)<<16)|((b/16)<<8)|255u;}
+  for(int y=0;y<192;y++)if(wnPlat[side][y])for(int d=1;d<192;d++){const int up=y-d,dn=y+d;
+   if(dn<192&&!wnPlat[side][dn]){wnEdge[side][y]=wnEdge[side][dn];break;}if(up>=0&&!wnPlat[side][up]){wnEdge[side][y]=wnEdge[side][up];break;}}}
 }
 static void battleGround(int art){
  int y0=192;while(y0>0){bool open=true;for(int x=0;x<64&&open;x++)open=wnUnres[(y0-1)*64+x]!=0;if(!open)break;y0--;}
@@ -2909,7 +2920,7 @@ static int PresentFrame(bool){
  /* run 54 wide_fx: before the save box / toast / fps overlay are drawn onto the centre */
  const bool titleCleanActive=titleCleanCfg()&&P3DS_InTitle;
  static bool fillReady;fillReady=false;
- static bool wnReady;wnReady=false;P3DS_BattleStripBg=nullptr;P3DS_PaperOn=0;
+ static bool wnReady;wnReady=false;P3DS_BattleEdgeOn=0;P3DS_PaperOn=0;
  {static bool wbPrev;const bool wbNow=wideCfg>0&&P3DS_ScaleMode()==1&&P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg());if(wbNow&&!wbPrev)PSPNativeMemLog("[WIDE] battle entered (wide_battle=1, wide native pass)");wbPrev=wbNow;}
  /* wide_layouts (2026-11-12): a screen whose game code gave layout parts (NitroPort_WideScreenParts, wideapi.c) for the engine
     on the top screen is drawn again 320 wide by widecomp (Platinum's wide layout engine): panels at their wide positions,
@@ -2936,7 +2947,7 @@ static int PresentFrame(bool){
     and cut-off grass on the other); its sides stay dark as Nathan chose on 2026-11-18 */
  const bool namingNow=P3DS_WideScreenName&&!strcmp(P3DS_WideScreenName,"naming");
  if(wlDone){wnReady=true;gWlDone=1;}else
- if(wideCfg>0&&!namingNow&&!P3DS_InIntroMovie&&P3DS_ScaleMode()==1&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&(P3DS_WideMenusCfg()||(P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg()))||(P3DS_InWideMenu&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(G3G_Wide&&(G3G_StripValid>=1||G3G_NativeEyes)&&P3DS_InField)&&(power&0x8000)&&engineA.Enabled){wideNative();wnReady=true;if(P3DS_InBattle&&wideBoxCfg()){wideBoxOverlay();if(wnCleanOk)P3DS_BattleStripBg=wnClean;}
+ if(wideCfg>0&&!namingNow&&!P3DS_InIntroMovie&&P3DS_ScaleMode()==1&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&(P3DS_WideMenusCfg()||(P3DS_InBattle&&(wideBattleCfg()||wideBoxCfg()))||(P3DS_InWideMenu&&wideScreensCfg())||(P3DS_InWideKind==2&&wideDexCfg())||(P3DS_InWideKind==3&&widePcCfg()))&&!(G3G_Wide&&(G3G_StripValid>=1||G3G_NativeEyes)&&P3DS_InField)&&(power&0x8000)&&engineA.Enabled){wideNative();wnReady=true;if(P3DS_InBattle&&wideBoxCfg())wideBoxOverlay();if(P3DS_InBattle){memcpy(P3DS_BattleEdge,wnEdge,sizeof wnEdge);P3DS_BattleEdgeOn=1;}
   /* 2026-11-05 (Nathan: the whole game wide): strip pixels no repeating layer reached (title, intro, plain menu screens) were
      backdrop, i.e. black bars; with edge fill on they take the mirrored, softened picture edge instead (wideFill) */
   if(!P3DS_InBattle&&P3DS_InWideKind==0&&wideFillCfg()){int un=0;for(int i=0;i<64*192;i++)un+=wnUnres[i];

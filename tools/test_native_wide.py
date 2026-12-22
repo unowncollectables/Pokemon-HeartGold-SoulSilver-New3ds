@@ -287,7 +287,7 @@ fixed = r"""
 #include <stddef.h>
 typedef uint32_t u32;
 static int P3DS_NativeBottom, upFmt16, mode = 1;
-static const u32 *P3DS_AppBase, *P3DS_BattleStripBg;
+static const u32 *P3DS_AppBase; static u32 P3DS_BattleEdge[2][192]; static int P3DS_BattleEdgeOn;
 static int stripFadeDir; static unsigned stripFadeAmt;
 static u32 stripHalf(u32 c) { return ((c >> 1) & 0x7F7F7F00u) | 255u; }
 static int P3DS_ScaleMode(void) { return mode; }

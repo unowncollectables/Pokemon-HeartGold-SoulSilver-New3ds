@@ -470,10 +470,10 @@ static u32 edgeColour(const u32 *p, int count, int step, int strip) {
     if (votes > count / 4) return c;
     return (r/count << 24) | (g/count << 16) | (b/count << 8) | 255u;
 }
-/* 2026-12-22: in a battle the HP boxes run on into the margins, but the Pokemon's platforms are sprites too and their last pixel made a
+/* 2026-12-22: in a battle the HP boxes run on into the margins, but the Pokemon's platforms reach the end of the strips too and made a
    flat bar out to the screen edge. The foe's box is at the top left and yours at the bottom right, so the other two corners take the
-   background's own colour (the strips before any sprite). */
-const u32 *P3DS_BattleStripBg;
+   backdrop's own colour, worked out by render3ds.cpp battleEdges. */
+u32 P3DS_BattleEdge[2][192]; int P3DS_BattleEdgeOn;
 static int stripFadeDir; static unsigned stripFadeAmt;
 static u32 stripFade(u32 c, int dir, unsigned amt) {   /* dir 1 = white, 2 = black; amt 0..16 */
     unsigned r = c >> 24, g = (c >> 16) & 255, b = (c >> 8) & 255;
@@ -549,8 +549,8 @@ static int marginPixels(u32 *dst, const u32 *centre, const u32 *strip, int battl
             // Only two clear pixels separate a wide HP box name from the edge.
             int outer = side ? 15 : 0;
             u32 c;
-            if (battle && strip && P3DS_BattleStripBg && (side ? y < 80 : y >= 72)) {
-                c = stripFade(edgeColour(P3DS_BattleStripBg + y*64 + (side ? 48 : 0), 16, 1, 1), stripFadeDir, stripFadeAmt);
+            if (battle && strip && P3DS_BattleEdgeOn && (side ? y < 80 : y >= 72)) {
+                c = stripFade(P3DS_BattleEdge[side][y], stripFadeDir, stripFadeAmt);
                 if (P3DS_AppBase) c = stripHalf(c);
             }
             else c = battle && strip && p[outer] == p[outer ^ 1]

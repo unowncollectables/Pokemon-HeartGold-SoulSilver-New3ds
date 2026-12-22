@@ -35,16 +35,16 @@ static int upFmt16;
 const u32 *P3DS_AppBase;
 extern "C" { int P3DS_PaperOn, P3DS_PaperP=1, P3DS_PaperQ=1, P3DS_PaperY0[2]; unsigned long long P3DS_PaperV, P3DS_PaperH; u32 P3DS_PaperLine; }
 """ + '\n'.join(function(scale, s) for s in ('static u32 edgeColour(',)) + '\n' + \
-    block(scale, 'const u32 *P3DS_BattleStripBg;', 'static u32 stripFade(') + '\n' + \
+    block(scale, 'u32 P3DS_BattleEdge[2][192];', 'static u32 stripFade(') + '\n' + \
     block(scale, 'static u32 stripHalf(', '\n') + '\n' + \
     '\n'.join(function(scale, s) for s in (
         'static u32 stripFade(', 'static void marginLine(', 'static u32 panelColour(', 'static int battlePanel(',
         'static int battleCap(', 'static int marginPixels(', 'static int paperLines(')) + \
     '\n' + block(scale, 'static u32 abgrHalf(u32 c)', '\n') + r"""
 /* render3ds.cpp */
-static u8 wnUnres[64*192];
+static u8 wnUnres[64*192];static u32 wnEdge[2][192];static u8 wnPlat[2][192];
 static int boxLayer=1; static int edgeBgTop(int,int,int,u16*c){*c=0x7fff;return boxLayer;}
-""" + function(render, 'static void battleGround(int art){') + '\n' + \
+""" + function(render, 'static void battleEdges(){') + '\n' + function(render, 'static void battleGround(int art){') + '\n' + \
     block(render, 'static u32 wtBuf[64*192];', '/* ss3ds: default 0. SoulSilver') + r"""
 static u32 tiled(const u32*p,int x,int row){unsigned y=7-row,n=64*(x/8);for(int i=0;i<3;i++)n|=(((x>>i)&1)|((y>>i)&1)*2)<<(2*i);return p[n];}
 static u32 rgba(u32 c){return __builtin_bswap32(c)|255u;}
@@ -72,17 +72,18 @@ int main(int argc,char**argv){
  for(int y=100;y<192;y++)for(int x=0;x<64;x++){P3DS_WideFillBuf[y*64+x]=0xff;wnUnres[y*64+x]=1;}
  battleGround(3);assert(P3DS_WideFillBuf[150*64]==0xff);
  /* margins: HP boxes run on, platforms do not, and the band below is ground even though the picture ends in the text box */
- static u32 clean[64*192],st[64*192];for(int i=0;i<64*192;i++)clean[i]=st[i]=0x204a5aff;
+ static u32 st[64*192];for(int i=0;i<64*192;i++)st[i]=0x204a5aff;
+ for(int y=144;y<152;y++){for(int x=0;x<32;x++)st[y*64+x]=0x398c9cff;wnPlat[0][y]=1;} /* your platform, left: part of the backdrop layer */
+ memcpy(P3DS_WideFillBuf,st,sizeof st);battleEdges();memcpy(P3DS_BattleEdge,wnEdge,sizeof wnEdge);P3DS_BattleEdgeOn=1;
  for(int y=18;y<51;y++)for(int x=0;x<32;x++)st[y*64+x]=0xe3e3e3ff;                 /* foe's box, left */
  for(int y=93;y<138;y++)for(int x=32;x<64;x++)st[y*64+x]=0xbababaff;               /* yours, right */
- for(int y=144;y<152;y++)for(int x=0;x<32;x++)st[y*64+x]=0x398c9cff;               /* your platform, left */
  for(int i=0;i<256*192;i++)C[i]=i/256>=144?0x202020:0x5a4a20;
- P3DS_BattleStripBg=clean;screen(C,st,1);
+ screen(C,st,1);
  for(int x=0;x<40;x++){assert(out[(24+30)*400+x]==0xe3e3e3ff);assert(out[(24+100)*400+360+x]==0xbababaff);assert(out[(24+147)*400+x]==0x204a5aff);}
  for(int x=0;x<400;x++)assert(out[230*400+x]==0x204a5aff);
  /* the same during a half fade to black, and paused behind the settings box */
  stripFadeDir=2;stripFadeAmt=8;screen(C,st,1);assert(out[(24+147)*400]==0x10252dff);stripFadeDir=0;stripFadeAmt=0;
- P3DS_AppBase=C;screen(C,st,1);assert(out[(24+147)*400]==0x10252dff);P3DS_AppBase=nullptr;P3DS_BattleStripBg=nullptr;
+ P3DS_AppBase=C;screen(C,st,1);assert(out[(24+147)*400]==0x10252dff);P3DS_AppBase=nullptr;P3DS_BattleEdgeOn=0;
  assert(abgrHalf(0xFFFFFFFFu)==0xFF7F7F7Fu&&abgrHalf(0xFF102040u)==0xFF081020u);
  /* a screen with black sides has a black band above and below too; coloured sides keep theirs */
  for(int i=0;i<64*192;i++)st[i]=0xff;for(int i=0;i<256*192;i++)C[i]=0x20c040;
