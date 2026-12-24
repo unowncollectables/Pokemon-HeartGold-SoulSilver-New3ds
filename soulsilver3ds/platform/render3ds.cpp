@@ -1443,19 +1443,22 @@ static int bbNow(){
  bbLastIn=P3DS_InBattle;return P3DS_InBattle?(bbLatch>0):battleBoxCfg();}
 static int nativeAllNow(){return nativeWideCfg()==2&&wideCfg>0&&P3DS_ScaleMode()==1;}
 extern "C" int P3DS_BattleOyCfg(void){return battleBoxCfg()&&nativeAllNow()?24:0;}
-/* hook 0346 (battle_hp_bar.c, party_gauge.c): how many rows the foe side stands higher in the battle with Battle layout NATIVE
-   (Nathan: "why is spearows hp bar like ontop of our pokemon and not up in its corner like it should bbe"). 24 cancel the battle's
-   own 24 rows down; up to 24 more give the DS's gap to the top of the 240-row screen. The game's sprite renderer (pret
-   unk_0200B150 / unk_02025C44 culling) skips a whole sprite group lying outside the DS picture, so every lift keeps part of its
-   group inside it (the part above is drawn by WC_ComposeObjOuter's band):
-   kind 0 singles plate: 48, its DS gap exactly (plate rows about 23..59 on a DS, -25..11 lifted);
-   kind 1 doubles plates: 32 (the upper plate's rows about 3..39 would be wholly above the picture at 48; 32 leaves 7 rows in it);
-   kind 2 party arrow/balls, middle row (singles): 48 (balls at y 2, arrow at 8);
-   kind 3 party arrow/balls, doubles rows: 14 (the upper balls at y 14 would leave the picture beyond that). */
+/* hook 0346 (battle_hp_bar.c, party_gauge.c, g2d_culling.c): how many rows the foe side stands higher in the battle with Battle
+   layout NATIVE (Nathan: "in a single battle there is no reason it cant be in the real corner no ?"). 24 cancel the battle's own
+   24 rows down; the rest puts each in the 240-row screen's top left corner. The game's sprite renderer skips a sprite group lying
+   wholly outside the DS picture (g2d_culling.c sub_02025C98), so the hook also lets the top screen's test reach 48 rows above it
+   (P3DS_BattleCullUp) while this layout is on; the part above is drawn by WC_ComposeObjOuter's band (DS rows -48..-1).
+   kind 0 singles plate: 67 (its rows, about 23..59 on a DS, become -44..-8: about 4 rows from the screen's top edge);
+   kind 1 doubles plates: 48 (the upper plate keeps the DS's own 3-row gap, the lower one the same distance below it);
+   kind 2 party arrow/balls, singles row: 67, beside the plate; kind 3 doubles rows: 48.
+   Without the culling part (its hook part failed, so P3DS_BattleCullUp was never asked) the lifts stay where nothing is skipped:
+   48, 32, 48, 14. */
+static int cullHookSeen;
+extern "C" int P3DS_BattleCullUp(void){cullHookSeen=1;return P3DS_InBattle&&bbNow()&&nativeAllNow()?48:0;}
 extern "C" int P3DS_BattleFoeLift(int kind){
- static const int kLift[4]={48,32,48,14};
- const int on=(P3DS_InBattle?bbNow():battleBoxCfg())&&nativeAllNow();const int u=on&&kind>=0&&kind<4?kLift[kind]:0;
- static int lu[4]={-1,-1,-1,-1};if(kind>=0&&kind<4&&u!=lu[kind]){lu[kind]=u;PSPNativeMemLog("[BATTLE] foe side %s lifted %d rows (hook 0346)",kind==0?"plate":kind==1?"doubles plates":kind==2?"party balls":"doubles party balls",u);}
+ static const int kLift[4]={67,48,67,48},kSafe[4]={48,32,48,14};
+ const int on=(P3DS_InBattle?bbNow():battleBoxCfg())&&nativeAllNow();const int u=on&&kind>=0&&kind<4?(cullHookSeen?kLift:kSafe)[kind]:0;
+ static int lu[4]={-1,-1,-1,-1};if(kind>=0&&kind<4&&u!=lu[kind]){lu[kind]=u;PSPNativeMemLog("[BATTLE] foe side %s lifted %d rows (hook 0346%s)",kind==0?"plate":kind==1?"doubles plates":kind==2?"party balls":"doubles party balls",u,cullHookSeen?"":", culling part missing: safe heights");}
  return u;}
 extern "C" int P3DS_BattleOy(void){
  const int s=bbNow();if(!P3DS_InBattle||!s||!P3DS_BattleOvlTop||P3DS_MenuOpen)return 0;
