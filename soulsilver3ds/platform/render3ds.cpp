@@ -1115,10 +1115,11 @@ extern "C" int P3DS_WideBoxExtra(void){static int lg=-1;const int e=(wideBoxCfg(
 extern "C" {extern u32 P3DS_BattleEdge[2][192];extern int P3DS_BattleEdgeOn;} /* gpuscale.c: the backdrop's own colour at the outer end of each strip row */
 static u32 wnEdge[2][192];static u8 wnPlat[2][192];
 /* battle_area in Native wide (2026-12-22): rows whose strip shows the battle area picture (BG3), for gpuscale.c to draw the picture in the
-   margins beyond them too. wnCapL: the outer 8 strip pixels; wnCapF: all 32 (LIVE draws its moving picture over those). Exported per
-   frame after the HP-box overlay, which takes its rows out (P3DS_WnCapRow / P3DS_WnCapFull, on while P3DS_WnCapOn). */
-static u8 wnCapL[2][192],wnCapF[2][192];static void wnCapExport();
-extern "C" {u8 P3DS_WnCapRow[2][192],P3DS_WnCapFull[2][192];int P3DS_WnCapOn;}
+   margins beyond them too. wnCapL: the outer 8 strip pixels show it; wnCapM: which of the 32 strip pixels show it (LIVE draws its
+   moving picture over those, 2026-12-24: whole rows only left the still picture beside the HP boxes, run 1162's shade steps).
+   Exported per frame after the HP-box overlay, which takes its pixels out (P3DS_WnCapRow / P3DS_WnCapMask, on while P3DS_WnCapOn). */
+static u8 wnCapL[2][192];static u32 wnCapM[2][192];static void wnCapExport();
+extern "C" {u8 P3DS_WnCapRow[2][192];u32 P3DS_WnCapMask[2][192];int P3DS_WnCapOn;}
 static void battleGround(int);static void battleEdges();static void shinySides(u64);
 static int wnOverlayDirty; /* the HP-box overlay drew into P3DS_WideFillBuf last frame: wideNative must redraw (a reused strip kept the old sprite pixels stuck on the side) */
 static void wideBoxOverlay(){wnOverlayDirty=0;static WcPlan plan;static u32 st[64*192];static unsigned nF,nL,nPx;
@@ -1267,7 +1268,7 @@ static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static
     BG0 is applied to the whole strip by gpuscale strips() instead (wide_fadefix), so it is not done twice. */
  const u16 bc=*(const u16*)(R+0x50);unsigned bY=*(const u16*)(R+0x54)&31;if(bY>16)bY=16;const int bEff=(!(bc&1)&&((bc>>6)&3)>=2&&bY)?(int)((bc>>6)&3):0;
  memset(wnPlat,0,sizeof wnPlat);
- for(int y=0;y<192;y++)for(int side=0;side<2;side++){u32*o=P3DS_WideFillBuf+y*64+side*32;u32 done=0;const int x0=side?256:-32;u8 lay[32];wnCapL[side][y]=wnCapF[side][y]=0;
+ for(int y=0;y<192;y++)for(int side=0;side<2;side++){u32*o=P3DS_WideFillBuf+y*64+side*32;u32 done=0;const int x0=side?256:-32;u8 lay[32];wnCapL[side][y]=0;wnCapM[side][y]=0;
   const unsigned wmE=winEdge(y,side);
   /* 2026-11-04: a black front layer at the picture's edge (battle intro band, black frames) continues into the strip row, like
      the field strips (edgeBgBlack); only the back-most layer is drawn into the strips otherwise */
@@ -1290,7 +1291,7 @@ static u8 wnUnres[64*192];static u32 wnClean[64*192];static int wnCleanOk;static
     else o[xi]=lutBg[l.bpp8?ci:((me>>12)*16+ci)];
     done|=1u<<xi;lay[xi]=(u8)order[oi];}}
   for(int xi=0;xi<32;xi++){wnUnres[y*64+side*32+xi]=!(done&(1u<<xi));if(!(done&(1u<<xi))){o[xi]=bd;lay[xi]=5;}}
-  if(capW){int lo=1,full=1;for(int xi=0;xi<32;xi++)if(lay[xi]!=3){full=0;if(side?xi>=24:xi<8)lo=0;}wnCapL[side][y]=(u8)lo;wnCapF[side][y]=(u8)full;}
+  if(capW){int lo=1;u32 m=0;for(int xi=0;xi<32;xi++){if(lay[xi]!=3){if(side?xi>=24:xi<8)lo=0;}else m|=1u<<xi;}wnCapL[side][y]=(u8)lo;wnCapM[side][y]=m;}
   if(bEff){for(int xi=0;xi<32;xi++)if(bc&(1u<<lay[xi])){u32 c=o[xi];unsigned r=c>>24,g=(c>>16)&255,b=(c>>8)&255;
     if(bEff==2){r+=(255-r)*bY/16;g+=(255-g)*bY/16;b+=(255-b)*bY/16;}else{r-=r*bY/16;g-=g*bY/16;b-=b*bY/16;}o[xi]=(r<<24)|(g<<16)|(b<<8)|0xFF;}}}
  if(P3DS_InBattle){if(no&&!capW)battleGround(order[no-1]);battleEdges();}
@@ -1312,8 +1313,8 @@ static void shinySides(u64 now){
 }
 static void wnCapExport(){
  for(int side=0;side<2;side++)for(int y=0;y<192;y++){const u32*a=P3DS_WideFillBuf+y*64+side*32,*c=wnClean+y*64+side*32;int lo=1,full=1;
-  for(int xi=0;xi<32;xi++)if(a[xi]!=c[xi]){full=0;if(side?xi>=24:xi<8)lo=0;}
-  P3DS_WnCapRow[side][y]=(u8)(wnCleanOk&&wnCapL[side][y]&&lo);P3DS_WnCapFull[side][y]=(u8)(wnCleanOk&&wnCapF[side][y]&&full);}
+  u32 same=0;for(int xi=0;xi<32;xi++){if(a[xi]!=c[xi]){full=0;if(side?xi>=24:xi<8)lo=0;}else same|=1u<<xi;}(void)full;
+  P3DS_WnCapRow[side][y]=(u8)(wnCleanOk&&wnCapL[side][y]&&lo);P3DS_WnCapMask[side][y]=wnCleanOk?wnCapM[side][y]&same:0u;}
  P3DS_WnCapOn=1;
 }
 /* The colour the Native wide margins continue on the corners without an HP box. The game paints the platforms into BG3 (tiles 608 and up,

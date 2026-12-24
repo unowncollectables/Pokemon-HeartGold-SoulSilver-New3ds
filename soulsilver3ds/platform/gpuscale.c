@@ -728,7 +728,7 @@ static void strips(C3D_RenderTarget *t, int eye) { drawStrips(t, eye, 0, NULL); 
    unshifted like its strips. The screen fade and BG3's brighten /
    darken are applied like the centre's. */
 extern int P3DS_GcCapOuterOk, P3DS_GcCapOuterLive[2], P3DS_WnCapOn; extern C3D_Tex *P3DS_GcCapOuterTex[2]; extern float P3DS_GcCapRowX[2][24];
-extern unsigned char P3DS_WnCapRow[2][192], P3DS_WnCapFull[2][192];
+extern unsigned char P3DS_WnCapRow[2][192]; extern u32 P3DS_WnCapMask[2][192];
 static void capRect(float x0, float y0, float x1, float y1, float s) {   /* screen rectangle; the picture's texel = the screen pixel moved by s */
     C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
     C3D_ImmSendAttrib(x0, y0, 0, 0); C3D_ImmSendAttrib((x0 - s) / 512.0f, y0 / 256.0f, 0, 0);
@@ -742,6 +742,15 @@ static void capRuns(const unsigned char *rows, float x0, float x1, const float *
         if (!rows[y]) { y++; continue; }
         int e = y; while (e < b * 8 + 8 && rows[e]) e++;
         capRect(x0, 24.0f + y, x1, 24.0f + e, rx[b]); *n += (unsigned)(e - y); y = e; }
+}
+/* LIVE over a side strip: each run of strip pixels that show the picture (bit 0 = the strip's first pixel), rows with the same mask in a
+   band drawn together. Strip x 0..31 sits at screen x0..x0+32. */
+static void capStripRuns(const u32 *mask, float x0, const float *rx, unsigned *n) {
+    for (int b = 0; b < 24; b++) for (int y = b * 8; y < b * 8 + 8;) {
+        const u32 m = mask[y]; int e = y + 1; while (e < b * 8 + 8 && mask[e] == m) e++;
+        for (int i = 0; i < 32 && m;) { if (!((m >> i) & 1)) { i++; continue; } int j = i; while (j < 32 && ((m >> j) & 1)) j++;
+            capRect(x0 + i, 24.0f + y, x0 + j, 24.0f + e, rx[b]); *n += (unsigned)((j - i) * (e - y)); i = j; }
+        y = e; }
 }
 static void capOuter(C3D_RenderTarget *t, int eye) {
     static unsigned frames, shown, rowsSum, liveRows, said;
@@ -770,7 +779,7 @@ static void capOuter(C3D_RenderTarget *t, int eye) {
     } else if (P3DS_HazeOn) applyHaze();
     unsigned n = 0, nl = 0;
     capRuns(P3DS_WnCapRow[0], 0, 40, rx, &n); capRuns(P3DS_WnCapRow[1], 360, 400, rx, &n);
-    if (live) { capRuns(P3DS_WnCapFull[0], 40, 72, rx, &nl); capRuns(P3DS_WnCapFull[1], 328, 360, rx, &nl); }
+    if (live) { capStripRuns(P3DS_WnCapMask[0], 40, rx, &nl); capStripRuns(P3DS_WnCapMask[1], 328, rx, &nl); nl /= 32; }
     const int top = P3DS_WnCapRow[0][0] && P3DS_WnCapRow[1][0], bot = P3DS_WnCapRow[0][191] && P3DS_WnCapRow[1][191];
     if (top) capRect(0, 0, 400, 24, rx[0]);
     if (bot) capRect(0, 216, 400, 240, rx[23]);
