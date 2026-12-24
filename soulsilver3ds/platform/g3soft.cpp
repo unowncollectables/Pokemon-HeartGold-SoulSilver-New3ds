@@ -217,8 +217,9 @@ static unsigned g3FrameNo;static Tex*usedTex[96];static unsigned usedN,postFixes
 static int postVblCfg(){static int v=-1;if(v<0){v=1;FILE*f=fopen("sdmc:/3ds/soulsilver3ds/config.txt","r");char l[64];int x;if(f){while(fgets(l,sizeof l,f))if(sscanf(l,"tex_postvblank=%d",&x)==1)v=x!=0;fclose(f);}PSPNativeMemLog("[G3] tex_postvblank=%d",v);}return v;}
 extern "C" int P3DS_CfgInt(const char*,int);
 static Tex b2Tex[4]; /* ss3ds 0298 Black 2 battle sprites, see b2Lookup */
+static Tex shTex; /* ss3ds 0345 soft ground shadow, see shLookup */
 static Tex folTex[8*8]; /* run 73: slot 0 follower, slots 1..6 visible wild Pokemon (ss3ds 0110: 6 at once; 8 frames each), 7 = ambient flyer (0217) */
-static Tex*GetTexture(){u64 t=svcGetSystemTick();Tex*r=GetTextureImpl();if(r&&(r<folTex||r>=folTex+8*8)&&(r<b2Tex||r>=b2Tex+4)&&r->useF!=g3FrameNo+1){r->useF=g3FrameNo+1;if(usedN<96)usedTex[usedN++]=r;}u64 d=svcGetSystemTick()-t;prTex+=d;P3DS_SpkGetTexTicks+=d;return r;}
+static Tex*GetTexture(){u64 t=svcGetSystemTick();Tex*r=GetTextureImpl();if(r&&(r<folTex||r>=folTex+8*8)&&(r<b2Tex||r>=b2Tex+4)&&r!=&shTex&&r->useF!=g3FrameNo+1){r->useF=g3FrameNo+1;if(usedN<96)usedTex[usedN++]=r;}u64 d=svcGetSystemTick()-t;prTex+=d;P3DS_SpkGetTexTicks+=d;return r;}
 /* Decode into an explicit pixel buffer. front_ov prep uses a side buffer so t->px is never rewritten while the
    worker may still CRC/sample the submit-time image (a61df82: 71 texCrc mismatches with in-place DecodeTex). */
 static bool DecodeTexTo(Tex*e,u32*o){if(!e||!o)return false;const unsigned fmt=e->fmt,w=e->w,h=e->h;
@@ -305,10 +306,21 @@ extern "C" u32*P3DS_B2TexPixels(int slot,unsigned w,unsigned h){
  gtDrainIfBusy(3); /* the worker may still read last frame's pixels */
  Tex&t=b2Tex[slot];if(!t.px||t.w!=w||t.h!=h){free(t.px);t.px=(u32*)malloc(w*h*4);if(!t.px)return nullptr;}
  texFree(t.gt);t.gt=nullptr;t.off=0x7FF80+slot*8;t.pal=0x1FE80;t.fmt=3;t.w=w;t.h=h;t.c0=1;t.gen=0;t.raw=nullptr;t.rawN=0;return t.px;}
+/* ss3ds 0345 Battle area Look A (2026-12-24): the soft shadow under the foe. The hook draws it with format 6 (A5I3, so the draw is
+   blended), offset 0x7FFA0 and palette base 0x1FE80, a pair no real texture uses. 64x16: a dark oval, half see-through in the middle and
+   fading to nothing at its rim, in place of the game's hard grey blob (which sat on the platform the camera picture hides). */
+static inline Tex*shLookup(const G3SIM_TexImageParam_t&p){
+ if(p.textureFormat!=6||s_texPlttBase!=0x1FE80u||p.textureOffset!=0x7FFA0)return nullptr;
+ if(!shTex.px){u32*px=(u32*)malloc(64*16*4);if(!px)return nullptr;
+  for(int y=0;y<16;y++)for(int x=0;x<64;x++){const float dx=(x+0.5f-32)/32.f,dy=(y+0.5f-8)/8.f,d=dx*dx+dy*dy;
+   float a=d>=1?0:(1-d);a=a*a*(3-2*a);const unsigned al=(unsigned)(a*128+0.5f);px[y*64+x]=0x00141810u|(al<<24);}
+  shTex.px=px;shTex.off=0x7FFA0;shTex.pal=0x1FE80;shTex.fmt=6;shTex.w=64;shTex.h=16;shTex.c0=0;shTex.gen=0;shTex.raw=nullptr;shTex.rawN=0;shTex.gt=nullptr;}
+ return &shTex;}
 extern "C" void P3DS_B2TexFree(int slot){if(slot<0||slot>3)return;gtDrainIfBusy(3);Tex&t=b2Tex[slot];texFree(t.gt);t.gt=nullptr;free(t.px);t.px=nullptr;}
 static Tex*GetTextureImpl(){
  const auto&p=s_texImageParam;unsigned fmt=p.textureFormat;if(!fmt)return nullptr;
  if(p.textureOffset>=0x7FF80&&p.textureOffset<=0x7FF98){Tex*bt=b2Lookup(p);if(bt)return bt;}
+ if(p.textureOffset==0x7FFA0){Tex*sh=shLookup(p);if(sh)return sh;}
  /* 2026-11-07: only a live follower/wild/flyer slot (format 3, its palette base, pixels loaded) takes this branch. #357 widened it to 0x7FFC0 and
     returned folLookup's nullptr for any other texture there: a real texture at the very top of texture VRAM (the battle grass / shiny sparkle
     8x8 at 0x7FFC0) then drew untextured, a big flat box in the wild battle intro and no shiny effect. Everything else uses the normal cache. */

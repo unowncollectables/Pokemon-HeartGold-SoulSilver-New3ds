@@ -118,6 +118,27 @@ static int sprTexel(const u16 *a, u32 dc, const u8 *ov, int width, int tx, int t
 
 static const u8 SPW[3][4] = {{8, 16, 32, 64}, {16, 32, 32, 64}, {8, 8, 16, 32}}, SPH[3][4] = {{8, 16, 32, 64}, {8, 8, 16, 32}, {16, 32, 32, 64}};
 
+/* Battle layout NATIVE (2026-12-24, render3ds.cpp battleBoxCfg): the HP plates move 72 px outwards so their open end meets the 400 px
+   screen's edge. The DS's sprite X is 9 bits: 256..511 read as -256..-1, so the player plate's right part (X 256..327) would read as
+   -256..-185 and vanish. While WC_WrapFix is set, a sprite at X 256..375 counts as on the right when it continues a sprite on its
+   row to its left (same top line, priority and palette, starting within 8 px of that sprite's right edge), as the plate's parts do.
+   On a DS such a sprite was off the screen anyway, so nothing inside the 256 px picture changes. */
+int WC_WrapFix;
+static int oamXd(const u16 *oam, int i, int depth) {
+    const u16 *a = oam + i * 4; const int x = a[1] & 0x1FF;
+    if (x < 256) return x;
+    if (!WC_WrapFix || x >= 376 || depth <= 0) return x - 512;
+    for (int j = 0; j < 128; j++) { const u16 *b = oam + j * 4; if (j == i || (b[0] & 0x300) == 0x200) continue;
+        if ((b[0] & 255) != (a[0] & 255) || ((b[2] >> 10) & 3) != ((a[2] >> 10) & 3) || (b[2] >> 12) != (a[2] >> 12)) continue;
+        const unsigned shape = b[0] >> 14, size = b[1] >> 14; if (shape > 2) continue;
+        const int bw = SPW[shape][size] * ((b[0] & 0x300) == 0x300 ? 2 : 1), bx = oamXd(oam, j, depth - 1), e = bx + bw;
+        if (bx < x && e >= x - 8 && e <= x) return x; }
+    return x - 512;
+}
+int WC_OamX(const uint16_t *oam, int i) { return oamXd(oam, i, 3); }
+static s16 oxs[128];
+static void oxPrep(const u16 *oam) { for (int i = 0; i < 128; i++) oxs[i] = (s16)oamXd(oam, i, 3); }
+
 /* why the compositor can't draw this screen (0 = it can): 1 forced blank, 2 not graphics mode, 3 windows, 4 alpha blending,
    5 a BG that isn't text, 6 BG mosaic, 7 no 3D frame */
 /* run 103 wide_3d_alpha (default 1): the 3D layer blends by its own per-pixel alpha onto the 2nd-target layer below
@@ -156,7 +177,7 @@ static int composeNow(const WcPlan *p, const u8 *R, const WcSrc *S, u32 *center,
     unsigned bY = *(const u16 *)(R + 0x54) & 31; if (bY > 16) bY = 16;
     const u16 mb = *(const u16 *)(R + 0x6C); unsigned mf = mb & 31; if (mf > 16) mf = 16; const int mm = mf ? (mb >> 14) & 3 : 0;
     u32 lutB[256], lutO[256]; for (int k = 0; k < 256; k++) { lutB[k] = toM(S->bgpal[k]); lutO[k] = toM(S->objpal[k]); }
-    const u32 bd = lutB[0];
+    const u32 bd = lutB[0]; oxPrep(S->oam);
     /* sprites: where each one's middle is in a WIDE_OBJS part decides its shift (and whether it is stretched back) */
     u8 ord[128], spp[128]; int no = 0;
     for (int pr = 0; pr <= 3; pr++) for (int i = 0; i < 128; i++) { const u16 *a = S->oam + i * 4; if (((a[2] >> 10) & 3) != pr) continue;
@@ -165,13 +186,13 @@ static int composeNow(const WcPlan *p, const u8 *R, const WcSrc *S, u32 *center,
     if (p->objParts) for (int i = 0; i < 128; i++) { const u16 *a = S->oam + i * 4; if ((a[0] & 0x300) == 0x200) continue;
         const unsigned shape = a[0] >> 14, size = a[1] >> 14; if (shape > 2) continue;
         const int dbl = (a[0] & 0x300) == 0x300, bw = SPW[shape][size] * (dbl ? 2 : 1), bh = SPH[shape][size] * (dbl ? 2 : 1);
-        int x = a[1] & 0x1FF, y = a[0] & 255; if (x >= 256) x -= 512; if (y + bh > 256) y -= 256;
+        int x = oxs[i], y = a[0] & 255; if (y + bh > 256) y -= 256;
         const int cx = x + bw / 2, cy = y + bh / 2;
         for (int k = 0; k < p->n; k++) { const short *t = p->parts + k * 8; if (t[0] != 3) continue;
             if (cx >= t[4] && cx < t[5] && cy >= t[2] && cy < t[3]) { sdx[i] = t[6]; sst[i] = t[7] == 1; break; } } }
     /* objMark: a sprite whose columns never reach a strip cannot change a strip pixel; drop it once here instead of testing it on every line */
     if (stripFast) { int k = 0; for (int n = 0; n < no; n++) { const int i = ord[n]; const u16 *a = S->oam + i * 4; const unsigned shape = a[0] >> 14, size = a[1] >> 14;
-            const int dbl = (a[0] & 0x300) == 0x300, bw = shape > 2 ? 0 : SPW[shape][size] * (dbl ? 2 : 1); int xs = a[1] & 0x1FF; if (xs >= 256) xs -= 512; xs += sdx[i];
+            const int dbl = (a[0] & 0x300) == 0x300, bw = shape > 2 ? 0 : SPW[shape][size] * (dbl ? 2 : 1); int xs = oxs[i]; xs += sdx[i];
             if (sst[i] || (xs < 0 && xs + bw > -32) || (xs + bw > 256 && xs < 288)) { ord[k] = ord[n]; spp[k] = spp[n]; k++; } } no = k; }
     /* layers front to back: priority, then sprites before BGs, BG0 before BG3 */
     int lorder[4], nl = 0; for (int pr = 0; pr <= 3; pr++) for (int i = 0; i < 4; i++) if (p->L[i].on && p->L[i].prio == pr) lorder[nl++] = i;
@@ -196,7 +217,7 @@ static int composeNow(const WcPlan *p, const u8 *R, const WcSrc *S, u32 *center,
             const unsigned shape = a[0] >> 14, size = a[1] >> 14; if (shape > 2) continue;
             const int width = SPW[shape][size], height = SPH[shape][size], bw = width * (dbl ? 2 : 1), bh = height * (dbl ? 2 : 1);
             const int ypos = (y - (a[0] & 255)) & 255; if (ypos >= bh) continue;
-            int xs0 = a[1] & 0x1FF; if (xs0 >= 256) xs0 -= 512; const int xs = xs0 + sdx[i];
+            const int xs0 = oxs[i]; const int xs = xs0 + sdx[i];
             if ((xs + bw <= -32 || xs >= 288) && !sst[i]) continue;
             const u8 *ov = S->objvram; const int ext = (dc & 0x80000000u) != 0; const int bpp8 = (a[0] & 0x2000) != 0;
             s16 pa = 0, pb = 0, pc = 0, pd = 0; if (aff) { const int grp = (a[1] >> 9) & 31; pa = (s16)S->oam[grp * 16 + 3]; pb = (s16)S->oam[grp * 16 + 7]; pc = (s16)S->oam[grp * 16 + 11]; pd = (s16)S->oam[grp * 16 + 15]; }
@@ -307,11 +328,11 @@ int WC_Compose(const WcPlan *p, const u8 *R, const WcSrc *S, u32 *center, u32 *s
 int WC_ComposeObjStrips(const WcPlan *p, const u8 *R, const WcSrc *S, u32 *strip) {
     static u32 scratch[256 * 192]; u8 mask[192]; int n = 0; const u32 dc = *(const u32 *)R;
     if (!(dc & 0x1000) || WC_Check(p, R, S->frame3d != 0)) return 0;
-    memset(mask, 0, sizeof mask);
+    memset(mask, 0, sizeof mask); oxPrep(S->oam);
     for (int i = 0; i < 128; i++) { const u16 *a = S->oam + i * 4; if ((a[0] & 0x300) == 0x200) continue;
         const unsigned shape = a[0] >> 14, size = a[1] >> 14; if (shape > 2) continue;
         const int dbl = (a[0] & 0x300) == 0x300, bw = SPW[shape][size] * (dbl ? 2 : 1), bh = SPH[shape][size] * (dbl ? 2 : 1);
-        int x = a[1] & 0x1FF; if (x >= 256) x -= 512; if (x >= 0 && x + bw <= 256) continue;
+        int x = oxs[i]; if (x >= 0 && x + bw <= 256) continue;
         if (x + bw <= -32 || x >= 288) continue;
         const int y0 = a[0] & 255; for (int k = 0; k < bh; k++) { const int y = (y0 + k) & 255; if (y < 192 && !mask[y]) { mask[y] = 1; n++; } } }
     if (!n) return 0;
@@ -333,11 +354,11 @@ int WC_ComposeObjStrips(const WcPlan *p, const u8 *R, const WcSrc *S, u32 *strip
 unsigned WC_StripHash(const u8 *R, const WcSrc *S) {
     unsigned h = 2166136261u; const u32 dc = *(const u32 *)R;
 #define HM(v) (h = (h ^ (unsigned)(v)) * 16777619u)
-    HM(dc); for (int i = 0; i < 4; i++) HM(*(const u16 *)(R + 8 + i * 2));
+    HM(dc); for (int i = 0; i < 4; i++) HM(*(const u16 *)(R + 8 + i * 2)); oxPrep(S->oam); HM(WC_WrapFix);
     for (int i = 0; i < 128; i++) { const u16 *a = S->oam + i * 4; if ((a[0] & 0x300) == 0x200) continue;
         const unsigned shape = a[0] >> 14, size = a[1] >> 14; if (shape > 2) continue;
         const int aff = (a[0] & 0x100) != 0, dbl = (a[0] & 0x300) == 0x300, width = SPW[shape][size], height = SPH[shape][size], bw = width * (dbl ? 2 : 1);
-        int x = a[1] & 0x1FF; if (x >= 256) x -= 512; if (x >= 0 && x + bw <= 256) continue;
+        int x = oxs[i]; if (x >= 0 && x + bw <= 256) continue;
         if (x + bw <= -32 || x >= 288) continue;
         HM(i); HM(a[0]); HM(a[1]); HM(a[2]);
         if (aff) { const int grp = (a[1] >> 9) & 31; HM(S->oam[grp * 16 + 3]); HM(S->oam[grp * 16 + 7]); HM(S->oam[grp * 16 + 11]); HM(S->oam[grp * 16 + 15]); }
@@ -350,6 +371,44 @@ unsigned WC_StripHash(const u8 *R, const WcSrc *S) {
             for (int k = 0; k < rowBytes / 4 && (addr & ~3u) + (unsigned)k * 4 + 4 <= 0x40000; k++) HM(w[k]); } }
 #undef HM
     return h; }
+
+/* Battle layout NATIVE: the sprites in the outer 40 columns of each side of the 400 px screen (DS x -72..-33 and 288..327), the
+   part of the HP plates beyond the 3D side strips. out is 128 x 256 words 0xRRGGBBFF (alpha 0 = nothing): left side in columns
+   0..39, right side in 64..103, rows 0..191. Sprites only, front one wins (the margins hold no BG layers); brightness fades
+   (BLDY with sprites as 1st target, master brightness) and WINOUT's sprite bit as the strips. Returns the pixels drawn. */
+int WC_ComposeObjOuter(const uint8_t *R, const WcSrc *S, uint32_t *out) {
+    const u32 dc = *(const u32 *)R; if ((dc & 0x80) || !(dc & 0x1000) || ((dc >> 16) & 3) != 1) return 0;
+    if ((dc & 0xE000) && !((*(const u16 *)(R + 0x4A) >> 4) & 1)) return 0;
+    const u16 bc = *(const u16 *)(R + 0x50); const unsigned eff = (bc >> 6) & 3; unsigned bY = *(const u16 *)(R + 0x54) & 31; if (bY > 16) bY = 16;
+    const u16 mb = *(const u16 *)(R + 0x6C); unsigned mf = mb & 31; if (mf > 16) mf = 16; const int mm = mf ? (mb >> 14) & 3 : 0;
+    const int bm = eff >= 2 && bY && (bc & 0x10) ? (int)eff : 0;
+    oxPrep(S->oam); int n = 0; const u8 *ov = S->objvram; const int ext = (dc & 0x80000000u) != 0;
+    u8 ord[128]; int no = 0;
+    for (int pr = 0; pr <= 3; pr++) for (int i = 0; i < 128; i++) { const u16 *a = S->oam + i * 4; if (((a[2] >> 10) & 3) != pr) continue;
+        if ((a[0] & 0x300) == 0x200 || ((a[0] >> 10) & 3) >= 2) continue; const unsigned shape = a[0] >> 14, size = a[1] >> 14; if (shape > 2) continue;
+        const int bw = SPW[shape][size] * ((a[0] & 0x300) == 0x300 ? 2 : 1), x = oxs[i];
+        if ((x < -32 && x + bw > -72) || (x + bw > 288 && x < 328)) ord[no++] = (u8)i; }
+    if (!no) return 0;
+    for (int n_ = no - 1; n_ >= 0; n_--) { const int i = ord[n_]; const u16 *a = S->oam + i * 4;
+        const int aff = (a[0] & 0x100) != 0, dbl = (a[0] & 0x300) == 0x300; const unsigned shape = a[0] >> 14, size = a[1] >> 14;
+        const int width = SPW[shape][size], height = SPH[shape][size], bw = width * (dbl ? 2 : 1), bh = height * (dbl ? 2 : 1), bpp8 = (a[0] & 0x2000) != 0, xs = oxs[i];
+        s16 pa = 0, pb = 0, pc = 0, pd = 0; if (aff) { const int grp = (a[1] >> 9) & 31; pa = (s16)S->oam[grp * 16 + 3]; pb = (s16)S->oam[grp * 16 + 7]; pc = (s16)S->oam[grp * 16 + 11]; pd = (s16)S->oam[grp * 16 + 15]; }
+        for (int ypos = 0; ypos < bh; ypos++) { const int y = ((a[0] & 255) + ypos) & 255; if (y >= 192) continue;
+            for (int xo = 0; xo < bw; xo++) { const int X = xs + xo; int col;
+                if (X >= -72 && X < -32) col = X + 72; else if (X >= 288 && X < 328) col = 64 + X - 288; else continue;
+                int tx, ty; u32 ci;
+                if (aff) { const int rx = pa * (xo - bw / 2) + pb * (ypos - bh / 2) + (width / 2 << 8), ry = pc * (xo - bw / 2) + pd * (ypos - bh / 2) + (height / 2 << 8);
+                    tx = rx >> 8; ty = ry >> 8; if (rx < 0 || ry < 0 || tx >= width || ty >= height) continue; }
+                else { tx = (a[1] & 0x1000) ? width - 1 - xo : xo; ty = (a[1] & 0x2000) ? height - 1 - ypos : ypos; if (xo >= width) continue; }
+                if (!sprTexel(a, dc, ov, width, tx, ty, &ci)) continue;
+                const u16 c5 = bpp8 ? (ext ? *(const u16 *)(S->objext + ((a[2] >> 12) * 256 + ci) * 2) : S->objpal[ci]) : S->objpal[(a[2] >> 12) * 16 + ci];
+                u32 c = toM(c5); unsigned r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+                for (int k = 0; k < 2; k++) { const int m = k ? mm : bm; const unsigned f = k ? mf : bY; if (!m) continue;
+                    if (m == 1 || (m == 2 && k == 0)) { r += (255 - r) * f / 16; g += (255 - g) * f / 16; b += (255 - b) * f / 16; }
+                    else { r -= r * f / 16; g -= g * f / 16; b -= b * f / 16; } }
+                u32 *o = out + y * 128 + col; if (!(*o & 255)) n++; *o = (r << 24) | (g << 16) | (b << 8) | 0xFF; } } }
+    return n;
+}
 
 /* ss3ds sharp game text (ss3ds_gametext.c): the wide picture column (0..319 = DS -32..287) that shows column bgcol of layer L's map
    on screen line y; -1 when no column shows it. Where a column is shown more than once (fills), the one that continues its

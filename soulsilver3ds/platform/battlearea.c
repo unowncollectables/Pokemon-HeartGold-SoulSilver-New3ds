@@ -49,6 +49,10 @@ static void logPin(int slot, const char *fmt, ...) {
 extern int P3DS_BattleAreaCfg(void);     /* render3ds.cpp: 0 OFF, 1 CAMERA */
 extern int P3DS_BattleCameraCfg(void);   /* render3ds.cpp: 0 CLOSE, 1 WIDE, 2 HIGH */
 extern int P3DS_BattleLiveCfg(void);     /* render3ds.cpp: 1 = Battle area LIVE (CAMERA plus the scene drawn again in battle) */
+/* render3ds.cpp, Battle layout NATIVE (2026-12-24): the battle's 256x192 sits this many rows lower on the Native wide screen (0 or 24).
+   P3DS_BattleOy: this battle, now (0 outside battle, in the summary or the settings); P3DS_BattleOyCfg: what the next battle will use.
+   The place picture stays where the camera put it on the screen, so the battle's DS row y shows the picture's row y + that offset. */
+extern int P3DS_BattleOy(void); extern int P3DS_BattleOyCfg(void);
 /* g3gpu.c (battle_area LIVE) */
 extern void G3G_LiveRecord(int on); extern int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN);
 extern void G3G_LiveFree(void); extern int G3G_LiveKept(void); extern void *G3G_LiveRender(void *base, const float *p);
@@ -228,6 +232,7 @@ static int camKind = -1, camFrame = 1, camDir = -1, camHook;   /* camHook: 1 = h
 static int camBackUsed = -1, camUpUsed = -1, camClear = -1;   /* hook 0341: distance and height after the wall check, tiles clear behind you */
 static unsigned camHoldFrames, camBlackSeen, camNotBlack;
 static int lookEff, atUpEff;                 /* the pose last handed to hook 0341/0342, look point moved kLookMul times further out */
+static int aimAhead = -1, aimHook; static float aimFrom, aimTo;   /* hook 0344: open tiles in front of you, the foe's ground distance before and after the aim */
 static volatile int camWantFinal;           /* the hold ran out with some shots taken: the render thread puts them together */
 static int shots; static unsigned camGrabDrawn; static u16 *accC; static u8 *accN; static const char *shotHow;
 static int shotDropped, shotFirst, sideShots, fullShots;   /* sideShots: shots that brought real side strips (x -32..-1, 256..287); fullShots: shots that brought the whole 400x240 screen (native wide) */
@@ -268,6 +273,7 @@ int P3DS_BattleCamHold(void) {
         { const int f = P3DS_BattleCameraCfg(); camFrame = f >= 0 && f <= 2 ? f : 1; }
         free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camGrabDrawn = 0; camWantFinal = 0; lookEff = atUpEff = 0; shotDropped = 0; shotFirst = -1; bmpPending = 0; P3DS_BaPicFull = 0;
         liveOn = P3DS_BattleLiveCfg(); liveReady = 0; if (liveOn) G3G_LiveRecord(1);
+        aimAhead = -1; aimHook = 0; aimFrom = aimTo = 0;
         camHold = 1; camHoldFrames = camDrawn = camGrabbed = camEmpty = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1;
     }
     if (camGrabbed) { camHold = 0; return 0; }
@@ -331,6 +337,28 @@ int P3DS_BattleCamDraw3(int *p) {
 void P3DS_BattleCamFacing(int dir) { camDir = dir >= 0 && dir <= 3 ? dir : -1; }
 /* hook 0341: where the camera ended up after the wall check (field units) and how many tiles behind you were walkable */
 void P3DS_BattleCamPlaced(int back, int up, int clearTiles) { camBackUsed = back; camUpUsed = up; camClear = clearTiles; }
+/* hook 0344 (2026-12-24, Look A, Nathan: "just them on the ground"): run 1162's LIVE photo had the foe's feet on a rock wall a few
+   tiles ahead. The hook walks forward from your tile the way you face with the game's own collision check (sub_020548C0) and hands
+   over how many tiles are open (at most kAheadMax). If the ground under the foe's feet (picture row kFoeRow, plus the Battle boxes
+   offset: the battle sits lower on the place) lies past the last open tile, the camera tips down just enough that it lands inside the
+   open tiles; the look point's height p[5] changes, nothing else. p as from P3DS_BattleCamDraw3, after the wall check behind you. */
+enum { kAheadMax = 12, kFoeRow = 96 };
+void P3DS_BattleCamAim(int *p, int ahead) {
+    if (!camHold || camGrabbed || !p) return;
+    aimHook = 1;
+    const float up = (float)p[1], L = (float)p[2], tf = tanf(p[3] * 6.2831853f / 65536.0f);
+    if (L < 1.0f || up < 1.0f || lookEff <= 0) return;
+    const float a0 = (float)atUpEff, th = atanf((up - a0) / L);
+    const float al = atanf(((float)(kFoeRow + P3DS_BattleOyCfg()) - 96.0f) / 96.0f * tf);
+    const float d = th + al > 0.005f ? up / tanf(th + al) : 1e6f;   /* camera to the ground under the foe's feet, along the ground */
+    aimAhead = ahead < 0 ? 0 : ahead > kAheadMax ? kAheadMax : ahead; aimFrom = aimTo = d;
+    const float dmax = (float)p[0] + 16.0f * aimAhead + 4.0f, dmin = (float)p[0] + 20.0f;   /* inside the last open tile; never on top of you */
+    if (aimAhead >= kAheadMax || d <= dmax) return;
+    const float dt = dmax > dmin ? dmax : dmin, th2 = atanf(up / dt) - al;
+    if (!(th2 > th) || th2 > 1.2f) return;
+    const float a1 = up - L * tanf(th2);
+    p[5] += (int)(a1 - a0 + (a1 >= a0 ? 0.5f : -0.5f)); atUpEff = (int)(a1 + (a1 >= 0 ? 0.5f : -0.5f)); aimTo = dt;
+}
 void P3DS_BattleCamDrew(void) { camDrawn++; }
 /* render3ds.cpp: 1 while the camera frames are being drawn and shot (it asks the 3D pass for the wide side strips then) */
 int P3DS_BaCamHolding(void) { return camHold && !camGrabbed; }
@@ -418,7 +446,7 @@ static void platSample(void) {
     static const short box[2][4] = { { 140, 60, 250, 110 }, { 0, 130, 120, 191 } };
     float r = 0, g = 0, b = 0; unsigned n = 0;
     for (int k = 0; k < 2; k++) for (int y = box[k][1]; y <= box[k][3]; y += 2) for (int x = box[k][0]; x <= box[k][2]; x += 2) {
-        const u32 c = *at(x, y); if (!DRAWN(c)) continue; r += c >> 24; g += (c >> 16) & 255; b += (c >> 8) & 255; n++; }
+        const u32 c = *at(x, y + P3DS_BattleOyCfg()); if (!DRAWN(c)) continue; r += c >> 24; g += (c >> 16) & 255; b += (c >> 8) & 255; n++; }
     platReady = n >= 200;   /* about 3% of the boxes: less = the platforms stand on sky or nothing, keep the game's colours */
     if (platReady) { platGround = ((u32)(r / n) << 24) | ((u32)(g / n) << 16) | ((u32)(b / n) << 8) | 0xFF; platGen++; }
 }
@@ -439,6 +467,18 @@ u32 P3DS_BaPlatColor(u32 c) {
     return out;
 }
 
+/* ---------------------------------------------------------------- Look A: the Pokemon stand on the place (2026-12-24)
+   Nathan, after the mock-ups: "no grass clump just them on the ground". While this battle shows the place picture, the game's grass
+   platforms are not drawn over it (gpucomp.c skips its platform pass; frames the CPU draws give the platform pixels the picture too)
+   and the foe's hard shadow becomes a soft one (hook 0345 in pokepic.c draws it from g3soft.cpp's soft shadow texture). */
+static unsigned groundShadows;
+int P3DS_BaGroundOn(void) { return picShown && P3DS_InBattle; }
+int SS3DS_SoftShadowOn(void) {   /* pokepic.c (hook 0345), game thread, for each shadow the game would draw */
+    if (!(picShown && P3DS_InBattle)) return 0;
+    if (!groundShadows++) PSPNativeMemLog("[BATTLEBG] ground: soft shadow under the foe (hook 0345)");
+    return 1;
+}
+
 /* fewer drawn pixels than this (1 in 50) = nothing of the place came back: show the game's own background, never a sky alone */
 enum { kMinDrawnDiv = 50 };
 static unsigned camT0;   /* when shotFinish started: "finished in" covers the sky, the shots' average and the finishing pass */
@@ -451,9 +491,14 @@ static void camDone(const char *how, unsigned px3d) {
     static int saved;   /* the BMP is written once per start-up, at the end of that battle (P3DS_BaBattleEnd): never at its start */
     const int save = !empty && !saved; if (save) { saved = 1; bmpPending = 1; }
     camEmpty = empty; camGrabbed = 1;
-    logPin(2, "[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d far %d near %d%s, %d tiles clear behind you, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms%s)",
+    char aim[120];
+    if (!aimHook) snprintf(aim, sizeof aim, ", ground ahead not checked (hook 0344 missing)");
+    else if (aimAhead < 0) snprintf(aim, sizeof aim, ", ground ahead not checked");
+    else if (aimTo < aimFrom - 0.5f) snprintf(aim, sizeof aim, ", %d tiles open ahead: tipped down so the foe stands %d units away (was %d, on a wall)", aimAhead, (int)aimTo, (int)aimFrom);
+    else snprintf(aim, sizeof aim, ", %d tiles open ahead, the foe stands %d units away", aimAhead, (int)(aimFrom < 9999 ? aimFrom : 9999));
+    logPin(2, "[BATTLEBG] camera picture taken (%s, %s, %s %s, back %d up %d look %d far %d near %d%s, %d tiles clear behind you%s, %u of %d pixels drawn, horizon y %d, %u frames held, %u black, finished in %u ms%s)",
                     kKindName[camKind], how, kFrameName[camFrame], camHook >= 2 ? (camDir >= 0 ? kDirName[camDir] : "facing unknown") : "north (hook 0341 missing)",
-                    camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, q->far < kFarMax ? q->far : kFarMax, camNear(), camHook == 3 ? "" : " (hook 0342 missing)", camClear,
+                    camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, q->far < kFarMax ? q->far : kFarMax, camNear(), camHook == 3 ? "" : " (hook 0342 missing)", camClear, aim,
                     px3d, PW * PH, (int)camHorizon(), camHoldFrames, camBlackSeen, t1 - t0, save ? ", saved at the battle's end" : ", not saved");
     if (liveOn) {   /* LIVE: keep the frame this picture came from */
         if (empty) liveStop();
@@ -578,8 +623,9 @@ const u32 *P3DS_BaBattleStart(void) {
     if (camGrabbed && camEmpty && camBattleNote == noteN) { PSPNativeMemLog("[BATTLEBG] camera picture was empty: the game's own background for this battle"); return NULL; }
     if (camGrabbed && camBattleNote == noteN) {
         platOn = platReady; picShown = 1; liveT0 = 0; liveDone = 0; liveFrames = 0;
-        PSPNativeMemLog("[BATTLEBG] camera picture shown for this battle (%s, %s); platforms %s (ground %02x %02x %02x)", kKindName[camKind], kFrameName[camFrame],
-                        platOn ? "in the ground's colour" : "in the game's colours (too little ground under them)", platGround >> 24, (platGround >> 16) & 255, (platGround >> 8) & 255);
+        groundShadows = 0;
+        PSPNativeMemLog("[BATTLEBG] camera picture shown for this battle (%s, %s); platforms hidden, the Pokemon stand on the place (Look A)%s", kKindName[camKind], kFrameName[camFrame],
+                        P3DS_BattleOyCfg() ? "; Battle layout NATIVE: the battle sits 24 rows lower" : "");
         return camPic; }
     if (!camFail) PSPNativeMemLog("[BATTLEBG] camera: no picture for this battle (it did not start from the overworld, or hook 0340 is missing): the game's own background");
     return NULL;
@@ -609,7 +655,8 @@ enum { kLiveMs = 1100, kSwayMs = 9000 };
 extern int P3DS_GcCapDx, P3DS_GcRowSd, P3DS_GcRowOn[4]; extern int P3DS_BattleRowExtra(int y, int sd);
 static float groundDepth(int y) {   /* depth along the view of the flat ground seen at DS row y, from the picture's pose; <0 = none */
     const Pose *q = camPose(); const float up = (float)(camUpUsed >= 0 ? camUpUsed : q->up), tf = tanf(q->fov * 6.2831853f / 65536.0f);
-    const float pitch = atanf((up - (float)q->atUp) / (float)q->look), beta = pitch + atanf(((float)y - 96.0f) / 96.0f * tf);
+    const float L = lookEff > 0 ? (float)lookEff : (float)q->look, a = lookEff > 0 ? (float)atUpEff : (float)q->atUp;   /* the pose as aimed (hook 0344) */
+    const float pitch = atanf((up - a) / L), beta = pitch + atanf(((float)y - 96.0f) / 96.0f * tf);
     if (up <= 1.0f || beta < 0.02f) return -1.0f;
     return up / sinf(beta) * cosf(beta - pitch);
 }
@@ -617,7 +664,8 @@ static float groundDepth(int y) {   /* depth along the view of the flat ground s
 static int liveEye(float *le, float *th) {
     *le = *th = 0;
     if (P3DS_GcRowSd < 0 || !P3DS_GcRowOn[3]) return 0;
-    const float D1 = groundDepth(100), D2 = groundDepth(164); if (D1 <= 0 || D2 <= 0 || D1 <= D2 + 1.0f) return 0;
+    const int oy = P3DS_BattleOy();   /* Battle layout NATIVE: the battle's rows 100 and 164 show the picture's rows 24 lower */
+    const float D1 = groundDepth(100 + oy), D2 = groundDepth(164 + oy); if (D1 <= 0 || D2 <= 0 || D1 <= D2 + 1.0f) return 0;
     const float R1 = (float)P3DS_BattleRowExtra(100, P3DS_GcRowSd), R2 = (float)P3DS_BattleRowExtra(164, P3DS_GcRowSd);
     const float c = 128.0f * liveCot / 1.3333f;   /* DS px per unit of sideways view (the same aspect as the render) */
     const float l = -(R1 - R2) / (c * (1.0f / D1 - 1.0f / D2)), t = -R1 / c - l / D1;
@@ -662,7 +710,7 @@ static volatile int cpuArmed; static const u8 *cpuV; static unsigned cpuCharb, c
 void P3DS_BaCpuArm(int on, const u8 *bgv, unsigned charb, unsigned mapb, unsigned w, unsigned h, unsigned hofs, unsigned vofs) {
     if (!on || !picShown || !camPic || !bgv) { cpuArmed = 0; return; }
     cpuV = bgv; cpuCharb = charb; cpuMapb = mapb; cpuW = w; cpuH = h; cpuHofs = hofs; cpuVofs = vofs; cpuArmed = 1;
-    static unsigned n; if (n++ < 4) PSPNativeMemLog("[BATTLEBG] a frame drawn by the CPU keeps the battle area picture (BG3 pixels take it, platforms stay)");
+    static unsigned n; if (n++ < 4) PSPNativeMemLog("[BATTLEBG] a frame drawn by the CPU keeps the battle area picture (BG3 pixels take it, platforms too)");
 }
 static inline u32 to666(u32 c) { return ((c >> 26) & 0x3F) | (((c >> 18) & 0x3F) << 8) | (((c >> 10) & 0x3F) << 16); }
 static inline u32 from666(u32 v) { const u32 r = v & 0x3F, g = (v >> 8) & 0x3F, b = (v >> 16) & 0x3F;
@@ -679,10 +727,11 @@ static int cpuPlat(unsigned x, unsigned line) {
 }
 void P3DS_BaCpuLine(u32 line, u32 *bg, int layers) {
     if (!cpuArmed || line >= 192 || !camPic) return;
-    const u32 *row = camPic + (line + 24) * 512 + 72;
+    const u32 *row = camPic + (line + 24 + P3DS_BattleOy()) * 512 + 72;   /* Battle layout NATIVE: the battle sits lower on the picture */
+    const int ground = P3DS_BaGroundOn();   /* Look A: the platforms take the picture too */
     for (unsigned x = 0; x < 256; x++)
         for (int k = 0; k < layers && k < 3; k++) { u32 *v = bg + k * 256 + x; if ((*v >> 24) != 0x08) continue;
-            if (cpuPlat(x, line)) { if (platOn) *v = 0x08000000u | to666(P3DS_BaPlatColor(from666(*v))); continue; }
+            if (!ground && cpuPlat(x, line)) { if (platOn) *v = 0x08000000u | to666(P3DS_BaPlatColor(from666(*v))); continue; }
             *v = 0x08000000u | to666(row[x]); }
     cpuLines++;
 }
@@ -696,5 +745,8 @@ void P3DS_BaCamFinishForTest(u32 *buf, int f, int indoor, int tod_unused) {
 int P3DS_BaFarForTest(int indoor, int f) { const Pose *q = &kPose[indoor][f]; return q->far < kFarMax ? q->far : kFarMax; }
 /* tools/battle_camera_test.c: the eye-level pose (hook 0342) as {back, up, look, atUp, fov half angle index, far, near} */
 void P3DS_BaEyePoseForTest(int indoor, int *o) { const Pose *q = &kEyeWide[indoor]; o[0] = q->back; o[1] = q->up; o[2] = q->look; o[3] = q->atUp; o[4] = q->fov; o[5] = q->far; o[6] = kNearEye; }
+/* tools/battle_camera_test.c: hook 0344's aim on a made-up pose (holding, look point already handed over) */
+void P3DS_BaAimForTest(int *p, int ahead, int lookL, int atUp) { camHold = 1; camGrabbed = 0; lookEff = lookL; atUpEff = atUp; P3DS_BattleCamAim(p, ahead); camHold = 0; }
+int P3DS_BaAimAtUpForTest(void) { return atUpEff; }
 void P3DS_BaCamBackForTest(u32 *buf, int f, int indoor) { gBuf = buf; camKind = indoor ? K_CAVE : K_GRASS; camFrame = f; camBack(); }
 #endif

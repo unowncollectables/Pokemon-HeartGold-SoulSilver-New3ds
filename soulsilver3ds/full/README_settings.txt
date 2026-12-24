@@ -589,6 +589,18 @@ battle_camera=1    L+R+Y > DEBUG > Battle camera (2026-12-19). How CAMERA
   above, more ground). The grass platforms take the colour of the ground
   under them. Live from the next battle.
   Reuses the retired MOBILE PC DEV row (mobile_pc_dev is ignored).
+  With the place picture shown (CAMERA or LIVE) the grass platforms are
+  hidden and the Pokemon stand on the place with a soft shadow (Look A,
+  2026-12-24, hooks 0344 and 0345); the camera tips down when the ground
+  under the foe would be a wall.
+battle_boxes=0     L+R+Y > DEBUG > Battle layout (2026-12-24). 0 DS (default),
+  1 NATIVE: with Native wide ALL, the battle laid out for the 400x240 screen.
+  The battle sits 24 rows lower, so the message box is on the bottom edge
+  and more of the place shows above it; the HP plates keep their DS size and
+  move out until their open end meets the real screen edge (slide in/out and
+  shake follow). The Pokemon stay where the game puts them, so move effects
+  still hit. Applies from the next battle. Log: [BATTLE] layout this battle.
+  Reuses the retired UNION ROOM GUARD row (108; union_guard is ignored).
 stereo_look=0      L+R+Y > LOOK > 3D look. Press B to save. (2026-12-17)
   Overworld 3D depth with the 3D slider up. CLASSIC (0, default): the old
   look, the scene sits close to one depth behind the screen. DEEP (1): real

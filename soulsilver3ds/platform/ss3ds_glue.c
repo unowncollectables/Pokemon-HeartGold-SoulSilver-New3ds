@@ -155,6 +155,7 @@ void *__wrap_OverlayManager_New(const void *template, void *parentWork, int heap
         extern int P3DS_InBattle;
         const int battle = template == (const void *)gOverlayTemplate_Battle ||
                            (!gOverlayTemplate_Battle && ((const int *)template)[3] == 12);
+        { extern int P3DS_BattleOvlTop; P3DS_BattleOvlTop = battle; }   /* Battle layout NATIVE (render3ds.cpp): the battle's own screen is up */
         static unsigned seen;
         if (!field && seen < 24) { seen++; extern void PSPNativeMemLog(const char *, ...); PSPNativeMemLog("[3DS] overlay manager %p ovy %d battle %d", template, ((const int *)template)[3], battle); }
         {

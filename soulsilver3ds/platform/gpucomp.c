@@ -575,6 +575,9 @@ static u32 *camRb; extern void P3DS_LogPin(int slot, const char *line); extern i
 /* battle_area LIVE (battlearea.c P3DS_BaLiveFrame -> g3gpu.c G3G_LiveRender): this compose's BG3 picture, NULL = capTex (the still picture) */
 static C3D_Tex *capBind; extern void *P3DS_BaLiveFrame(void *base); extern int P3DS_BaLiveEyeRows(void);
 extern const u32 *P3DS_BaBattleStart(void); extern void P3DS_BaBattleEnd(void); extern void P3DS_BaCamTakeNative(const u32 *rb);
+/* 2026-12-24: Look A (battlearea.c: no platforms over the place picture) and Battle layout NATIVE (render3ds.cpp: the battle sits 24 rows
+   lower on the Native wide screen; the picture stays put, so BG3's row y shows the picture's row y + 24 + that offset) */
+extern int P3DS_BaGroundOn(void); extern int P3DS_BattleOy(void);
 static C3D_Tex capTex; static int capOk = -1;
 static int capHave, capShowL, capTag; static u32 capTagB, capTagBd;
 static u32 capRef, capLastH; static unsigned capStable;
@@ -606,7 +609,8 @@ static int capLoad(const u32 *pic) {
     u32 *buf = (u32 *)linearAlloc(512 * 256 * 4);
     if (!buf) { PSPNativeMemLog("[BATTLEBG] no linear memory to load the battle area picture: the game's own background"); return 0; }
     memcpy(buf, pic, 512 * 256 * 4);
-    for (int y = 0; y < 192; y++) { const u32 *row = buf + (y + 24) * 512;
+    const int oy = P3DS_BattleOy();
+    for (int y = 0; y < 192; y++) { const u32 *row = buf + (y + 24 + oy) * 512;
         for (int j = 0; j < 32; j++) { P3DS_GcCapStrip[y * 64 + j] = row[40 + j] | 0xFFu; P3DS_GcCapStrip[y * 64 + 32 + j] = row[328 + j] | 0xFFu; } }
     P3DS_DcFlush(buf, 512 * 256 * 4);
     gcIdle(); gcFrameBegin(); C3D_SyncDisplayTransfer(buf, GX_BUFFER_DIM(512, 256), (u32 *)capTex.data, GX_BUFFER_DIM(512, 256), CAP_UP_FLAGS); P3DS_FrameEnd();
@@ -672,12 +676,13 @@ void P3DS_GcCapCpuFrame(const u8 *regs, const u8 *bgv) {
 static void capBands(void) {
     P3DS_GcCapOuterTex[fpEye] = capBind ? capBind : &capTex; P3DS_GcCapOuterLive[fpEye] = capBind != NULL; if (!fpEye) P3DS_GcCapOuterOk = P3DS_BaPicFull;
     const int rowOn = P3DS_GcRowSd >= 0 && P3DS_GcRowOn[3] && !P3DS_BaLiveEyeRows();   /* LIVE right eye: the scene carries the ground's depth itself */
+    const float oy = (float)(24 + P3DS_BattleOy());   /* the picture's row for BG3's row 0 */
     for (int r = 0; r < 24; r++) { if (nq >= MAXQ) { fail = 1; return; }
         const int sy = r * 8;
         const float s = (float)(P3DS_GcCapDx + (rowOn ? P3DS_BattleRowExtra(sy + 4, P3DS_GcRowSd) : 0));
         P3DS_GcCapRowX[fpEye][r] = s;
         const float x0 = -32.0f + s, x1 = 288.0f + s, y0 = (float)sy, y1 = (float)(sy + 8);
-        const float u0 = 40.0f / 512, u1 = 360.0f / 512, v0 = (24.0f + sy) / 256, v1 = (32.0f + sy) / 256;
+        const float u0 = 40.0f / 512, u1 = 360.0f / 512, v0 = (oy + sy) / 256, v1 = (oy + 8.0f + sy) / 256;
         GV *v = vb + nq * 6; nq++;
         v[0] = (GV){ x0, y0, u0, v0 }; v[1] = (GV){ x0, y1, u0, v1 }; v[2] = (GV){ x1, y0, u1, v0 };
         v[3] = (GV){ x1, y0, u1, v0 }; v[4] = (GV){ x0, y1, u0, v1 }; v[5] = (GV){ x1, y1, u1, v1 }; }
@@ -831,7 +836,7 @@ int P3DS_GcComposeA(const u8 *regs, const u8 *bgv, const u8 *objv, const u16 *bg
             if (i == 0 && (dc & 8)) { if (fx == 1) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, 5); fail = 1; break; }
                 gcSec = (int)(secondM & 1); batchBegin(1, fx); bat[nb - 1].count = 6; has3d = 1; belowM |= 1; if (fx) usedFx = 1; continue; }
             const int capBg = capS && i == 3;
-            gcTileFx=exactB&&fx>=2; gcSec = (int)((secondM >> i) & 1); batchBegin(capBg ? 2 : 0, gcTileFx?0:fx); const unsigned q0 = nq; if (capBg) { capBands(); if (rh(regs, 0xE) & 0x80) { batchEnd(); batchBegin(0, gcTileFx?0:fx); gcPlat = 1; drawBG(regs, bgv, dc, 3); gcPlat = 0; } } else drawBG(regs, bgv, dc, i); batchEnd();
+            gcTileFx=exactB&&fx>=2; gcSec = (int)((secondM >> i) & 1); batchBegin(capBg ? 2 : 0, gcTileFx?0:fx); const unsigned q0 = nq; if (capBg) { capBands(); if ((rh(regs, 0xE) & 0x80) && !P3DS_BaGroundOn()) { batchEnd(); batchBegin(0, gcTileFx?0:fx); gcPlat = 1; drawBG(regs, bgv, dc, 3); gcPlat = 0; } } else drawBG(regs, bgv, dc, i); batchEnd();
             if (nq > q0) { const int bad = fx == 1 && ((belowM & ~secondM) || (belowM & firstM) || (!(bl & 0x2000) && !bExact) || relax1);
                 if (bad && capS && tagOk) capTag = 1;
                 else if (bad) { P3DS_GcBlendRej++; rejNote(rh(regs, 0x50), rh(regs, 0x52), dc, capS ? 6 : (belowM & ~secondM) ? 2 : (belowM & firstM) ? 3 : 4); if (capS && !fpEye) capNRej++; fail = 1; break; }

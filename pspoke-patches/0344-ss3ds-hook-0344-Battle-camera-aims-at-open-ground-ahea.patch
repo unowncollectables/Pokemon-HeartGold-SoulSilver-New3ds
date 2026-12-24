@@ -1,0 +1,107 @@
+From c867ffe4fd47a2ce648b354299b39f850c45b01d Mon Sep 17 00:00:00 2001
+From: unowncollectables <unowncollectables@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 19:26:00 +0000
+Subject: [PATCH] ss3ds: hook 0344 Battle camera aims at open ground ahead
+ (fieldmap_native.c)
+
+Settings > DEBUG "Battle area" CAMERA and LIVE (port side in soulsilver3ds/platform/battlearea.c). After hook 0341's walk behind
+the player, SS3DS_BattleCamFrame now also walks forward from the player's tile, the way they face, with the game's collision check
+(sub_020548C0, at most 12 tiles) and hands the count to P3DS_BattleCamAim. The port tips the camera down (only p[5], the look-at
+height) when the ground under the foe's feet would lie past the last open tile, so the foe stands on the ground in front of you
+instead of on a wall. Needs 0341; if it cannot be applied or does not compile, fieldmap_native.c is put back. Never writes the
+save. Optional hook, logs when skipped. Not compiled or run on device.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0344_battlecam_ahead.py | 58 +++++++++++++++++++
+ scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh | 13 +++++
+ 2 files changed, 71 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0344_battlecam_ahead.py
+ create mode 100644 scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0344_battlecam_ahead.py b/scripts/ss3ds_hooks.d/0344_battlecam_ahead.py
+new file mode 100644
+index 0000000..eb7794b
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0344_battlecam_ahead.py
+@@ -0,0 +1,58 @@
++#!/usr/bin/env python3
++"""ss3ds 0344: Battle area CAMERA / LIVE: the foe stands on open ground (port side in soulsilver3ds/platform/battlearea.c).
++
++Nathan, 2026-12-24, after run 1162: "i want it to feel like the pokemon are in the areas its showing not floating ontop", then
++picked the look with "no grass clump just them on the ground". The run 1162 LIVE photo had the foe's feet on a rock wall a few
++tiles ahead. This hook adds one walk to SS3DS_BattleCamFrame in fieldmap_native.c ($P), after hook 0341's walk behind the player:
++from the player's tile forward, the way they face, tile by tile with the game's own collision check (sub_020548C0), at most 12
++tiles, and hands the count of open tiles to P3DS_BattleCamAim(p, ahead). The port may then tip the camera down (it changes only
++p[5], the height of the point looked at) so the ground under the foe's feet lies inside the open tiles.
++
++Needs 0341 (and 0342) applied first; its text is matched exactly. If it cannot be applied, or fieldmap_native.c does not compile
++with it, the .sh puts the file back and the log says "ground ahead not checked (hook 0344 missing)". Never touches the save.
++Idempotent ('SS3DS 0344').
++"""
++import os
++import sys
++
++TAG = 'SS3DS 0344'
++
++
++def sub1(s, old, new, what):
++    if s.count(old) != 1:
++        sys.exit('0344_battlecam_ahead: %s: expected text found %d times (skipped): %s' % (what, s.count(old), old[:70].replace('\n', ' / ')))
++    return s.replace(old, new)
++
++
++def fieldmap(p):
++    s = open(p).read()
++    if TAG in s:
++        print('0344_battlecam_ahead: fieldmap_native.c already hooked')
++        return False
++    if 'SS3DS 0341' not in s:
++        sys.exit('0344_battlecam_ahead: fieldmap_native.c has no hook 0341 (skipped)')
++    s = sub1(s, 'extern void P3DS_BattleCamPlaced(int back, int up, int clearTiles);\n',
++             'extern void P3DS_BattleCamPlaced(int back, int up, int clearTiles);\n'
++             'extern void P3DS_BattleCamAim(int *p, int ahead); /* SS3DS 0344 */\n',
++             'declarations')
++    s = sub1(s, '        P3DS_BattleCamPlaced(p[0], p[1], clear);\n    }\n',
++             '        P3DS_BattleCamPlaced(p[0], p[1], clear);\n'
++             '        { /* SS3DS 0344: open tiles ahead, the way the player faces */\n'
++             '            int ahead = 12;\n'
++             '            for (int k = 1; k <= 12; k++) {\n'
++             '                int ax = px + fx * k, az = pz + fz * k;\n'
++             '                if (ax < 0 || az < 0 || sub_020548C0(fieldSystem, ax, az)) {\n'
++             '                    ahead = k - 1;\n'
++             '                    break;\n'
++             '                }\n'
++             '            }\n'
++             '            P3DS_BattleCamAim(p, ahead);\n'
++             '        }\n'
++             '    }\n',
++             'walk ahead')
++    open(p, 'w').write(s)
++    print('0344_battlecam_ahead: fieldmap_native.c hooked (open ground ahead of the player)')
++    return True
++
++
++fieldmap(os.environ.get('SS3DS_FIELDMAP_NATIVE') or 'fieldmap_native.c')
+diff --git a/scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh b/scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh
+new file mode 100644
+index 0000000..d68d707
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh
+@@ -0,0 +1,13 @@
++# ss3ds 0344: Battle area CAMERA / LIVE: the camera may tip down so the foe stands on open ground (L+R+Y > DEBUG > Battle area).
++# Adds one walk ahead of the player to hook 0341's battle camera frame in fieldmap_native.c ($P, the linked field file).
++# Optional: if it cannot be applied or the file does not compile, the file is put back as 0341/0342 left it.
++export SS3DS_FIELDMAP_NATIVE="$P/fieldmap_native.c"
++cp "$SS3DS_FIELDMAP_NATIVE" "$SS3DS_FIELDMAP_NATIVE.pre0344" 2>/dev/null
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0344_battlecam_ahead.py" && make -C "$P" fieldmap_native.o); then
++  if [ -f "$SS3DS_FIELDMAP_NATIVE.pre0344" ]; then
++    cp "$SS3DS_FIELDMAP_NATIVE.pre0344" "$SS3DS_FIELDMAP_NATIVE"
++    make -C "$P" fieldmap_native.o >/dev/null 2>&1 || true
++  fi
++  log "ss3ds 0344 battle camera ground ahead: skipped (see message above); the camera keeps its aim"
++fi
++rm -f "$SS3DS_FIELDMAP_NATIVE.pre0344"
+-- 
+2.43.0
+
