@@ -1,0 +1,745 @@
+From f174225958738c36514794eb3811ba43d021715f Mon Sep 17 00:00:00 2001
+From: unowncollectables <unowncollectables@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 19:26:37 +0000
+Subject: [PATCH] ss3ds: hook 0346 Foe HP plates and party balls in the top
+ corner (g2d_culling.c, battle_hp_bar.c, party_gauge.c)
+
+L+R+Y > DEBUG > Battle layout NATIVE puts the whole battle 24 rows lower on the 400x240 screen, so the foe's HP plate came down
+beside your Pokemon (Nathan: "in a single battle there is no reason it cant be in the real corner no ?"). This lifts by
+P3DS_BattleFoeLift(kind) (render3ds.cpp; 0 outside that layout): the foe plates' y in hook 0100's template wrapper (singles
+67 rows, about 4 rows from the screen's top edge; doubles 48, the DS's own gap for the upper plate; slide, shake and turn
+arrow follow the template) and the foe side's party arrow and balls in party_gauge.c. The game skips a sprite group lying
+wholly outside the DS picture, so the port's copy of that test ($P/g2d_culling.c sub_02025C98) lets the top screen reach
+P3DS_BattleCullUp() (48) rows above it in that layout; the bottom screen's test is unchanged. The port draws the part above
+the DS picture. Without the culling part the port keeps lower lifts at which nothing is skipped. Needs 0100. Each file is put
+back if its part fails. Display only, never writes the save. Optional hook, logs when skipped. Not compiled or run on device.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ ...Foe-HP-plates-and-party-balls-up-in-.patch | 477 ++++++++++++++++++
+ scripts/ss3ds_hooks.d/0345_softshadow.py      |  81 +++
+ scripts/ss3ds_hooks.d/0345_softshadow.sh      |  11 +
+ scripts/ss3ds_hooks.d/0346_foe_plates_up.py   |  88 ++++
+ scripts/ss3ds_hooks.d/0346_foe_plates_up.sh   |  25 +
+ 5 files changed, 682 insertions(+)
+ create mode 100644 0001-ss3ds-hook-0346-Foe-HP-plates-and-party-balls-up-in-.patch
+ create mode 100644 scripts/ss3ds_hooks.d/0345_softshadow.py
+ create mode 100644 scripts/ss3ds_hooks.d/0345_softshadow.sh
+ create mode 100644 scripts/ss3ds_hooks.d/0346_foe_plates_up.py
+ create mode 100644 scripts/ss3ds_hooks.d/0346_foe_plates_up.sh
+
+diff --git a/0001-ss3ds-hook-0346-Foe-HP-plates-and-party-balls-up-in-.patch b/0001-ss3ds-hook-0346-Foe-HP-plates-and-party-balls-up-in-.patch
+new file mode 100644
+index 0000000..36817b5
+--- /dev/null
++++ b/0001-ss3ds-hook-0346-Foe-HP-plates-and-party-balls-up-in-.patch
+@@ -0,0 +1,477 @@
++From a0a1ff3e5dfd5148943d417d79033cbe83537e3e Mon Sep 17 00:00:00 2001
++From: unowncollectables <unowncollectables@users.noreply.github.com>
++Date: Thu, 24 Dec 2026 19:26:37 +0000
++Subject: [PATCH] ss3ds: hook 0346 Foe HP plates and party balls up in the top
++ corner (battle_hp_bar.c, party_gauge.c)
++
++L+R+Y > DEBUG > Battle layout NATIVE puts the whole battle 24 rows lower on the 400x240 screen, so the foe's HP plate came down
++beside your Pokemon (Nathan: "why is spearows hp bar like ontop of our pokemon and not up in its corner like it should bbe").
++This lifts by P3DS_BattleFoeLift(kind) (render3ds.cpp; 0 outside that layout): the foe plates' y in hook 0100's template
++wrapper (singles 48 rows, the DS's gap to the top of the 240-row screen; doubles 32; slide, shake and turn arrow follow the
++template) and the foe side's party arrow and balls in party_gauge.c (middle row 48, doubles rows 14). The game's sprite
++renderer skips a sprite group lying wholly outside the DS picture, so each lift keeps part of its group inside; the port draws
++the part above. Needs 0100. Each file is put back if its part fails. Display only, never writes the save. Optional hook, logs
++when skipped. Not compiled or run on device.
++
++Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
++---
++ ...Battle-camera-aims-at-open-ground-ah.patch | 107 +++++++++++++++
++ ...Soft-battle-shadow-on-the-Battle-are.patch | 128 ++++++++++++++++++
++ scripts/ss3ds_hooks.d/0345_softshadow.py      |  81 +++++++++++
++ scripts/ss3ds_hooks.d/0345_softshadow.sh      |  11 ++
++ scripts/ss3ds_hooks.d/0346_foe_plates_up.py   |  65 +++++++++
++ scripts/ss3ds_hooks.d/0346_foe_plates_up.sh   |  15 ++
++ 6 files changed, 407 insertions(+)
++ create mode 100644 0001-ss3ds-hook-0344-Battle-camera-aims-at-open-ground-ah.patch
++ create mode 100644 0002-ss3ds-hook-0345-Soft-battle-shadow-on-the-Battle-are.patch
++ create mode 100644 scripts/ss3ds_hooks.d/0345_softshadow.py
++ create mode 100644 scripts/ss3ds_hooks.d/0345_softshadow.sh
++ create mode 100644 scripts/ss3ds_hooks.d/0346_foe_plates_up.py
++ create mode 100644 scripts/ss3ds_hooks.d/0346_foe_plates_up.sh
++
++diff --git a/0001-ss3ds-hook-0344-Battle-camera-aims-at-open-ground-ah.patch b/0001-ss3ds-hook-0344-Battle-camera-aims-at-open-ground-ah.patch
++new file mode 100644
++index 0000000..afa0b0a
++--- /dev/null
+++++ b/0001-ss3ds-hook-0344-Battle-camera-aims-at-open-ground-ah.patch
++@@ -0,0 +1,107 @@
+++From c867ffe4fd47a2ce648b354299b39f850c45b01d Mon Sep 17 00:00:00 2001
+++From: unowncollectables <unowncollectables@users.noreply.github.com>
+++Date: Thu, 24 Dec 2026 19:26:00 +0000
+++Subject: [PATCH] ss3ds: hook 0344 Battle camera aims at open ground ahead
+++ (fieldmap_native.c)
+++
+++Settings > DEBUG "Battle area" CAMERA and LIVE (port side in soulsilver3ds/platform/battlearea.c). After hook 0341's walk behind
+++the player, SS3DS_BattleCamFrame now also walks forward from the player's tile, the way they face, with the game's collision check
+++(sub_020548C0, at most 12 tiles) and hands the count to P3DS_BattleCamAim. The port tips the camera down (only p[5], the look-at
+++height) when the ground under the foe's feet would lie past the last open tile, so the foe stands on the ground in front of you
+++instead of on a wall. Needs 0341; if it cannot be applied or does not compile, fieldmap_native.c is put back. Never writes the
+++save. Optional hook, logs when skipped. Not compiled or run on device.
+++
+++Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+++---
+++ scripts/ss3ds_hooks.d/0344_battlecam_ahead.py | 58 +++++++++++++++++++
+++ scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh | 13 +++++
+++ 2 files changed, 71 insertions(+)
+++ create mode 100644 scripts/ss3ds_hooks.d/0344_battlecam_ahead.py
+++ create mode 100644 scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh
+++
+++diff --git a/scripts/ss3ds_hooks.d/0344_battlecam_ahead.py b/scripts/ss3ds_hooks.d/0344_battlecam_ahead.py
+++new file mode 100644
+++index 0000000..eb7794b
+++--- /dev/null
++++++ b/scripts/ss3ds_hooks.d/0344_battlecam_ahead.py
+++@@ -0,0 +1,58 @@
++++#!/usr/bin/env python3
++++"""ss3ds 0344: Battle area CAMERA / LIVE: the foe stands on open ground (port side in soulsilver3ds/platform/battlearea.c).
++++
++++Nathan, 2026-12-24, after run 1162: "i want it to feel like the pokemon are in the areas its showing not floating ontop", then
++++picked the look with "no grass clump just them on the ground". The run 1162 LIVE photo had the foe's feet on a rock wall a few
++++tiles ahead. This hook adds one walk to SS3DS_BattleCamFrame in fieldmap_native.c ($P), after hook 0341's walk behind the player:
++++from the player's tile forward, the way they face, tile by tile with the game's own collision check (sub_020548C0), at most 12
++++tiles, and hands the count of open tiles to P3DS_BattleCamAim(p, ahead). The port may then tip the camera down (it changes only
++++p[5], the height of the point looked at) so the ground under the foe's feet lies inside the open tiles.
++++
++++Needs 0341 (and 0342) applied first; its text is matched exactly. If it cannot be applied, or fieldmap_native.c does not compile
++++with it, the .sh puts the file back and the log says "ground ahead not checked (hook 0344 missing)". Never touches the save.
++++Idempotent ('SS3DS 0344').
++++"""
++++import os
++++import sys
++++
++++TAG = 'SS3DS 0344'
++++
++++
++++def sub1(s, old, new, what):
++++    if s.count(old) != 1:
++++        sys.exit('0344_battlecam_ahead: %s: expected text found %d times (skipped): %s' % (what, s.count(old), old[:70].replace('\n', ' / ')))
++++    return s.replace(old, new)
++++
++++
++++def fieldmap(p):
++++    s = open(p).read()
++++    if TAG in s:
++++        print('0344_battlecam_ahead: fieldmap_native.c already hooked')
++++        return False
++++    if 'SS3DS 0341' not in s:
++++        sys.exit('0344_battlecam_ahead: fieldmap_native.c has no hook 0341 (skipped)')
++++    s = sub1(s, 'extern void P3DS_BattleCamPlaced(int back, int up, int clearTiles);\n',
++++             'extern void P3DS_BattleCamPlaced(int back, int up, int clearTiles);\n'
++++             'extern void P3DS_BattleCamAim(int *p, int ahead); /* SS3DS 0344 */\n',
++++             'declarations')
++++    s = sub1(s, '        P3DS_BattleCamPlaced(p[0], p[1], clear);\n    }\n',
++++             '        P3DS_BattleCamPlaced(p[0], p[1], clear);\n'
++++             '        { /* SS3DS 0344: open tiles ahead, the way the player faces */\n'
++++             '            int ahead = 12;\n'
++++             '            for (int k = 1; k <= 12; k++) {\n'
++++             '                int ax = px + fx * k, az = pz + fz * k;\n'
++++             '                if (ax < 0 || az < 0 || sub_020548C0(fieldSystem, ax, az)) {\n'
++++             '                    ahead = k - 1;\n'
++++             '                    break;\n'
++++             '                }\n'
++++             '            }\n'
++++             '            P3DS_BattleCamAim(p, ahead);\n'
++++             '        }\n'
++++             '    }\n',
++++             'walk ahead')
++++    open(p, 'w').write(s)
++++    print('0344_battlecam_ahead: fieldmap_native.c hooked (open ground ahead of the player)')
++++    return True
++++
++++
++++fieldmap(os.environ.get('SS3DS_FIELDMAP_NATIVE') or 'fieldmap_native.c')
+++diff --git a/scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh b/scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh
+++new file mode 100644
+++index 0000000..d68d707
+++--- /dev/null
++++++ b/scripts/ss3ds_hooks.d/0344_battlecam_ahead.sh
+++@@ -0,0 +1,13 @@
++++# ss3ds 0344: Battle area CAMERA / LIVE: the camera may tip down so the foe stands on open ground (L+R+Y > DEBUG > Battle area).
++++# Adds one walk ahead of the player to hook 0341's battle camera frame in fieldmap_native.c ($P, the linked field file).
++++# Optional: if it cannot be applied or the file does not compile, the file is put back as 0341/0342 left it.
++++export SS3DS_FIELDMAP_NATIVE="$P/fieldmap_native.c"
++++cp "$SS3DS_FIELDMAP_NATIVE" "$SS3DS_FIELDMAP_NATIVE.pre0344" 2>/dev/null
++++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0344_battlecam_ahead.py" && make -C "$P" fieldmap_native.o); then
++++  if [ -f "$SS3DS_FIELDMAP_NATIVE.pre0344" ]; then
++++    cp "$SS3DS_FIELDMAP_NATIVE.pre0344" "$SS3DS_FIELDMAP_NATIVE"
++++    make -C "$P" fieldmap_native.o >/dev/null 2>&1 || true
++++  fi
++++  log "ss3ds 0344 battle camera ground ahead: skipped (see message above); the camera keeps its aim"
++++fi
++++rm -f "$SS3DS_FIELDMAP_NATIVE.pre0344"
+++-- 
+++2.43.0
+++
++diff --git a/0002-ss3ds-hook-0345-Soft-battle-shadow-on-the-Battle-are.patch b/0002-ss3ds-hook-0345-Soft-battle-shadow-on-the-Battle-are.patch
++new file mode 100644
++index 0000000..a56259e
++--- /dev/null
+++++ b/0002-ss3ds-hook-0345-Soft-battle-shadow-on-the-Battle-are.patch
++@@ -0,0 +1,128 @@
+++From 0d0bdc840fc1add0380747ec9be783d896d54b49 Mon Sep 17 00:00:00 2001
+++From: unowncollectables <unowncollectables@users.noreply.github.com>
+++Date: Thu, 24 Dec 2026 19:26:37 +0000
+++Subject: [PATCH] ss3ds: hook 0345 Soft battle shadow on the Battle area
+++ picture (pokepic.c)
+++
+++Settings > DEBUG "Battle area" CAMERA and LIVE, Look A (Nathan: "no grass clump just them on the ground"). With the camera
+++picture shown the platforms are hidden, and the game's hard grey shadow blob floated on the place. PokepicManager_DrawAll asks
+++SS3DS_SoftShadowOn() before each battler shadow; while the picture is shown it draws a soft dark oval (port texture in
+++g3soft.cpp: format A5I3, offset 0x7FFA0, palette base 0x1FE80) a quarter larger at the same place and depth, then restores the
+++manager's shared texture. Otherwise the game's own shadow is drawn unchanged. Needs 0298. Never writes the save. Optional hook,
+++logs when skipped. Not compiled or run on device.
+++
+++Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+++---
+++ scripts/ss3ds_hooks.d/0345_softshadow.py | 81 ++++++++++++++++++++++++
+++ scripts/ss3ds_hooks.d/0345_softshadow.sh | 11 ++++
+++ 2 files changed, 92 insertions(+)
+++ create mode 100644 scripts/ss3ds_hooks.d/0345_softshadow.py
+++ create mode 100644 scripts/ss3ds_hooks.d/0345_softshadow.sh
+++
+++diff --git a/scripts/ss3ds_hooks.d/0345_softshadow.py b/scripts/ss3ds_hooks.d/0345_softshadow.py
+++new file mode 100644
+++index 0000000..ed7b89f
+++--- /dev/null
++++++ b/scripts/ss3ds_hooks.d/0345_softshadow.py
+++@@ -0,0 +1,81 @@
++++#!/usr/bin/env python3
++++"""ss3ds 0345: Battle area Look A: a soft ground shadow under the foe (port side in soulsilver3ds/platform/battlearea.c
++++SS3DS_SoftShadowOn, texture in g3soft.cpp shTex).
++++
++++Nathan, 2026-12-24: "no grass clump just them on the ground". With the camera picture behind the battle the game's platforms are
++++hidden (gpucomp.c), and the game's shadow, a hard grey blob made for the platform, floated on the place. pokepic.c
++++PokepicManager_DrawAll: where the game draws a battler's shadow, SS3DS_SoftShadowOn() is asked first; while the camera picture is
++++shown it draws a dark oval that fades out to its rim instead (a quarter larger, same place, same depth -1000, format A5I3 so it is
++++blended, port texture at offset 0x7FFA0 / palette base 0x1FE80, a pair no real texture uses), then puts the manager's shared
++++texture back for the next battler. Otherwise the game's own shadow is drawn unchanged. Needs 0298 (its text is the anchor's
++++neighbour, not changed). Read-only of game state; never touches the save. Idempotent ('SS3DS 0345').
++++"""
++++import sys
++++
++++HELPER = '''
++++/* SS3DS 0345: soft shadow while the Battle area picture is shown (platform battlearea.c / g3soft.cpp) */
++++extern int SS3DS_SoftShadowOn(void);
++++static BOOL ss3dsSoftShadow(PokepicManager *m, int x, int y, int w, int h) {
++++    int sw, sh;
++++    if (!SS3DS_SoftShadowOn()) {
++++        return FALSE;
++++    }
++++    sw = w + w / 4;
++++    sh = h + h / 4;
++++    if (sw <= 0 || sh <= 0) {
++++        return TRUE;
++++    }
++++    G3_TexImageParam(GX_TEXFMT_A5I3, GX_TEXGEN_TEXCOORD, GX_TEXSIZE_S64, GX_TEXSIZE_T16, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0x7FFA0);
++++    G3_TexPlttBase(0x1FE80, GX_TEXFMT_A5I3);
++++    NNS_G2dDrawSpriteFast(x - sw / 2, y - sh / 2, -1000, sw, sh, 0, 0, 64, 16);
++++    G3_TexImageParam(m->imageProxy.attr.fmt, GX_TEXGEN_TEXCOORD, m->imageProxy.attr.sizeS, m->imageProxy.attr.sizeT, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, m->imageProxy.attr.plttUse, m->charBaseAddr);
++++    return TRUE;
++++}
++++
++++void PokepicManager_DrawAll(PokepicManager *pokepicManager) {
++++'''
++++
++++OLD = '''                NNS_G2dDrawSpriteFast(
++++                    pokepicManager->pics[i].shadow.x - width / 2,
++++                    pokepicManager->pics[i].shadow.y - height / 2,
++++                    -1000,
++++                    width,
++++                    height,
++++                    u0,
++++                    v0,
++++                    u1,
++++                    v1);
++++'''
++++NEW = '''                if (!ss3dsSoftShadow(pokepicManager, pokepicManager->pics[i].shadow.x, pokepicManager->pics[i].shadow.y, width, height)) { /* SS3DS 0345 */
++++                NNS_G2dDrawSpriteFast(
++++                    pokepicManager->pics[i].shadow.x - width / 2,
++++                    pokepicManager->pics[i].shadow.y - height / 2,
++++                    -1000,
++++                    width,
++++                    height,
++++                    u0,
++++                    v0,
++++                    u1,
++++                    v1);
++++                }
++++'''
++++
++++
++++def sub(s, old, new, what, path):
++++    if s.count(old) != 1:
++++        sys.exit('0345_softshadow: %s: expected text found %d times in %s (skipped)' % (what, s.count(old), path))
++++    return s.replace(old, new, 1)
++++
++++
++++def main(path):
++++    s = open(path).read()
++++    if 'SS3DS 0345' in s:
++++        print('0345_softshadow: pokepic.c already hooked')
++++        return
++++    s = sub(s, '\nvoid PokepicManager_DrawAll(PokepicManager *pokepicManager) {\n', HELPER, 'DrawAll head', path)
++++    s = sub(s, OLD, NEW, 'shadow draw', path)
++++    open(path, 'w').write(s)
++++    print('0345_softshadow: pokepic.c hooked (soft shadow under the foe on the Battle area picture)')
++++
++++
++++main('src/pokepic.c')
+++diff --git a/scripts/ss3ds_hooks.d/0345_softshadow.sh b/scripts/ss3ds_hooks.d/0345_softshadow.sh
+++new file mode 100644
+++index 0000000..edeee64
+++--- /dev/null
++++++ b/scripts/ss3ds_hooks.d/0345_softshadow.sh
+++@@ -0,0 +1,11 @@
++++# ss3ds 0345: Battle area Look A: a soft ground shadow under the foe while the camera picture is shown (L+R+Y > DEBUG > Battle area).
++++# Not fatal: without it the game's own shadow is drawn. Never writes the save.
++++cp "$C/src/pokepic.c" "$C/src/pokepic.c.pre0345" 2>/dev/null
++++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0345_softshadow.py" && bash rebuild_game_object.sh src/pokepic.c pokepic.o none); then
++++  if [ -f "$C/src/pokepic.c.pre0345" ]; then
++++    cp "$C/src/pokepic.c.pre0345" "$C/src/pokepic.c"
++++    (cd "$C" && bash rebuild_game_object.sh src/pokepic.c pokepic.o none) >/dev/null 2>&1 || true
++++  fi
++++  log "ss3ds 0345 soft battle shadow: skipped (see message above); battles keep the game's own shadow"
++++fi
++++rm -f "$C/src/pokepic.c.pre0345"
+++-- 
+++2.43.0
+++
++diff --git a/scripts/ss3ds_hooks.d/0345_softshadow.py b/scripts/ss3ds_hooks.d/0345_softshadow.py
++new file mode 100644
++index 0000000..ed7b89f
++--- /dev/null
+++++ b/scripts/ss3ds_hooks.d/0345_softshadow.py
++@@ -0,0 +1,81 @@
+++#!/usr/bin/env python3
+++"""ss3ds 0345: Battle area Look A: a soft ground shadow under the foe (port side in soulsilver3ds/platform/battlearea.c
+++SS3DS_SoftShadowOn, texture in g3soft.cpp shTex).
+++
+++Nathan, 2026-12-24: "no grass clump just them on the ground". With the camera picture behind the battle the game's platforms are
+++hidden (gpucomp.c), and the game's shadow, a hard grey blob made for the platform, floated on the place. pokepic.c
+++PokepicManager_DrawAll: where the game draws a battler's shadow, SS3DS_SoftShadowOn() is asked first; while the camera picture is
+++shown it draws a dark oval that fades out to its rim instead (a quarter larger, same place, same depth -1000, format A5I3 so it is
+++blended, port texture at offset 0x7FFA0 / palette base 0x1FE80, a pair no real texture uses), then puts the manager's shared
+++texture back for the next battler. Otherwise the game's own shadow is drawn unchanged. Needs 0298 (its text is the anchor's
+++neighbour, not changed). Read-only of game state; never touches the save. Idempotent ('SS3DS 0345').
+++"""
+++import sys
+++
+++HELPER = '''
+++/* SS3DS 0345: soft shadow while the Battle area picture is shown (platform battlearea.c / g3soft.cpp) */
+++extern int SS3DS_SoftShadowOn(void);
+++static BOOL ss3dsSoftShadow(PokepicManager *m, int x, int y, int w, int h) {
+++    int sw, sh;
+++    if (!SS3DS_SoftShadowOn()) {
+++        return FALSE;
+++    }
+++    sw = w + w / 4;
+++    sh = h + h / 4;
+++    if (sw <= 0 || sh <= 0) {
+++        return TRUE;
+++    }
+++    G3_TexImageParam(GX_TEXFMT_A5I3, GX_TEXGEN_TEXCOORD, GX_TEXSIZE_S64, GX_TEXSIZE_T16, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0x7FFA0);
+++    G3_TexPlttBase(0x1FE80, GX_TEXFMT_A5I3);
+++    NNS_G2dDrawSpriteFast(x - sw / 2, y - sh / 2, -1000, sw, sh, 0, 0, 64, 16);
+++    G3_TexImageParam(m->imageProxy.attr.fmt, GX_TEXGEN_TEXCOORD, m->imageProxy.attr.sizeS, m->imageProxy.attr.sizeT, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, m->imageProxy.attr.plttUse, m->charBaseAddr);
+++    return TRUE;
+++}
+++
+++void PokepicManager_DrawAll(PokepicManager *pokepicManager) {
+++'''
+++
+++OLD = '''                NNS_G2dDrawSpriteFast(
+++                    pokepicManager->pics[i].shadow.x - width / 2,
+++                    pokepicManager->pics[i].shadow.y - height / 2,
+++                    -1000,
+++                    width,
+++                    height,
+++                    u0,
+++                    v0,
+++                    u1,
+++                    v1);
+++'''
+++NEW = '''                if (!ss3dsSoftShadow(pokepicManager, pokepicManager->pics[i].shadow.x, pokepicManager->pics[i].shadow.y, width, height)) { /* SS3DS 0345 */
+++                NNS_G2dDrawSpriteFast(
+++                    pokepicManager->pics[i].shadow.x - width / 2,
+++                    pokepicManager->pics[i].shadow.y - height / 2,
+++                    -1000,
+++                    width,
+++                    height,
+++                    u0,
+++                    v0,
+++                    u1,
+++                    v1);
+++                }
+++'''
+++
+++
+++def sub(s, old, new, what, path):
+++    if s.count(old) != 1:
+++        sys.exit('0345_softshadow: %s: expected text found %d times in %s (skipped)' % (what, s.count(old), path))
+++    return s.replace(old, new, 1)
+++
+++
+++def main(path):
+++    s = open(path).read()
+++    if 'SS3DS 0345' in s:
+++        print('0345_softshadow: pokepic.c already hooked')
+++        return
+++    s = sub(s, '\nvoid PokepicManager_DrawAll(PokepicManager *pokepicManager) {\n', HELPER, 'DrawAll head', path)
+++    s = sub(s, OLD, NEW, 'shadow draw', path)
+++    open(path, 'w').write(s)
+++    print('0345_softshadow: pokepic.c hooked (soft shadow under the foe on the Battle area picture)')
+++
+++
+++main('src/pokepic.c')
++diff --git a/scripts/ss3ds_hooks.d/0345_softshadow.sh b/scripts/ss3ds_hooks.d/0345_softshadow.sh
++new file mode 100644
++index 0000000..edeee64
++--- /dev/null
+++++ b/scripts/ss3ds_hooks.d/0345_softshadow.sh
++@@ -0,0 +1,11 @@
+++# ss3ds 0345: Battle area Look A: a soft ground shadow under the foe while the camera picture is shown (L+R+Y > DEBUG > Battle area).
+++# Not fatal: without it the game's own shadow is drawn. Never writes the save.
+++cp "$C/src/pokepic.c" "$C/src/pokepic.c.pre0345" 2>/dev/null
+++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0345_softshadow.py" && bash rebuild_game_object.sh src/pokepic.c pokepic.o none); then
+++  if [ -f "$C/src/pokepic.c.pre0345" ]; then
+++    cp "$C/src/pokepic.c.pre0345" "$C/src/pokepic.c"
+++    (cd "$C" && bash rebuild_game_object.sh src/pokepic.c pokepic.o none) >/dev/null 2>&1 || true
+++  fi
+++  log "ss3ds 0345 soft battle shadow: skipped (see message above); battles keep the game's own shadow"
+++fi
+++rm -f "$C/src/pokepic.c.pre0345"
++diff --git a/scripts/ss3ds_hooks.d/0346_foe_plates_up.py b/scripts/ss3ds_hooks.d/0346_foe_plates_up.py
++new file mode 100644
++index 0000000..11473f4
++--- /dev/null
+++++ b/scripts/ss3ds_hooks.d/0346_foe_plates_up.py
++@@ -0,0 +1,65 @@
+++#!/usr/bin/env python3
+++"""ss3ds 0346: Battle layout NATIVE: the foe's HP plates and party balls stay in the screen's top left corner
+++(port side: render3ds.cpp P3DS_BattleFoeUp, widecomp.c WC_ComposeObjOuter band, gpuscale.c plateDraw).
+++
+++Nathan, 2026-12-24, on the NATIVE layout picture: "why is spearows hp bar like ontop of our pokemon and not up in its corner like
+++it should bbe". The NATIVE layout puts the whole battle 24 rows lower on the 400x240 screen, so the foe's plate came down with it.
+++P3DS_BattleFoeLift(kind) says how many rows to lift in that layout (0 otherwise; render3ds.cpp):
+++  battle_hp_bar.c  hook 0100's template wrapper: the foe plates' y (kind 0 single, 1 doubles), so their slide in and out, the
+++                   damage shake and the turn arrow (all placed from the template) follow
+++  party_gauge.c    the foe side's party arrow and balls at a trainer battle's start (kind 2 middle row, 3 the doubles rows; their
+++                   y tables, read at every placement)
+++A lifted plate can stand above the DS picture; the port draws that part in the band over the battle (OAM Y wraps, a DS showed
+++nothing there). The game's sprite renderer skips a whole sprite group that lies outside the DS picture, so each kind's lift
+++keeps part of its group inside it. Needs 0100. Each file is put back if its part cannot be applied or rebuilt, and then logs "skipped".
+++Display only; never touches the save. Idempotent ('SS3DS 0346').
+++"""
+++import re
+++import sys
+++
+++
+++def hp_bar(path):
+++    s = open(path).read()
+++    if 'SS3DS 0346' in s:
+++        print('0346_foe_plates_up: battle_hp_bar.c already hooked')
+++        return
+++    if 'SS3DS 0100' not in s:
+++        sys.exit('0346_foe_plates_up: battle_hp_bar.c has no hook 0100 (skipped)')
+++    old = '        wide[barType].x -= extra;\n        break;\n'
+++    if s.count(old) != 1:
+++        sys.exit('0346_foe_plates_up: battle_hp_bar.c foe plate case found %d times (skipped)' % s.count(old))
+++    s = s.replace(old, '        wide[barType].x -= extra;\n        wide[barType].y -= P3DS_BattleFoeLift(barType == HP_BAR_TYPE_SINGLE_ENEMY ? 0 : 1); /* SS3DS 0346 */\n        break;\n')
+++    decl = 'extern int P3DS_WideBoxExtra(void);\n'
+++    if s.count(decl) != 1:
+++        sys.exit('0346_foe_plates_up: battle_hp_bar.c declaration anchor found %d times (skipped)' % s.count(decl))
+++    s = s.replace(decl, decl + 'extern int P3DS_BattleFoeLift(int kind); /* SS3DS 0346 */\n')
+++    open(path, 'w').write(s)
+++    print('0346_foe_plates_up: battle_hp_bar.c hooked (foe plates lifted in the NATIVE layout)')
+++
+++
+++def gauge(path):
+++    s = open(path).read()
+++    if 'SS3DS 0346' in s:
+++        print('0346_foe_plates_up: party_gauge.c already hooked')
+++        return
+++    n = 0
+++    for tab in ('ov12_0226EB20', 'ov12_0226EB18'):
+++        pat = re.compile(r'(%s\[[^\]]+\])\)' % tab)
+++        s, k = pat.subn(lambda m: '%s - P3DS_BattleFoeLift((%s) == PARTY_GAUGE_POSITION_MIDDLE ? 2 : 3))' % (m.group(1), m.group(1)[len(tab) + 1:-1]), s)  # the enum stands earlier in party_gauge.c
+++        n += k
+++    if n < 4:
+++        sys.exit('0346_foe_plates_up: party_gauge.c foe y reads found %d times, want at least 4 (skipped)' % n)
+++    anchor = '__attribute__((aligned(4))) static const u16 ov12_0226EB28[] = {\n'
+++    if s.count(anchor) != 1:
+++        sys.exit('0346_foe_plates_up: party_gauge.c table anchor not found (skipped)')
+++    s = s.replace(anchor, 'extern int P3DS_BattleFoeLift(int kind); /* SS3DS 0346: the foe side stands this many rows higher */\n\n' + anchor)
+++    open(path, 'w').write(s)
+++    print('0346_foe_plates_up: party_gauge.c hooked (%d foe y reads lifted)' % n)
+++
+++
+++if sys.argv[1:] == ['hp']:
+++    hp_bar('src/battle/battle_hp_bar.c')
+++elif sys.argv[1:] == ['gauge']:
+++    gauge('src/battle/party_gauge.c')
+++else:
+++    sys.exit('0346_foe_plates_up: say hp or gauge')
++diff --git a/scripts/ss3ds_hooks.d/0346_foe_plates_up.sh b/scripts/ss3ds_hooks.d/0346_foe_plates_up.sh
++new file mode 100644
++index 0000000..af3b761
++--- /dev/null
+++++ b/scripts/ss3ds_hooks.d/0346_foe_plates_up.sh
++@@ -0,0 +1,15 @@
+++# ss3ds 0346: L+R+Y > DEBUG > Battle layout NATIVE: the foe's HP plates and party balls stay in the top left corner.
+++# Two optional parts (battle_hp_bar.c, party_gauge.c); a part that cannot be applied or rebuilt puts its file back.
+++# Never writes the save.
+++for part in "hp:src/battle/battle_hp_bar.c:battle__battle_hp_bar.o" "gauge:src/battle/party_gauge.c:battle__party_gauge.o"; do
+++  name="${part%%:*}"; rest="${part#*:}"; src="${rest%%:*}"; obj="${rest#*:}"
+++  cp "$C/$src" "$C/$src.pre0346" 2>/dev/null
+++  if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0346_foe_plates_up.py" "$name" && bash rebuild_game_object.sh "$src" "$obj" 12); then
+++    if [ -f "$C/$src.pre0346" ]; then
+++      cp "$C/$src.pre0346" "$C/$src"
+++      (cd "$C" && bash rebuild_game_object.sh "$src" "$obj" 12) >/dev/null 2>&1 || true
+++    fi
+++    log "ss3ds 0346 foe plates up ($name): skipped (see message above); that part stays at the DS height"
+++  fi
+++  rm -f "$C/$src.pre0346"
+++done
++-- 
++2.43.0
++
+diff --git a/scripts/ss3ds_hooks.d/0345_softshadow.py b/scripts/ss3ds_hooks.d/0345_softshadow.py
+new file mode 100644
+index 0000000..ed7b89f
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0345_softshadow.py
+@@ -0,0 +1,81 @@
++#!/usr/bin/env python3
++"""ss3ds 0345: Battle area Look A: a soft ground shadow under the foe (port side in soulsilver3ds/platform/battlearea.c
++SS3DS_SoftShadowOn, texture in g3soft.cpp shTex).
++
++Nathan, 2026-12-24: "no grass clump just them on the ground". With the camera picture behind the battle the game's platforms are
++hidden (gpucomp.c), and the game's shadow, a hard grey blob made for the platform, floated on the place. pokepic.c
++PokepicManager_DrawAll: where the game draws a battler's shadow, SS3DS_SoftShadowOn() is asked first; while the camera picture is
++shown it draws a dark oval that fades out to its rim instead (a quarter larger, same place, same depth -1000, format A5I3 so it is
++blended, port texture at offset 0x7FFA0 / palette base 0x1FE80, a pair no real texture uses), then puts the manager's shared
++texture back for the next battler. Otherwise the game's own shadow is drawn unchanged. Needs 0298 (its text is the anchor's
++neighbour, not changed). Read-only of game state; never touches the save. Idempotent ('SS3DS 0345').
++"""
++import sys
++
++HELPER = '''
++/* SS3DS 0345: soft shadow while the Battle area picture is shown (platform battlearea.c / g3soft.cpp) */
++extern int SS3DS_SoftShadowOn(void);
++static BOOL ss3dsSoftShadow(PokepicManager *m, int x, int y, int w, int h) {
++    int sw, sh;
++    if (!SS3DS_SoftShadowOn()) {
++        return FALSE;
++    }
++    sw = w + w / 4;
++    sh = h + h / 4;
++    if (sw <= 0 || sh <= 0) {
++        return TRUE;
++    }
++    G3_TexImageParam(GX_TEXFMT_A5I3, GX_TEXGEN_TEXCOORD, GX_TEXSIZE_S64, GX_TEXSIZE_T16, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0x7FFA0);
++    G3_TexPlttBase(0x1FE80, GX_TEXFMT_A5I3);
++    NNS_G2dDrawSpriteFast(x - sw / 2, y - sh / 2, -1000, sw, sh, 0, 0, 64, 16);
++    G3_TexImageParam(m->imageProxy.attr.fmt, GX_TEXGEN_TEXCOORD, m->imageProxy.attr.sizeS, m->imageProxy.attr.sizeT, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, m->imageProxy.attr.plttUse, m->charBaseAddr);
++    return TRUE;
++}
++
++void PokepicManager_DrawAll(PokepicManager *pokepicManager) {
++'''
++
++OLD = '''                NNS_G2dDrawSpriteFast(
++                    pokepicManager->pics[i].shadow.x - width / 2,
++                    pokepicManager->pics[i].shadow.y - height / 2,
++                    -1000,
++                    width,
++                    height,
++                    u0,
++                    v0,
++                    u1,
++                    v1);
++'''
++NEW = '''                if (!ss3dsSoftShadow(pokepicManager, pokepicManager->pics[i].shadow.x, pokepicManager->pics[i].shadow.y, width, height)) { /* SS3DS 0345 */
++                NNS_G2dDrawSpriteFast(
++                    pokepicManager->pics[i].shadow.x - width / 2,
++                    pokepicManager->pics[i].shadow.y - height / 2,
++                    -1000,
++                    width,
++                    height,
++                    u0,
++                    v0,
++                    u1,
++                    v1);
++                }
++'''
++
++
++def sub(s, old, new, what, path):
++    if s.count(old) != 1:
++        sys.exit('0345_softshadow: %s: expected text found %d times in %s (skipped)' % (what, s.count(old), path))
++    return s.replace(old, new, 1)
++
++
++def main(path):
++    s = open(path).read()
++    if 'SS3DS 0345' in s:
++        print('0345_softshadow: pokepic.c already hooked')
++        return
++    s = sub(s, '\nvoid PokepicManager_DrawAll(PokepicManager *pokepicManager) {\n', HELPER, 'DrawAll head', path)
++    s = sub(s, OLD, NEW, 'shadow draw', path)
++    open(path, 'w').write(s)
++    print('0345_softshadow: pokepic.c hooked (soft shadow under the foe on the Battle area picture)')
++
++
++main('src/pokepic.c')
+diff --git a/scripts/ss3ds_hooks.d/0345_softshadow.sh b/scripts/ss3ds_hooks.d/0345_softshadow.sh
+new file mode 100644
+index 0000000..edeee64
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0345_softshadow.sh
+@@ -0,0 +1,11 @@
++# ss3ds 0345: Battle area Look A: a soft ground shadow under the foe while the camera picture is shown (L+R+Y > DEBUG > Battle area).
++# Not fatal: without it the game's own shadow is drawn. Never writes the save.
++cp "$C/src/pokepic.c" "$C/src/pokepic.c.pre0345" 2>/dev/null
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0345_softshadow.py" && bash rebuild_game_object.sh src/pokepic.c pokepic.o none); then
++  if [ -f "$C/src/pokepic.c.pre0345" ]; then
++    cp "$C/src/pokepic.c.pre0345" "$C/src/pokepic.c"
++    (cd "$C" && bash rebuild_game_object.sh src/pokepic.c pokepic.o none) >/dev/null 2>&1 || true
++  fi
++  log "ss3ds 0345 soft battle shadow: skipped (see message above); battles keep the game's own shadow"
++fi
++rm -f "$C/src/pokepic.c.pre0345"
+diff --git a/scripts/ss3ds_hooks.d/0346_foe_plates_up.py b/scripts/ss3ds_hooks.d/0346_foe_plates_up.py
+new file mode 100644
+index 0000000..74aac86
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0346_foe_plates_up.py
+@@ -0,0 +1,88 @@
++#!/usr/bin/env python3
++"""ss3ds 0346: Battle layout NATIVE: the foe's HP plates and party balls stay in the screen's top left corner
++(port side: render3ds.cpp P3DS_BattleFoeUp, widecomp.c WC_ComposeObjOuter band, gpuscale.c plateDraw).
++
++Nathan, 2026-12-24, on the NATIVE layout picture: "why is spearows hp bar like ontop of our pokemon and not up in its corner like
++it should bbe". The NATIVE layout puts the whole battle 24 rows lower on the 400x240 screen, so the foe's plate came down with it.
++P3DS_BattleFoeLift(kind) says how many rows to lift in that layout (0 otherwise; render3ds.cpp):
++  battle_hp_bar.c  hook 0100's template wrapper: the foe plates' y (kind 0 single, 1 doubles), so their slide in and out, the
++                   damage shake and the turn arrow (all placed from the template) follow
++  party_gauge.c    the foe side's party arrow and balls at a trainer battle's start (kind 2 middle row, 3 the doubles rows; their
++                   y tables, read at every placement)
++  g2d_culling.c    ($P, the port's copy of the game's sprite group test sub_02025C98) the top screen's test reaches
++                   P3DS_BattleCullUp() rows above the DS picture (48 in that layout, 0 otherwise; the bottom screen's never),
++                   so a plate lifted into the screen's corner is not skipped
++A lifted plate stands above the DS picture; the port draws that part in the band over the battle (OAM Y wraps, a DS showed
++nothing there). Without the culling part the port keeps lower lifts at which nothing is skipped. Needs 0100. Each file is put back if its part cannot be applied or rebuilt, and then logs "skipped".
++Display only; never touches the save. Idempotent ('SS3DS 0346').
++"""
++import os
++import re
++import sys
++
++
++def hp_bar(path):
++    s = open(path).read()
++    if 'SS3DS 0346' in s:
++        print('0346_foe_plates_up: battle_hp_bar.c already hooked')
++        return
++    if 'SS3DS 0100' not in s:
++        sys.exit('0346_foe_plates_up: battle_hp_bar.c has no hook 0100 (skipped)')
++    old = '        wide[barType].x -= extra;\n        break;\n'
++    if s.count(old) != 1:
++        sys.exit('0346_foe_plates_up: battle_hp_bar.c foe plate case found %d times (skipped)' % s.count(old))
++    s = s.replace(old, '        wide[barType].x -= extra;\n        wide[barType].y -= P3DS_BattleFoeLift(barType == HP_BAR_TYPE_SINGLE_ENEMY ? 0 : 1); /* SS3DS 0346 */\n        break;\n')
++    decl = 'extern int P3DS_WideBoxExtra(void);\n'
++    if s.count(decl) != 1:
++        sys.exit('0346_foe_plates_up: battle_hp_bar.c declaration anchor found %d times (skipped)' % s.count(decl))
++    s = s.replace(decl, decl + 'extern int P3DS_BattleFoeLift(int kind); /* SS3DS 0346 */\n')
++    open(path, 'w').write(s)
++    print('0346_foe_plates_up: battle_hp_bar.c hooked (foe plates lifted in the NATIVE layout)')
++
++
++def gauge(path):
++    s = open(path).read()
++    if 'SS3DS 0346' in s:
++        print('0346_foe_plates_up: party_gauge.c already hooked')
++        return
++    n = 0
++    for tab in ('ov12_0226EB20', 'ov12_0226EB18'):
++        pat = re.compile(r'(%s\[[^\]]+\])\)' % tab)
++        s, k = pat.subn(lambda m: '%s - P3DS_BattleFoeLift((%s) == PARTY_GAUGE_POSITION_MIDDLE ? 2 : 3))' % (m.group(1), m.group(1)[len(tab) + 1:-1]), s)  # the enum stands earlier in party_gauge.c
++        n += k
++    if n < 4:
++        sys.exit('0346_foe_plates_up: party_gauge.c foe y reads found %d times, want at least 4 (skipped)' % n)
++    anchor = '__attribute__((aligned(4))) static const u16 ov12_0226EB28[] = {\n'
++    if s.count(anchor) != 1:
++        sys.exit('0346_foe_plates_up: party_gauge.c table anchor not found (skipped)')
++    s = s.replace(anchor, 'extern int P3DS_BattleFoeLift(int kind); /* SS3DS 0346: the foe side stands this many rows higher */\n\n' + anchor)
++    open(path, 'w').write(s)
++    print('0346_foe_plates_up: party_gauge.c hooked (%d foe y reads lifted)' % n)
++
++
++def cull(path):
++    s = open(path).read()
++    if 'SS3DS 0346' in s:
++        print('0346_foe_plates_up: g2d_culling.c already hooked')
++        return
++    old = '    return maxY > 0 && minY < viewRect->sizeView.y && maxX > 0 && minX < viewRect->sizeView.x;\n'
++    if s.count(old) != 1:
++        sys.exit('0346_foe_plates_up: g2d_culling.c test found %d times (skipped)' % s.count(old))
++    s = s.replace(old, '    /* SS3DS 0346: the top screen (view at y 0) also takes groups up to P3DS_BattleCullUp() rows above it */\n'
++                       '    return maxY > (viewRect->posTopLeft.y == 0 ? -(fx32)((u32)P3DS_BattleCullUp() << FX32_SHIFT) : 0) && minY < viewRect->sizeView.y && maxX > 0 && minX < viewRect->sizeView.x;\n')
++    inc = '#include <nnsys.h>\n'
++    if s.count(inc) != 1:
++        sys.exit('0346_foe_plates_up: g2d_culling.c include anchor found %d times (skipped)' % s.count(inc))
++    s = s.replace(inc, inc + 'extern int P3DS_BattleCullUp(void); /* SS3DS 0346 */\n')
++    open(path, 'w').write(s)
++    print('0346_foe_plates_up: g2d_culling.c hooked (top screen test reaches above the picture in the NATIVE layout)')
++
++
++if sys.argv[1:] == ['cull']:
++    cull(os.environ.get('SS3DS_G2D_CULLING') or 'g2d_culling.c')
++elif sys.argv[1:] == ['hp']:
++    hp_bar('src/battle/battle_hp_bar.c')
++elif sys.argv[1:] == ['gauge']:
++    gauge('src/battle/party_gauge.c')
++else:
++    sys.exit('0346_foe_plates_up: say cull, hp or gauge')
+diff --git a/scripts/ss3ds_hooks.d/0346_foe_plates_up.sh b/scripts/ss3ds_hooks.d/0346_foe_plates_up.sh
+new file mode 100644
+index 0000000..d861454
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0346_foe_plates_up.sh
+@@ -0,0 +1,25 @@
++# ss3ds 0346: L+R+Y > DEBUG > Battle layout NATIVE: the foe's HP plates and party balls stand in the top left corner.
++# Three optional parts: the port's sprite group test ($P/g2d_culling.c), battle_hp_bar.c, party_gauge.c. A part that cannot be
++# applied or rebuilt puts its file back (without the culling part the port keeps lower, safe lifts). Never writes the save.
++export SS3DS_G2D_CULLING="$P/g2d_culling.c"
++cp "$SS3DS_G2D_CULLING" "$SS3DS_G2D_CULLING.pre0346" 2>/dev/null
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0346_foe_plates_up.py" cull && make -C "$P" g2d_culling.o); then
++  if [ -f "$SS3DS_G2D_CULLING.pre0346" ]; then
++    cp "$SS3DS_G2D_CULLING.pre0346" "$SS3DS_G2D_CULLING"
++    make -C "$P" g2d_culling.o >/dev/null 2>&1 || true
++  fi
++  log "ss3ds 0346 foe plates up (cull): skipped (see message above); the plates stay a little lower"
++fi
++rm -f "$SS3DS_G2D_CULLING.pre0346"
++for part in "hp:src/battle/battle_hp_bar.c:battle__battle_hp_bar.o" "gauge:src/battle/party_gauge.c:battle__party_gauge.o"; do
++  name="${part%%:*}"; rest="${part#*:}"; src="${rest%%:*}"; obj="${rest#*:}"
++  cp "$C/$src" "$C/$src.pre0346" 2>/dev/null
++  if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0346_foe_plates_up.py" "$name" && bash rebuild_game_object.sh "$src" "$obj" 12); then
++    if [ -f "$C/$src.pre0346" ]; then
++      cp "$C/$src.pre0346" "$C/$src"
++      (cd "$C" && bash rebuild_game_object.sh "$src" "$obj" 12) >/dev/null 2>&1 || true
++    fi
++    log "ss3ds 0346 foe plates up ($name): skipped (see message above); that part stays at the DS height"
++  fi
++  rm -f "$C/$src.pre0346"
++done
+-- 
+2.43.0
+

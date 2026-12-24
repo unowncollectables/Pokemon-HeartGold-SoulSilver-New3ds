@@ -33,6 +33,9 @@ static char lastPin[8][400]; void P3DS_LogPin(int s, const char *l) { if (s >= 0
 int P3DS_BattleLiveCfg(void){return 0;} void G3G_LiveRecord(int o){(void)o;} int G3G_LiveLatch(float a,float b,float*s,char*w,int n){(void)a;(void)b;(void)s;w[0]=0;(void)n;return 0;} void G3G_LiveFree(void){} int G3G_LiveKept(void){return 0;} void *G3G_LiveRender(void*b,const float*p){(void)b;(void)p;return 0;}
 int P3DS_GcCapDx, P3DS_GcRowSd = -1, P3DS_GcRowOn[4]; int P3DS_BattleRowExtra(int y, int sd){(void)y;(void)sd;return 0;}
 int P3DS_BattleAreaCfg(void) { return 1; }
+/* render3ds.cpp Battle layout NATIVE: the battle sits this many rows lower (0 or 24) */
+int tOy; int P3DS_BattleOy(void) { return tOy; } int P3DS_BattleOyCfg(void) { return tOy; }
+void P3DS_BaAimForTest(int *p, int ahead, int lookL, int atUp); int P3DS_BaAimAtUpForTest(void);
 int P3DS_BattleCameraCfg(void) { return 1; }
 int P3DS_InField = 1, P3DS_InBattle;
 unsigned char PSPNative_GfxRegisters[0x2000];
@@ -169,6 +172,21 @@ int main(int argc, char **argv) {
       fprintf(stderr, "not black: held %d frames\n", held);
       if (held > 2) { fprintf(stderr, "camera held %d frames with the screen not black\n", held); return 26; }
       if (P3DS_BaBattleStart()) { fputs("picture shown with the screen never black\n", stderr); return 27; } }
+    /* hook 0344 aim: the foe's feet (picture row 96, or 120 with the battle 24 rows lower) must land inside the open tiles ahead */
+    for (int oy = 0; oy <= 24; oy += 24) { tOy = oy;
+        const int fov = 0x1000;   /* half the vertical field of view, as the WIDE pose */
+        for (int ahead = 0; ahead <= 12; ahead++) {
+            int p[8] = { 24, 40, 320, fov, 0, 0, 0, 0 };   /* back 24, up 40, look 320 out at height 0 */
+            P3DS_BaAimForTest(p, ahead, p[2], 0);
+            const float up = 40, L = 320, a1 = (float)P3DS_BaAimAtUpForTest(), th = atanf((up - a1) / L);
+            const float al = atanf(((float)(96 + oy) - 96.0f) / 96.0f * tanf(fov * 6.2831853f / 65536.0f));
+            const float d = up / tanf(th + al), dmax = 24 + 16.0f * ahead + 4, dmin = 24 + 20.0f;
+            const float d0 = up / tanf(atanf(up / L) + al);
+            if (ahead < 12 && d0 > dmax + 0.5f && d > (dmax > dmin ? dmax : dmin) + 1.5f) { fprintf(stderr, "aim: %d open tiles (oy %d): the foe stands %.1f away, past %.1f\n", ahead, oy, d, dmax); return 40; }
+            if (d0 <= dmax && p[5] != 0) { fprintf(stderr, "aim: %d open tiles (oy %d): already on open ground, but the aim moved (%d)\n", ahead, oy, p[5]); return 41; }
+            if (ahead == 12 && p[5] != 0) { fprintf(stderr, "aim: 12 open tiles moved the aim\n"); return 42; } }
+        fprintf(stderr, "aim (battle %d rows lower): checked 0-12 open tiles\n", oy); }
+    tOy = 0;
     P3DS_BaBattleEnd();   /* the first picture is saved here, after its battle (the save fails on a PC: no sdmc:, logged) */
     puts("ok"); free(b); return 0;
 }

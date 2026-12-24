@@ -312,8 +312,8 @@ static void objStep(int on) {
             if (a0 & 0x300) continue;                                      /* affine or hidden */
             const unsigned md = (a0 >> 10) & 3, shp = a0 >> 14, sz = a1 >> 14; if (md >= 2 || (a0 & 0x2000) || shp == 3) continue;   /* OBJ window / bitmap / 8 bit */
             const int w = kDim[shp][sz][0], h = kDim[shp][sz][1], tw = w / 8, th = h / 8;
-            int x = (int)(a1 & 0x1FF); if (x >= 256) x -= 512; int y = (int)(a0 & 0xFF); if (y >= 192) y -= 256;
-            if (x + w <= -64 || x >= 320 || y + h <= 0) continue;
+            int x = e ? (int)(a1 & 0x1FF) : WC_OamX(oam, i); if (e && x >= 256) x -= 512; int y = (int)(a0 & 0xFF); if (y >= 192) y -= 256;   /* WC_OamX: Battle boxes SLIM plates past X 255 */
+            if (x + w <= -80 || x >= 336 || y + h <= 0) continue;
             const int hf = (a1 >> 12) & 1, vf = (a1 >> 13) & 1; const unsigned tile = a2 & 0x3FF;
             for (int ty = 0; ty < th; ty++) for (int tx = 0; tx < tw; tx++) {
                 const unsigned tno = (oneD ? (tile << bnd) + (unsigned)(ty * tw + tx) : tile + (unsigned)(ty * 32 + tx)) & (nT - 1), gi = (e ? kObjT0 : 0) + tno;

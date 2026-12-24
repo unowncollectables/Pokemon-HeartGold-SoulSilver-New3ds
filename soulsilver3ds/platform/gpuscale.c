@@ -296,15 +296,20 @@ static void quad(C3D_RenderTarget *t, float sw, int i, float x0, float y0, float
 /* Native top pictures can use the 256-square source directly. Its first 192
    rows have exactly the same UVs as the 2x intermediate. The bottom retains
    its persistent texture so a reused frame survives a source-buffer flip. */
+/* Battle layout NATIVE (render3ds.cpp P3DS_BattleOy, 2026-12-24): the screen row of the DS picture's top on the fixed 1x top screen. 24 =
+   centred; 48 = the battle sits 24 rows lower (its message box on the bottom edge). Set once per present, so both eyes, the strips, the
+   margins, the picture around the battle and the sharp game text all use the same row. */
+static int gOy = 24;
+extern int P3DS_BattleOy(void);
 static void nativeCentre(C3D_RenderTarget *t, int i) {
     C3D_Tex *direct = dirOf(i);
     C3D_Tex *src = direct ? direct : &tex[i];
     if (direct) tevOpaque();
     else if (swz[i]) tevSwizzle();
     C3D_TexSetFilter(src, GPU_NEAREST, GPU_NEAREST);
-    quadTexture(t, 400, src, 72, 24, 328, 216);
+    quadTexture(t, 400, src, 72, gOy, 328, gOy + 192);
     if (direct || swz[i]) tevPlain();
-    if (direct && P3DS_GpTextOn) textMaskDraw(1,72,24);
+    if (direct && P3DS_GpTextOn) textMaskDraw(1, gOy > 24 ? 270 : 72, gOy);   /* FPS counter; Battle layout NATIVE: top right, the foe plate is in the top left */
 }
 /* run 43 wideview: side strips of the wide 3D pass (g3gpu G3G_Strip, 64x192 RGBA8: left 32 | right 32 DS px), drawn
    at x 0..40 and 360..400 (1.25x, LINEAR) after the centred picture. P3DS_WideStrip[eye] = NULL: not drawn. */
@@ -653,18 +658,20 @@ static void drawMargins(int i, const u32 *centre, const u32 *strip, int fresh) {
     if (!marginReady[index]) return;
     C3D_TexBind(0, texEdge);
     int w = i == 1 ? 320 : 400, gutter = i == 1 ? 32 : strip ? 40 : 72;
-    marginQuad(0,24,gutter,216,0);
-    marginQuad(w-gutter,24,w,216,1);
-    marginQuad(0,0,w,24,2);
-    marginQuad(0,216,w,240,3);
+    const int oy = i == 1 ? 24 : gOy;   /* the top screen's battle may sit lower (Battle layout NATIVE) */
+    marginQuad(0,oy,gutter,oy+192,0);
+    marginQuad(w-gutter,oy,w,oy+192,1);
+    marginQuad(0,0,w,oy,2);
+    if (oy + 192 < 240) marginQuad(0,oy+192,w,240,3);
     if (i != 1 && strip && P3DS_PaperOn) drawPaper();
-    if (marginCap[index]) {
+    if (marginCap[index] && oy + 196 <= 240) {
         // Rows 4..7 of the margin texture are already in screen order.
+        const float c0 = (float)(oy + 192), c1 = c0 + 4;
         C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
-        C3D_ImmSendAttrib(32,216,0,0);  C3D_ImmSendAttrib(0,0.5f,0,0);
-        C3D_ImmSendAttrib(32,220,0,0);  C3D_ImmSendAttrib(0,1,0,0);
-        C3D_ImmSendAttrib(288,216,0,0); C3D_ImmSendAttrib(1,0.5f,0,0);
-        C3D_ImmSendAttrib(288,220,0,0); C3D_ImmSendAttrib(1,1,0,0);
+        C3D_ImmSendAttrib(32,c0,0,0);  C3D_ImmSendAttrib(0,0.5f,0,0);
+        C3D_ImmSendAttrib(32,c1,0,0);  C3D_ImmSendAttrib(0,1,0,0);
+        C3D_ImmSendAttrib(288,c0,0,0); C3D_ImmSendAttrib(1,0.5f,0,0);
+        C3D_ImmSendAttrib(288,c1,0,0); C3D_ImmSendAttrib(1,1,0,0);
         C3D_ImmDrawEnd();
     }
 }
@@ -705,7 +712,7 @@ static void drawStrips(C3D_RenderTarget *t, int eye, int native, const u32 *cent
     if (haze) applyHaze();
     const float t1 = 192.0f / 256.0f, hx = native ? 0 : 0.5f / 64.0f; /* half-texel inset so LINEAR does not bleed across the 32|32 seam */
     const int border = native ? 40 : 0, width = native ? 32 : 40;
-    const int y0 = native ? 24 : 0, y1 = 240 - y0;
+    const int y0 = native ? gOy : 0, y1 = native ? gOy + 192 : 240;
     for (int side = 0; side < 2; ++side) {
         float x0 = side ? 400 - border - width : border, x1 = x0 + width;
         float s0 = side ? 0.5f + hx : 0.0f, s1 = side ? 1.0f : 0.5f - hx;
@@ -741,7 +748,7 @@ static void capRuns(const unsigned char *rows, float x0, float x1, const float *
     for (int b = 0; b < 24; b++) for (int y = b * 8; y < b * 8 + 8;) {
         if (!rows[y]) { y++; continue; }
         int e = y; while (e < b * 8 + 8 && rows[e]) e++;
-        capRect(x0, 24.0f + y, x1, 24.0f + e, rx[b]); *n += (unsigned)(e - y); y = e; }
+        capRect(x0, (float)gOy + y, x1, (float)gOy + e, rx[b]); *n += (unsigned)(e - y); y = e; }
 }
 /* LIVE over a side strip: each run of strip pixels that show the picture (bit 0 = the strip's first pixel), rows with the same mask in a
    band drawn together. Strip x 0..31 sits at screen x0..x0+32. */
@@ -749,7 +756,7 @@ static void capStripRuns(const u32 *mask, float x0, const float *rx, unsigned *n
     for (int b = 0; b < 24; b++) for (int y = b * 8; y < b * 8 + 8;) {
         const u32 m = mask[y]; int e = y + 1; while (e < b * 8 + 8 && mask[e] == m) e++;
         for (int i = 0; i < 32 && m;) { if (!((m >> i) & 1)) { i++; continue; } int j = i; while (j < 32 && ((m >> j) & 1)) j++;
-            capRect(x0 + i, 24.0f + y, x0 + j, 24.0f + e, rx[b]); *n += (unsigned)((j - i) * (e - y)); i = j; }
+            capRect(x0 + i, (float)gOy + y, x0 + j, (float)gOy + e, rx[b]); *n += (unsigned)((j - i) * (e - y)); i = j; }
         y = e; }
 }
 static void capOuter(C3D_RenderTarget *t, int eye) {
@@ -781,17 +788,58 @@ static void capOuter(C3D_RenderTarget *t, int eye) {
     capRuns(P3DS_WnCapRow[0], 0, 40, rx, &n); capRuns(P3DS_WnCapRow[1], 360, 400, rx, &n);
     if (live) { capStripRuns(P3DS_WnCapMask[0], 40, rx, &nl); capStripRuns(P3DS_WnCapMask[1], 328, rx, &nl); nl /= 32; }
     const int top = P3DS_WnCapRow[0][0] && P3DS_WnCapRow[1][0], bot = P3DS_WnCapRow[0][191] && P3DS_WnCapRow[1][191];
-    if (top) capRect(0, 0, 400, 24, rx[0]);
-    if (bot) capRect(0, 216, 400, 240, rx[23]);
+    if (top) capRect(0, 0, 400, (float)gOy, rx[0]);   /* Battle layout NATIVE: 48 rows above the battle, none below */
+    if (bot && gOy + 192 < 240) capRect(0, (float)(gOy + 192), 400, 240, rx[23]);
     if (amt || P3DS_HazeOn) tevPlain();
     if (eye == 0) { shown++; rowsSum += n; liveRows += nl;
-        if (!said) { said = 1; PSPNativeMemLog("[BATTLEBG] Native wide: the screen around the battle drawn from the %s picture (%u of 384 side rows, band above %s, below %s)",
-                                               live ? "LIVE" : "camera", n, top ? "yes" : "no", bot ? "yes" : "no"); } }
+        if (!said) { said = 1; PSPNativeMemLog("[BATTLEBG] Native wide: the screen around the battle drawn from the %s picture (%u of 384 side rows, band above %s (%d rows), below %s)",
+                                               live ? "LIVE" : "camera", n, top ? "yes" : "no", gOy, bot && gOy + 192 < 240 ? "yes" : "no"); } }
     }
 stats:
     if (eye == 0 && frames >= 600) { if (shown) PSPNativeMemLog("[BATTLEBG] Native wide margins: the picture on %u of %u battle frames, avg %u of 384 side rows%s",
                                                                  shown, frames, rowsSum / shown, liveRows ? " (LIVE over the strips too)" : "");
         frames = shown = rowsSum = liveRows = 0; }
+}
+/* Battle layout NATIVE (render3ds.cpp plateOuter): the HP plates' parts past the 3D side strips, 40 px on each side of the 400 px screen.
+   P3DS_PlateBuf: 128x256 words R<<24|G<<16|B<<8|A (left side in columns 0..39, right in 64..103, rows = the DS picture's rows), drawn
+   1:1 NEAREST and alpha-blended over the margins, on both eyes at screen depth, at the battle's row (gOy). */
+u32 *P3DS_PlateBuf, *P3DS_PlateBand; volatile int P3DS_PlateOn, P3DS_PlateDirty;
+static C3D_Tex plTex, plBandTex; static int plOk = -1;
+/* the foe plates' rows above the DS picture (hook 0346 lifts them 48 rows): 512x64, rows 0..47 = DS rows -48..-1, x 0..399 */
+u32 *P3DS_PlateBandGet(void) { if (!P3DS_PlateBand) { P3DS_PlateBand = linearAlloc(512 * 64 * 4); if (P3DS_PlateBand) memset(P3DS_PlateBand, 0, 512 * 64 * 4); } return P3DS_PlateBand; }
+u32 *P3DS_PlateBufGet(void) { if (!P3DS_PlateBuf) { P3DS_PlateBuf = linearAlloc(128 * 256 * 4); if (P3DS_PlateBuf) memset(P3DS_PlateBuf, 0, 128 * 256 * 4); } return P3DS_PlateBuf; }
+static void plateDraw(C3D_RenderTarget *t) {
+    if (!P3DS_PlateOn || !P3DS_PlateBuf) return;
+    if (plOk < 0) { plOk = C3D_TexInit(&plTex, 128, 256, GPU_RGBA8) && C3D_TexInit(&plBandTex, 512, 64, GPU_RGBA8) ? 1 : 0;
+        if (plOk) { C3D_TexSetFilter(&plTex, GPU_NEAREST, GPU_NEAREST); C3D_TexSetWrap(&plTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
+                    C3D_TexSetFilter(&plBandTex, GPU_NEAREST, GPU_NEAREST); C3D_TexSetWrap(&plBandTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE); P3DS_PlateDirty = 1; }
+        PSPNativeMemLog("[BATTLE] HP plate edge texture %s", plOk ? "ready" : "FAILED (plates stop at the side strips)"); }
+    if (!plOk) return;
+    if (P3DS_PlateDirty) { P3DS_PlateDirty = 0; P3DS_DcFlush(P3DS_PlateBuf, 128 * 256 * 4);
+        C3D_SyncDisplayTransfer(P3DS_PlateBuf, GX_BUFFER_DIM(128, 256), plTex.data, GX_BUFFER_DIM(128, 256), TEX_FLAGS);
+        if (P3DS_PlateBand) { P3DS_DcFlush(P3DS_PlateBand, 512 * 64 * 4); C3D_SyncDisplayTransfer(P3DS_PlateBand, GX_BUFFER_DIM(512, 64), plBandTex.data, GX_BUFFER_DIM(512, 64), TEX_FLAGS); } }
+    C3D_FrameDrawOn(t);
+    C3D_Mtx proj; Mtx_OrthoTilt(&proj, 0.0f, 400.0f, 240.0f, 0.0f, 1.0f, -1.0f, true);
+    C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
+    tevPlain(); C3D_TexBind(0, &plTex);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ZERO, GPU_ONE);
+    const float y0 = (float)gOy, y1 = y0 + 192, t1 = 192.0f / 256.0f;
+    for (int side = 0; side < 2; side++) { const float x0 = side ? 360 : 0, s0 = side ? 64.0f / 128 : 0, s1 = s0 + 40.0f / 128;
+        C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
+        C3D_ImmSendAttrib(x0, y0, 0, 0); C3D_ImmSendAttrib(s0, 0, 0, 0);
+        C3D_ImmSendAttrib(x0, y1, 0, 0); C3D_ImmSendAttrib(s0, t1, 0, 0);
+        C3D_ImmSendAttrib(x0 + 40, y0, 0, 0); C3D_ImmSendAttrib(s1, 0, 0, 0);
+        C3D_ImmSendAttrib(x0 + 40, y1, 0, 0); C3D_ImmSendAttrib(s1, t1, 0, 0);
+        C3D_ImmDrawEnd(); }
+    if (P3DS_PlateBand && gOy >= 48) { const float b0 = (float)(gOy - 48), b1 = (float)gOy, s1 = 400.0f / 512, t1 = 48.0f / 64;
+        C3D_TexBind(0, &plBandTex);
+        C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
+        C3D_ImmSendAttrib(0, b0, 0, 0); C3D_ImmSendAttrib(0, 0, 0, 0);
+        C3D_ImmSendAttrib(0, b1, 0, 0); C3D_ImmSendAttrib(0, t1, 0, 0);
+        C3D_ImmSendAttrib(400, b0, 0, 0); C3D_ImmSendAttrib(s1, 0, 0, 0);
+        C3D_ImmSendAttrib(400, b1, 0, 0); C3D_ImmSendAttrib(s1, t1, 0, 0);
+        C3D_ImmDrawEnd(); }
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
 }
 static void fixedTop(C3D_RenderTarget *t, int eye, const u32 *src) {
     int i = eye ? 2 : 0;
@@ -799,6 +847,7 @@ static void fixedTop(C3D_RenderTarget *t, int eye, const u32 *src) {
     nativeCentre(t, i);
     if (P3DS_WideStrip[eye]) { drawStrips(t, eye, 1, centre); capOuter(t, eye); }
     else if (!P3DS_InIntroMovie) drawMargins(i, centre, NULL, 1); /* the intro movie's sides stay dark (wideFillCfg), here too */
+    if (!P3DS_AppBase) plateDraw(t);
 }
 /* run 38: called when leaving the GPU-scaled path (mode 0): wait until citro3d's queue (last transfer + its async
    gfxScreenSwapBuffers) is done, and turn 3D off so the never-written right-eye buffer isn't shown. */
@@ -1325,6 +1374,9 @@ void P3DS_Fps60Flush(void) {
 void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, const u32 *topR, int showNative, int fixedScreens) {
     extern int P3DS_NativeBottom;
     const int fixed = (fixedScreens & 1) != 0;
+    { const int oy = 24 + (fixed && !P3DS_AppBase ? P3DS_BattleOy() : 0);
+      if (oy != gOy) { static unsigned n; if (n++ < 40) PSPNativeMemLog("[BATTLE] top screen: the DS picture's top at row %d (%s)", oy, oy > 24 ? "Battle layout NATIVE, battle on the bottom edge" : "centred"); }
+      gOy = oy; }
     const int nativeBot = drawBottom && (fixedScreens & 2);
     P3DS_GpFenceIdleUs = 0;
     P3DS_Crumb("gp-begin", 0); /* run 65: locate the boot stall */
@@ -1384,13 +1436,13 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
         if (fixed) {
             fixedTop(tgtTop, 0, top);
             if (st) fixedTop(tgtTopR, 1, topR);
-            topTxDraw(tgtTop, 72, 24, 256, 192);
-            if (st) topTxDraw(tgtTopR, 72, 24, 256, 192);
+            topTxDraw(tgtTop, 72, gOy, 256, 192);
+            if (st) topTxDraw(tgtTopR, 72, gOy, 256, 192);
         } else if (showNative) {
             nativeField(tgtTop, 0, 1);
             if (st) nativeField(tgtTopR, 1, 1);
-            topTxDraw(tgtTop, 72, 24, 256, 192);
-            if (st) topTxDraw(tgtTopR, 72, 24, 256, 192);
+            topTxDraw(tgtTop, 72, gOy, 256, 192);
+            if (st) topTxDraw(tgtTopR, 72, gOy, 256, 192);
         } else {
             if (mode == 2) quad(tgtTop, 400.0f, 0, gx, gy, gx + gw, gy + gh); else { quad(tgtTop, 400.0f, 0, 40, 0, 360, 240); strips(tgtTop, 0); }
             if (st) { if (mode == 2) quad(tgtTopR, 400.0f, 2, gx, gy, gx + gw, gy + gh); else { quad(tgtTopR, 400.0f, 2, 40, 0, 360, 240); strips(tgtTopR, 1); } }
@@ -1416,13 +1468,13 @@ void P3DS_GpuPresent(const u32 *top, const u32 *bot, int mode, int drawBottom, c
     if (fixed) {
         fixedTop(tT, 0, top);
         if (st) fixedTop(tTR, 1, topR);
-        topTxDraw(tT, 72, 24, 256, 192);
-        if (st) topTxDraw(tTR, 72, 24, 256, 192);
+        topTxDraw(tT, 72, gOy, 256, 192);
+        if (st) topTxDraw(tTR, 72, gOy, 256, 192);
     } else if (showNative) {
         nativeField(tT, 0, showNative == 2 ? -1 : 0);
         if (st) nativeField(tTR, 1, showNative == 2 ? -1 : 0);
-        topTxDraw(tT, 72, 24, 256, 192);
-        if (st) topTxDraw(tTR, 72, 24, 256, 192);
+        topTxDraw(tT, 72, gOy, 256, 192);
+        if (st) topTxDraw(tTR, 72, gOy, 256, 192);
     } else {
         if (mode == 2) { quad(tT, 400.0f, 0, fx, fy, fx + fw, fy + fh); if (crisp) crispDraw(tT, 400.0f, fx, fy, fx + fw, fy + fh); } else { quad(tT, 400.0f, 0, 40, 0, 360, 240); if (crisp) crispDraw(tT, 400.0f, 40, 0, 360, 240); const u64 a = svcGetSystemTick(); strips(tT, 0); stT += svcGetSystemTick() - a; }
         if (st) { if (mode == 2) quad(tTR, 400.0f, 2, fx, fy, fx + fw, fy + fh); else { quad(tTR, 400.0f, 2, 40, 0, 360, 240); const u64 a = svcGetSystemTick(); strips(tTR, 1); stT += svcGetSystemTick() - a; } }
