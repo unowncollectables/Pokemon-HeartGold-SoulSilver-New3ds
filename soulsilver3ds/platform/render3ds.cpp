@@ -1135,13 +1135,13 @@ static void plateOuter(const u8*R,const WcSrc*ws,bool reuse){
  if(!on){P3DS_PlateOn=0;return;}
  (void)reuse; /* recomposed every frame: the foe plates' top above the picture (band) is not in the strip hash */
  u32*b=P3DS_PlateBufGet(),*bd=P3DS_PlateBandGet();if(!b||!bd){P3DS_PlateOn=0;return;}
- memset(b,0,128*256*4);memset(bd,0,512*32*4);const int n=WC_ComposeObjOuter(R,ws,b,bd);P3DS_PlateDirty=1;P3DS_PlateOn=n>0;
+ memset(b,0,128*256*4);memset(bd,0,512*64*4);const int n=WC_ComposeObjOuter(R,ws,b,bd);P3DS_PlateDirty=1;P3DS_PlateOn=n>0;
  if(n&&!plateFrames++)PSPNativeMemLog("[BATTLE] Battle layout NATIVE: HP plates drawn out to the screen edges (%d px past the strips)",n);}
 static void wideBoxOverlay(){wnOverlayDirty=0;WC_WrapFix=P3DS_InBattle&&wbExtraLast==72; /* before the hash: it changes which sprites reach the strips */static WcPlan plan;static u32 st[64*192];static unsigned nF,nL,nPx;
  const u8*R=(const u8*)PSPNative_GfxRegisters;
  WC_Plan(&plan,R,nullptr,0);const int why=WC_Check(&plan,R,GPU3D::NativeFrame!=nullptr);
  {static int lastWhy=-2;if(why!=lastWhy){lastWhy=why;PSPNativeMemLog("[WIDE] HP box overlay: screen %s (WC_Check %d, DISPCNT %08X)",why?"not drawable, strips as wide_battle":"drawable",why,*(const u32*)R);}}
- if(why){P3DS_PlateOn=0;return;}
+ if(why){if(why==1)P3DS_PlateOn=0;return;} /* a frame this compose cannot draw keeps last frame's plates (no flicker), a blank screen none */
  const WcSrc ws={GPU::VRAMFlat_ABG,GPU::VRAMFlat_AOBJ,GPU::VRAMFlat_ABGExtPal,GPU::VRAMFlat_AOBJExtPal,(const u16*)GPU::Palette,(const u16*)(GPU::Palette+512),(const u16*)GPU::OAM,GPU3D::NativeFrame};
  /* fps_tweaks >= 5 (run 33 log: this compose cost 10-14 ms a frame in stereo battles, wide prep 12.5 ms vs 1 ms with the boxes off): the HP boxes change only when
     HP, text or a window changes, so when every input of the compose (2D registers, OAM, both palettes, BG and OBJ VRAM) hashes to last frame's value the previous result is reused. */
@@ -1443,10 +1443,20 @@ static int bbNow(){
  bbLastIn=P3DS_InBattle;return P3DS_InBattle?(bbLatch>0):battleBoxCfg();}
 static int nativeAllNow(){return nativeWideCfg()==2&&wideCfg>0&&P3DS_ScaleMode()==1;}
 extern "C" int P3DS_BattleOyCfg(void){return battleBoxCfg()&&nativeAllNow()?24:0;}
-/* hook 0346 (battle_hp_bar.c, party_gauge.c): the foe's HP plates and party balls stand this many rows higher in the battle, so with
-   the battle 24 rows lower they stay in the screen's top left corner as on a DS (Nathan: "why is spearows hp bar like ontop of our
-   pokemon and not up in its corner like it should bbe"). Same latch as the layout. */
-extern "C" int P3DS_BattleFoeUp(void){const int u=(P3DS_InBattle?bbNow():battleBoxCfg())&&nativeAllNow()?24:0;static int lu=-1;if(u!=lu){lu=u;PSPNativeMemLog("[BATTLE] foe HP plates and party balls %d rows up (hook 0346)",u);}return u;}
+/* hook 0346 (battle_hp_bar.c, party_gauge.c): how many rows the foe side stands higher in the battle with Battle layout NATIVE
+   (Nathan: "why is spearows hp bar like ontop of our pokemon and not up in its corner like it should bbe"). 24 cancel the battle's
+   own 24 rows down; up to 24 more give the DS's gap to the top of the 240-row screen. The game's sprite renderer (pret
+   unk_0200B150 / unk_02025C44 culling) skips a whole sprite group lying outside the DS picture, so every lift keeps part of its
+   group inside it (the part above is drawn by WC_ComposeObjOuter's band):
+   kind 0 singles plate: 48, its DS gap exactly (plate rows about 23..59 on a DS, -25..11 lifted);
+   kind 1 doubles plates: 32 (the upper plate's rows about 3..39 would be wholly above the picture at 48; 32 leaves 7 rows in it);
+   kind 2 party arrow/balls, middle row (singles): 48 (balls at y 2, arrow at 8);
+   kind 3 party arrow/balls, doubles rows: 14 (the upper balls at y 14 would leave the picture beyond that). */
+extern "C" int P3DS_BattleFoeLift(int kind){
+ static const int kLift[4]={48,32,48,14};
+ const int on=(P3DS_InBattle?bbNow():battleBoxCfg())&&nativeAllNow();const int u=on&&kind>=0&&kind<4?kLift[kind]:0;
+ static int lu[4]={-1,-1,-1,-1};if(kind>=0&&kind<4&&u!=lu[kind]){lu[kind]=u;PSPNativeMemLog("[BATTLE] foe side %s lifted %d rows (hook 0346)",kind==0?"plate":kind==1?"doubles plates":kind==2?"party balls":"doubles party balls",u);}
+ return u;}
 extern "C" int P3DS_BattleOy(void){
  const int s=bbNow();if(!P3DS_InBattle||!s||!P3DS_BattleOvlTop||P3DS_MenuOpen)return 0;
  return nativeAllNow()?24:0;}

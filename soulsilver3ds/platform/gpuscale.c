@@ -805,19 +805,19 @@ stats:
    1:1 NEAREST and alpha-blended over the margins, on both eyes at screen depth, at the battle's row (gOy). */
 u32 *P3DS_PlateBuf, *P3DS_PlateBand; volatile int P3DS_PlateOn, P3DS_PlateDirty;
 static C3D_Tex plTex, plBandTex; static int plOk = -1;
-/* the foe plates' rows above the DS picture (hook 0346 lifts them 24 rows): 512x32, rows 0..23 = DS rows -24..-1, x 0..399 */
-u32 *P3DS_PlateBandGet(void) { if (!P3DS_PlateBand) { P3DS_PlateBand = linearAlloc(512 * 32 * 4); if (P3DS_PlateBand) memset(P3DS_PlateBand, 0, 512 * 32 * 4); } return P3DS_PlateBand; }
+/* the foe plates' rows above the DS picture (hook 0346 lifts them 48 rows): 512x64, rows 0..47 = DS rows -48..-1, x 0..399 */
+u32 *P3DS_PlateBandGet(void) { if (!P3DS_PlateBand) { P3DS_PlateBand = linearAlloc(512 * 64 * 4); if (P3DS_PlateBand) memset(P3DS_PlateBand, 0, 512 * 64 * 4); } return P3DS_PlateBand; }
 u32 *P3DS_PlateBufGet(void) { if (!P3DS_PlateBuf) { P3DS_PlateBuf = linearAlloc(128 * 256 * 4); if (P3DS_PlateBuf) memset(P3DS_PlateBuf, 0, 128 * 256 * 4); } return P3DS_PlateBuf; }
 static void plateDraw(C3D_RenderTarget *t) {
     if (!P3DS_PlateOn || !P3DS_PlateBuf) return;
-    if (plOk < 0) { plOk = C3D_TexInit(&plTex, 128, 256, GPU_RGBA8) && C3D_TexInit(&plBandTex, 512, 32, GPU_RGBA8) ? 1 : 0;
+    if (plOk < 0) { plOk = C3D_TexInit(&plTex, 128, 256, GPU_RGBA8) && C3D_TexInit(&plBandTex, 512, 64, GPU_RGBA8) ? 1 : 0;
         if (plOk) { C3D_TexSetFilter(&plTex, GPU_NEAREST, GPU_NEAREST); C3D_TexSetWrap(&plTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE);
                     C3D_TexSetFilter(&plBandTex, GPU_NEAREST, GPU_NEAREST); C3D_TexSetWrap(&plBandTex, GPU_CLAMP_TO_EDGE, GPU_CLAMP_TO_EDGE); P3DS_PlateDirty = 1; }
         PSPNativeMemLog("[BATTLE] HP plate edge texture %s", plOk ? "ready" : "FAILED (plates stop at the side strips)"); }
     if (!plOk) return;
     if (P3DS_PlateDirty) { P3DS_PlateDirty = 0; P3DS_DcFlush(P3DS_PlateBuf, 128 * 256 * 4);
         C3D_SyncDisplayTransfer(P3DS_PlateBuf, GX_BUFFER_DIM(128, 256), plTex.data, GX_BUFFER_DIM(128, 256), TEX_FLAGS);
-        if (P3DS_PlateBand) { P3DS_DcFlush(P3DS_PlateBand, 512 * 32 * 4); C3D_SyncDisplayTransfer(P3DS_PlateBand, GX_BUFFER_DIM(512, 32), plBandTex.data, GX_BUFFER_DIM(512, 32), TEX_FLAGS); } }
+        if (P3DS_PlateBand) { P3DS_DcFlush(P3DS_PlateBand, 512 * 64 * 4); C3D_SyncDisplayTransfer(P3DS_PlateBand, GX_BUFFER_DIM(512, 64), plBandTex.data, GX_BUFFER_DIM(512, 64), TEX_FLAGS); } }
     C3D_FrameDrawOn(t);
     C3D_Mtx proj; Mtx_OrthoTilt(&proj, 0.0f, 400.0f, 240.0f, 0.0f, 1.0f, -1.0f, true);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &proj);
@@ -831,7 +831,7 @@ static void plateDraw(C3D_RenderTarget *t) {
         C3D_ImmSendAttrib(x0 + 40, y0, 0, 0); C3D_ImmSendAttrib(s1, 0, 0, 0);
         C3D_ImmSendAttrib(x0 + 40, y1, 0, 0); C3D_ImmSendAttrib(s1, t1, 0, 0);
         C3D_ImmDrawEnd(); }
-    if (P3DS_PlateBand && gOy >= 24) { const float b0 = (float)(gOy - 24), b1 = (float)gOy, s1 = 400.0f / 512, t1 = 24.0f / 32;
+    if (P3DS_PlateBand && gOy >= 48) { const float b0 = (float)(gOy - 48), b1 = (float)gOy, s1 = 400.0f / 512, t1 = 48.0f / 64;
         C3D_TexBind(0, &plBandTex);
         C3D_ImmDrawBegin(GPU_TRIANGLE_STRIP);
         C3D_ImmSendAttrib(0, b0, 0, 0); C3D_ImmSendAttrib(0, 0, 0, 0);

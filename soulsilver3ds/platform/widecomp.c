@@ -376,9 +376,10 @@ unsigned WC_StripHash(const u8 *R, const WcSrc *S) {
    part of the HP plates beyond the 3D side strips. out is 128 x 256 words 0xRRGGBBFF (alpha 0 = nothing): left side in columns
    0..39, right side in 64..103, rows 0..191. Sprites only, front one wins (the margins hold no BG layers); brightness fades
    (BLDY with sprites as 1st target, master brightness) and WINOUT's sprite bit as the strips. Returns the pixels drawn.
-   band (may be NULL): 512 x 32 words, rows 0..23 = DS rows -24..-1, columns 0..399 = DS x -72..327: the foe's plates are lifted
-   24 rows in this layout (hook 0346), so their top can stand above the DS picture. Only sprites whose top line is 1..32 rows above
-   the picture count there (a sprite parked at Y 192 to hide it starts 64 rows up and never shows). */
+   band (may be NULL): 512 x 64 words, rows 0..47 = DS rows -48..-1, columns 0..399 = DS x -72..327: the foe's plates are lifted
+   48 rows in this layout (hook 0346: 24 cancel the battle's shift, 24 put them in the screen's corner), so they can stand wholly
+   above the DS picture (OAM Y wraps there, a DS showed nothing). Only sprites whose top line is 1..63 rows above the picture count
+   (a sprite parked at Y 192 to hide it starts exactly 64 rows up and never shows). */
 int WC_ComposeObjOuter(const uint8_t *R, const WcSrc *S, uint32_t *out, uint32_t *band) {
     const u32 dc = *(const u32 *)R; if ((dc & 0x80) || !(dc & 0x1000) || ((dc >> 16) & 3) != 1) return 0;
     if ((dc & 0xE000) && !((*(const u16 *)(R + 0x4A) >> 4) & 1)) return 0;
@@ -390,16 +391,16 @@ int WC_ComposeObjOuter(const uint8_t *R, const WcSrc *S, uint32_t *out, uint32_t
     for (int pr = 0; pr <= 3; pr++) for (int i = 0; i < 128; i++) { const u16 *a = S->oam + i * 4; if (((a[2] >> 10) & 3) != pr) continue;
         if ((a[0] & 0x300) == 0x200 || ((a[0] >> 10) & 3) >= 2) continue; const unsigned shape = a[0] >> 14, size = a[1] >> 14; if (shape > 2) continue;
         const int bw = SPW[shape][size] * ((a[0] & 0x300) == 0x300 ? 2 : 1), x = oxs[i], top = a[0] & 255;
-        if ((x < -32 && x + bw > -72) || (x + bw > 288 && x < 328) || (band && top >= 224 && x < 328 && x + bw > -72)) ord[no++] = (u8)i; }
+        if ((x < -32 && x + bw > -72) || (x + bw > 288 && x < 328) || (band && top >= 193 && x < 328 && x + bw > -72)) ord[no++] = (u8)i; }
     if (!no) return 0;
     for (int n_ = no - 1; n_ >= 0; n_--) { const int i = ord[n_]; const u16 *a = S->oam + i * 4;
         const int aff = (a[0] & 0x100) != 0, dbl = (a[0] & 0x300) == 0x300; const unsigned shape = a[0] >> 14, size = a[1] >> 14;
         const int width = SPW[shape][size], height = SPH[shape][size], bw = width * (dbl ? 2 : 1), bh = height * (dbl ? 2 : 1), bpp8 = (a[0] & 0x2000) != 0, xs = oxs[i];
         s16 pa = 0, pb = 0, pc = 0, pd = 0; if (aff) { const int grp = (a[1] >> 9) & 31; pa = (s16)S->oam[grp * 16 + 3]; pb = (s16)S->oam[grp * 16 + 7]; pc = (s16)S->oam[grp * 16 + 11]; pd = (s16)S->oam[grp * 16 + 15]; }
         const int top = a[0] & 255;
-        for (int ypos = 0; ypos < bh; ypos++) { const int y = (top + ypos) & 255; const int inBand = y >= 232 && top >= 224 && band != NULL; if (y >= 192 && !inBand) continue;
+        for (int ypos = 0; ypos < bh; ypos++) { const int y = (top + ypos) & 255; const int inBand = y >= 208 && top >= 193 && band != NULL; if (y >= 192 && !inBand) continue;
             for (int xo = 0; xo < bw; xo++) { const int X = xs + xo; int col; u32 *o;
-                if (inBand) { if (X < -72 || X >= 328) continue; o = band + (y - 232) * 512 + X + 72; }
+                if (inBand) { if (X < -72 || X >= 328) continue; o = band + (y - 208) * 512 + X + 72; }
                 else { if (X >= -72 && X < -32) col = X + 72; else if (X >= 288 && X < 328) col = 64 + X - 288; else continue; o = out + y * 128 + col; }
                 int tx, ty; u32 ci;
                 if (aff) { const int rx = pa * (xo - bw / 2) + pb * (ypos - bh / 2) + (width / 2 << 8), ry = pc * (xo - bw / 2) + pd * (ypos - bh / 2) + (height / 2 << 8);
