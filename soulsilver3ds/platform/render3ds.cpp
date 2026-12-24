@@ -1128,14 +1128,14 @@ extern "C" {u8 P3DS_WnCapRow[2][192];u32 P3DS_WnCapMask[2][192];int P3DS_WnCapOn
 static void battleGround(int);static void battleEdges();static void shinySides(u64);
 static int wnOverlayDirty; /* the HP-box overlay drew into P3DS_WideFillBuf last frame: wideNative must redraw (a reused strip kept the old sprite pixels stuck on the side) */
 /* Battle layout NATIVE: the HP plates' parts beyond the side strips (DS x -72..-33 and 288..327), drawn by gpuscale.c over the margins */
-extern "C" { extern u32*P3DS_PlateBuf;extern volatile int P3DS_PlateOn,P3DS_PlateDirty;u32*P3DS_PlateBufGet(void); }
+extern "C" { extern u32*P3DS_PlateBuf;extern volatile int P3DS_PlateOn,P3DS_PlateDirty;u32*P3DS_PlateBufGet(void);u32*P3DS_PlateBandGet(void); }
 static unsigned plateFrames;
 static void plateOuter(const u8*R,const WcSrc*ws,bool reuse){
  const bool on=P3DS_InBattle&&wbExtraLast==72;WC_WrapFix=on;
  if(!on){P3DS_PlateOn=0;return;}
- if(reuse&&P3DS_PlateOn)return;
- u32*b=P3DS_PlateBufGet();if(!b){P3DS_PlateOn=0;return;}
- memset(b,0,128*256*4);const int n=WC_ComposeObjOuter(R,ws,b);P3DS_PlateDirty=1;P3DS_PlateOn=n>0;
+ (void)reuse; /* recomposed every frame: the foe plates' top above the picture (band) is not in the strip hash */
+ u32*b=P3DS_PlateBufGet(),*bd=P3DS_PlateBandGet();if(!b||!bd){P3DS_PlateOn=0;return;}
+ memset(b,0,128*256*4);memset(bd,0,512*32*4);const int n=WC_ComposeObjOuter(R,ws,b,bd);P3DS_PlateDirty=1;P3DS_PlateOn=n>0;
  if(n&&!plateFrames++)PSPNativeMemLog("[BATTLE] Battle layout NATIVE: HP plates drawn out to the screen edges (%d px past the strips)",n);}
 static void wideBoxOverlay(){wnOverlayDirty=0;WC_WrapFix=P3DS_InBattle&&wbExtraLast==72; /* before the hash: it changes which sprites reach the strips */static WcPlan plan;static u32 st[64*192];static unsigned nF,nL,nPx;
  const u8*R=(const u8*)PSPNative_GfxRegisters;
@@ -1443,6 +1443,10 @@ static int bbNow(){
  bbLastIn=P3DS_InBattle;return P3DS_InBattle?(bbLatch>0):battleBoxCfg();}
 static int nativeAllNow(){return nativeWideCfg()==2&&wideCfg>0&&P3DS_ScaleMode()==1;}
 extern "C" int P3DS_BattleOyCfg(void){return battleBoxCfg()&&nativeAllNow()?24:0;}
+/* hook 0346 (battle_hp_bar.c, party_gauge.c): the foe's HP plates and party balls stand this many rows higher in the battle, so with
+   the battle 24 rows lower they stay in the screen's top left corner as on a DS (Nathan: "why is spearows hp bar like ontop of our
+   pokemon and not up in its corner like it should bbe"). Same latch as the layout. */
+extern "C" int P3DS_BattleFoeUp(void){const int u=(P3DS_InBattle?bbNow():battleBoxCfg())&&nativeAllNow()?24:0;static int lu=-1;if(u!=lu){lu=u;PSPNativeMemLog("[BATTLE] foe HP plates and party balls %d rows up (hook 0346)",u);}return u;}
 extern "C" int P3DS_BattleOy(void){
  const int s=bbNow();if(!P3DS_InBattle||!s||!P3DS_BattleOvlTop||P3DS_MenuOpen)return 0;
  return nativeAllNow()?24:0;}
@@ -3050,7 +3054,7 @@ static int PresentFrame(bool){
    memset(P3DS_GpTextMask,0,sizeof P3DS_GpTextMask);int x=2;for(const char*t=b;*t;t++,x+=4){int g=*t>='0'&&*t<='9'?*t-'0':*t=='.'?12:*t=='-'?11:13;
     for(int yy=-1;yy<6;yy++)for(int xx=-1;xx<4;xx++){int px=x+xx,py=2+yy;if(px<0||px>63||py<0||py>7)continue;
      bool on=yy>=0&&yy<5&&xx>=0&&xx<3&&((kFont[g]>>(14-(yy*3+xx)))&1);P3DS_GpTextMask[py][px]=on?2:1;}}P3DS_GpTextOn=1;}
-  else{topTouch();drawText(tt,2,2,b);if(stereo)drawText((u32*)eyeR,2,2,b);}}
+  else{topTouch();const int fx=P3DS_BattleOy()>0?200:2;/* Battle layout NATIVE: top right, the lifted foe plate is in the top left */drawText(tt,fx,2,b);if(stereo)drawText((u32*)eyeR,fx,2,b);}}
  {u64 nowS=svcGetSystemTick();if(splashActive(nowS)){drawSplash((u32*)(stereo?eyeL:top),nowS);if(stereo)drawSplash((u32*)eyeR,nowS);}}
 
  /* ss3ds 0060 bottom_menu: tiles for the Start-menu entries over the overworld touch screen. While they are up the game

@@ -32,7 +32,7 @@ unsigned WC_StripHash(const uint8_t *regs, const WcSrc *src);
 /* Battle boxes SLIM: sprite X with the right-side continuation rule (WC_WrapFix), and the HP plates beyond the strips */
 extern int WC_WrapFix;
 int WC_OamX(const uint16_t *oam, int i);
-int WC_ComposeObjOuter(const uint8_t *regs, const WcSrc *src, uint32_t *out);
+int WC_ComposeObjOuter(const uint8_t *regs, const WcSrc *src, uint32_t *out, uint32_t *band);
 /* ss3ds sharp game text: wide picture column (0..319) showing map column bgcol of layer L on line y, or -1 */
 int WC_MapColumn(const WcPlan *p, int L, int y, int bgcol);
 #ifdef __cplusplus

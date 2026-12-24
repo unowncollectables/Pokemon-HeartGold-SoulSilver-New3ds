@@ -598,7 +598,8 @@ battle_boxes=0     L+R+Y > DEBUG > Battle layout (2026-12-24). 0 DS (default),
   The battle sits 24 rows lower, so the message box is on the bottom edge
   and more of the place shows above it; the HP plates keep their DS size and
   move out until their open end meets the real screen edge (slide in/out and
-  shake follow). The Pokemon stay where the game puts them, so move effects
+  shake follow); the foe's plates and party balls stay in the top left
+  corner (hook 0346). The Pokemon stay where the game puts them, so move effects
   still hit. Applies from the next battle. Log: [BATTLE] layout this battle.
   Reuses the retired UNION ROOM GUARD row (108; union_guard is ignored).
 stereo_look=0      L+R+Y > LOOK > 3D look. Press B to save. (2026-12-17)
