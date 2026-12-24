@@ -125,6 +125,7 @@ static void gtPinReleaseDone(void){
  unsigned t=__atomic_load_n(&gtPinDoneT,__ATOMIC_ACQUIRE);
  while(h!=t){gtPinRel(gtPinDone[h&(GT_PIN_DONE_N-1)]);h++;}
  __atomic_store_n(&gtPinDoneH,h,__ATOMIC_RELAXED);}
+extern "C" {int G3G_LiveRecording(void);void G3G_LiveExtra(const float*,const float*,const float*,const u32*,void*,int,int,int,int,int,int,int);}
 extern "C" {int G3G_Init(void);void*G3G_TexCreate(const u32*,unsigned,unsigned);void G3G_TexFree(void*);void G3G_Begin(u32,unsigned,int);
  void G3G_Tri(int,const float*,const float*,const float*,const float*,const float*,const u32*,void*,unsigned,unsigned,int,int,int,int,int,int,int);
  void G3G_TriScreenShare(const float*,const float*,const float*,const float*,const float*,const u32*,const float*,void*,unsigned,unsigned,int,int,int,int,int,int,int);
@@ -390,6 +391,9 @@ struct GJob{const GuVertex*v;unsigned n;float M[16];bool cullAll;int cullFace;in
  bool hasK;float K[16];int sprDepth;int cull3d;bool cpuClip,guardClip,guardBat,edgeFix,fieldSpr;u32 snapCrc,xformCrc;
  /* g3_stereo_share: publish per job so the worker sees share ON (stereoShareOn alone raced across cores). */
  bool stereoShare;
+ /* battle_area LIVE: this job belongs to a recorded camera frame (G3G_LiveRecording at submit): no batch cull, no xfcache hit, and the
+    triangles the frame leaves out are recorded through G3G_LiveExtra */
+ bool lvRec;
  /* stereo_look: this frame's depth map, and whether this draw feeds next frame's depth statistics (field, no W-buffer) */
  SLook sl;bool slStat;};
 static const GJob* gtCur; /* set while GpuRawJ / DrawScreenJ run */
@@ -782,6 +786,7 @@ static float qwKOf(const GJob&J){
  return ((G3G_NativeFrame?1.5625f:J.wide?1.25f:1.0f)+(J.edgeFix&&J.sd?J.sd*(1.0f/128.0f):0.0f))*(J.mid?kMidEdge:1.0f);}
 /* batch-level off-screen reject (g3_batchcull). Returns 1 if the whole batch is outside one clip plane. Fills chunkOff / chunked for the per-chunk skip. */
 static int CullBatch(const GJob&J,bool&chunked){
+ if(J.lvRec){chunked=false;return 0;}   /* battle_area LIVE: a recorded camera frame keeps the batches outside its view (the moving camera sees them) */
  const GuVertex*v=J.v;const unsigned n=J.n;const float *matrix=J.M;const float qwK=qwKOf(J);chunked=false;
  float mcM[16];if(J.mid||G3G_NativeFrame){memcpy(mcM,J.M,sizeof mcM);for(int k=0;k<4;k++)mcM[4*k+1]*=1.0f/fieldYLimit(J.mid);matrix=mcM;}   /* fps60: clip y shrunk = the same rim top and bottom as qwK gives left and right */
  if(n>=(J.replay?9u:24u)&&P3DS_BatchCullCfg()){float(*cb)[6]=BoxesFor(v,n,J.replay && (!J.xfKey || J.xfKey==v));const bool zp=!J.wbuf;bcTested++;fastBatchOn=P3DS_FastBoundsCfg()!=0;if(fastBatchOn)fastPlanes.prepare(matrix,qwK,zp);
@@ -839,7 +844,7 @@ static void GpuRawJ(const GJob&J0){
      J.tex?J.tex->off:0,J.gt,J.texGpuGen,liveGpu,(unsigned)J.texCrc,(unsigned)live);}}
  }
  /* xfcache is safe with depth-1 + ListFreeNow clearing the slot; hits help when the camera is still. */
- const bool doProf=P3DS_G3ProfCfg()!=0;const bool doXf=P3DS_G3XfCacheCfg()!=0;const bool fastXf=P3DS_G3FastXformCfg()!=0;
+ const bool doProf=P3DS_G3ProfCfg()!=0;const bool doXf=P3DS_G3XfCacheCfg()!=0&&!J.lvRec;const bool fastXf=P3DS_G3FastXformCfg()!=0;
  /* Coarse timers only (one tick read per stage per batch). Per-triangle svcGetSystemTick cost ~10+ ms/frame with g3_prof=1. */
  u64 tRaw0=0,t0=0,t1=0;if(doProf)tRaw0=t0=svcGetSystemTick();
  const GuVertex*v=J.v;const unsigned n=J.n;const void*xfKey=J.xfKey?J.xfKey:v;
@@ -910,13 +915,16 @@ static void GpuRawJ(const GJob&J0){
   if(J.wbuf){/* run 31: DS W-buffer (SwapBuffers bit1): depth = w, linear. With z-buffer depth the title's projection
      gave z==w for every vertex (all depth ~1.0), so Giratina's body lost the depth test. */
    for(int k=0;k<3;k++){float*q=c+4*k;q[2]=wDepthZ(q[3]);}}
-  if(out){rejOut++;rejMask|=out;if(vdump&&vdumpN<400){vdumpN++;PSPNativeMemLog("[VDUMP] REJ out=%02x v0 %.2f %.2f %.2f %.2f v1 %.2f %.2f %.2f %.2f v2 %.2f %.2f %.2f %.2f",out,c[0],c[1],c[2],c[3],c[4],c[5],c[6],c[7],c[8],c[9],c[10],c[11]);}continue;}/* all three vertices outside one plane */
+  if(out){rejOut++;rejMask|=out;if(vdump&&vdumpN<400){vdumpN++;PSPNativeMemLog("[VDUMP] REJ out=%02x v0 %.2f %.2f %.2f %.2f v1 %.2f %.2f %.2f %.2f v2 %.2f %.2f %.2f %.2f",out,c[0],c[1],c[2],c[3],c[4],c[5],c[6],c[7],c[8],c[9],c[10],c[11]);}
+   if(J.lvRec&&!(out&16))G3G_LiveExtra(c,su,sv,col,J.gt,tp.repeatS,tp.repeatT,tp.flipS,tp.flipT,translucent,dw,dtest);   /* outside the view, not past the far plane: recorded only */
+   continue;}/* all three vertices outside one plane */
   if(vdump&&vdumpN<400&&(drawnTris%8)==0){vdumpN++;PSPNativeMemLog("[VDUMP] OK v0 %.2f %.2f %.2f %.2f v1 %.2f %.2f %.2f %.2f v2 %.2f %.2f %.2f %.2f",c[0],c[1],c[2],c[3],c[4],c[5],c[6],c[7],c[8],c[9],c[10],c[11]);}
   if(J.cpuClip){/* run 27: only tris touching the near/far planes or outside a 2x guard band go through CPU clipping
      (PICA clipping there gave the black spots); the rest stay on the fast clip-space path. 2026-11-05: guard band only with g3_guardclip=1. */
    bool hard=false;for(int k=0;k<3;k++){const float*q=c+4*k;float w=q[3];if(w<1e-3f||q[2]>w||q[2]<-w||((J.guardClip||J.guardBat)&&(fabsf(q[0])>2*w||fabsf(q[1])>2*w))){hard=true;break;}}
     if(hard){if(xfOut){xfHard=true;xfOut=nullptr;xfSkipHard++;}
     /* Hard-clip draws both eyes via G3G_Tri; G3G_Tri expands any pending left-only share verts first. */
+    if(J.lvRec)G3G_LiveExtra(c,su,sv,col,J.gt,tp.repeatS,tp.repeatT,tp.flipS,tp.flipT,translucent,dw,dtest);   /* LIVE: its clip coordinates, for the moving camera */
     GuVertex hardBuf[24];unsigned m=RawToScreenBuf(J,v+i,3,hardBuf,(unsigned)(sizeof hardBuf/sizeof hardBuf[0]));if(m)DrawScreenJ(J,hardBuf,m,false);cpuClipped++;clipN++;continue;}}
   if(J.cullFace&&cullMode3d&&c[3]>1e-6f&&c[7]>1e-6f&&c[11]>1e-6f){
    float x0=c[0]/c[3],y0=c[1]/c[3],x1=c[4]/c[7],y1=c[5]/c[7],x2=c[8]/c[11],y2=c[9]/c[11];
@@ -1104,6 +1112,7 @@ static int parSideOf(const GJob&J,const GuVertex*v,unsigned n,bool raw){
  const int e=P3DS_BattleRowExtra((int)lrintf(yy),J.sd);if(e>0)parFoeN++;else if(e<0)parMineN++;return kParLock+e;}
 static void gtSnapshot(GJob&J,const GuVertex*v,unsigned n,bool raw){
  extern int P3DS_InField,P3DS_InBattle;
+ J.lvRec=G3G_LiveRecording()!=0;
  J.v=v;J.n=n;J.replay=(v==replayV);J.xfKey=J.replay?v:nullptr;J.sd=stereoSd;J.parL=parLock;J.mid=G3G_MidRec!=0;J.wide=G3G_Wide!=0;
  memcpy(J.M,rawM,sizeof J.M);J.cullAll=cullAll;J.cullFace=cullFace;J.fog=s_curPolygonAttr.fogEnable?1:0;J.depthTest=s_curPolygonAttr.depthTest;
  J.tp=s_texImageParam;J.tdw=s_SIM_transDepthWrite!=0;J.wbuf=wbufOn();J.tex=nullptr;J.gt=nullptr;J.hasTex=false;J.tw=J.th=0;J.texGen=0;J.texGpuGen=0;J.texCrc=0;J.chunked=false;J.cmask=nullptr;J.screen=false;J.deferOk=false;

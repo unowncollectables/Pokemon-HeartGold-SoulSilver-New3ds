@@ -1619,43 +1619,68 @@ void G3G_End(u32 *outL, u32 *outR) {
    Everything is freed at the battle's end; a failure anywhere returns NULL and the still picture stays. */
 typedef struct { float x, y, z, w, s, t; u32 col; } LV;
 typedef struct { C3D_Tex *tex; int ws, wt, blend, dwrite, dfunc, late; unsigned first, count; } LB;
-#define LV_MAX (3 * 16384)
+/* 2026-12-24 (run 1162): the vertices are kept in chunks of LV_CH (1024 triangles, 84 KiB) made as a frame needs them, not one 1.4 MiB
+   block per slot: after a few battles the heap had about 6 MB free but no 1.4 MiB in one piece, so the third LIVE encounter found no
+   memory, and that failure path left a freed slot marked as the latest frame, which the picture's latch then read (the crash). */
+#define LV_CH (3 * 1024)
+#define LV_NCH 32
+#define LV_MAX (LV_CH * LV_NCH)
+#define LV_EXTRA_MAX (LV_MAX - 3 * 4096)   /* triangles outside the view (record only) stop here, so the view's own always fit */
 #define LB_MAX 2048
-static LV *lvBuf[2]; static LB *lbBuf[2]; static unsigned lvN[2], lbN[2], lvOver[2], lvScr[2];
+static LV *lvCh[2][LV_NCH]; static LB *lbBuf[2]; static unsigned lvN[2], lbN[2], lvOver[2], lvOverX[2], lvScr[2], lvX[2];
+#define LVAT(ch, i) (&(ch)[(i) / LV_CH][(i) % LV_CH])
 static volatile int lvLatest = -1, lvWant;
 static int lvTexFlip, lvFlipY, lvZInv;                 /* the flags of the frame that was kept */
-static LV *kv; static LB *kb; static unsigned kvN, kbN, kScreen; static C3D_Tex **ktex; static unsigned ktexN; static V *kout; static unsigned koutCap;
+static LV *kch[LV_NCH]; static LB *kb; static unsigned kvN, kbN, kScreen, kExtra; static C3D_Tex **ktex; static unsigned ktexN; static V *kout; static unsigned koutCap;
 static C3D_Tex liveTex; static C3D_RenderTarget *liveTgt; static int liveTexOk;   /* 0 none, 1 ready, -1 failed this battle */
 static volatile int lvFreeWant;
-static unsigned lvFramesRec, lvTriMax;   /* run 1159 kept a frame of 75 triangles where the field draws ~1000: how many frames were recorded, the biggest */
-static void lvRecTri(const float *c, const float *su, const float *sv, const u32 *col, void *tex, int repS, int repT, int flipS, int flipT, int blend, int dwrite, int dtest) {
-    const int s = lvRecSlot; if (s < 0 || !lvBuf[s] || !lbBuf[s]) return;
+static unsigned lvFramesRec, lvTriMax, lvNoMem;   /* run 1159 kept a frame of 75 triangles where the field draws ~1000: how many frames were recorded, the biggest */
+/* extra: 1 = a triangle the camera frame does not draw (outside the view, crossing the near plane): kept so the moved camera has it */
+static void lvRecTri2(const float *c, const float *su, const float *sv, const u32 *col, void *tex, int repS, int repT, int flipS, int flipT, int blend, int dwrite, int dtest, int extra) {
+    const int s = lvRecSlot; if (s < 0 || !lbBuf[s]) return;
+    if (extra && lvN[s] + 3 > LV_EXTRA_MAX) { lvOverX[s]++; return; }
     if (lvN[s] + 3 > LV_MAX) { lvOver[s]++; return; }
+    LV **ch = lvCh[s]; const unsigned c0 = lvN[s] / LV_CH;
+    if (!ch[c0] && !(ch[c0] = (LV *)malloc(LV_CH * sizeof(LV)))) { if (extra) lvOverX[s]++; else lvOver[s]++; lvNoMem++; return; }
     const int ws = wrapMode(repS, flipS), wt = wrapMode(repT, flipT), df = dtest ? GPU_EQUAL : GPU_LEQUAL;
     LB *b = lbN[s] ? &lbBuf[s][lbN[s] - 1] : NULL;
     if (!b || b->tex != (C3D_Tex *)tex || b->ws != ws || b->wt != wt || b->blend != blend || b->dwrite != dwrite || b->dfunc != df) {
-        if (lbN[s] >= LB_MAX) { lvOver[s]++; return; }
+        if (lbN[s] >= LB_MAX) { if (extra) lvOverX[s]++; else lvOver[s]++; return; }
         b = &lbBuf[s][lbN[s]++]; b->tex = (C3D_Tex *)tex; b->ws = ws; b->wt = wt; b->blend = blend; b->dwrite = dwrite; b->dfunc = df; b->late = blend ? 1 : 0; b->first = lvN[s]; b->count = 0; }
-    for (int k = 0; k < 3; k++) { LV *o = &lvBuf[s][lvN[s]++]; o->x = c[4 * k]; o->y = c[4 * k + 1]; o->z = c[4 * k + 2]; o->w = c[4 * k + 3]; o->s = su[k]; o->t = sv[k]; o->col = col[k]; }
-    b->count += 3;
+    LV *o = &ch[c0][lvN[s] % LV_CH];   /* LV_CH is a multiple of 3: a triangle never straddles two chunks */
+    for (int k = 0; k < 3; k++, o++) { o->x = c[4 * k]; o->y = c[4 * k + 1]; o->z = c[4 * k + 2]; o->w = c[4 * k + 3]; o->s = su[k]; o->t = sv[k]; o->col = col[k]; }
+    lvN[s] += 3; b->count += 3; if (extra) lvX[s]++;
+}
+static void lvRecTri(const float *c, const float *su, const float *sv, const u32 *col, void *tex, int repS, int repT, int flipS, int flipT, int blend, int dwrite, int dtest) {
+    lvRecTri2(c, su, sv, col, tex, repS, repT, flipS, flipT, blend, dwrite, dtest, 0);
+}
+/* g3soft.cpp: 1 while a camera frame is being recorded (it then keeps the batches and triangles it would leave out, see G3G_LiveExtra) */
+int G3G_LiveRecording(void) { return lvRecSlot >= 0; }
+/* g3soft.cpp, during a recorded camera frame: a triangle the frame does not draw (outside the view, or one it clips on the CPU), in
+   clip coordinates, recorded only. The opening move starts further back with a wider view and the sway turns the camera, so the
+   moved camera sees past the picture's edges; without these the still picture showed through there (run 1162: hard shade lines). */
+void G3G_LiveExtra(const float *c, const float *su, const float *sv, const u32 *col, void *tex, int repS, int repT, int flipS, int flipT, int blend, int dwrite, int dtest) {
+    if (lvRecSlot < 0) return;
+    G3T_VbLock(); lvRecTri2(c, su, sv, col, tex, repS, repT, flipS, flipT, blend, dwrite, dtest, 1); G3T_VbUnlock();
 }
 /* battlearea.c: 1 while the camera frames are drawn (record each frame), 0 to stop (and drop what was recorded) */
 void G3G_LiveRecord(int on) {
-    if (on && !lvWant) { lvLatest = -1; lvFramesRec = lvTriMax = 0; }
+    if (on && !lvWant) { lvLatest = -1; lvFramesRec = lvTriMax = lvNoMem = 0; }
     lvWant = on;
 }
 static void lvFreeNow(void);
-static void lvFreeRec(int keepActive) { for (int i = 0; i < 2; i++) { if (keepActive && i == lvRecSlot) continue; free(lvBuf[i]); free(lbBuf[i]); lvBuf[i] = NULL; lbBuf[i] = NULL; } }
+static void lvFreeSlot(int i) { for (int c = 0; c < LV_NCH; c++) { free(lvCh[i][c]); lvCh[i][c] = NULL; } free(lbBuf[i]); lbBuf[i] = NULL; lvN[i] = lbN[i] = 0; if (lvLatest == i) lvLatest = -1; }
+static void lvFreeRec(int keepActive) { for (int i = 0; i < 2; i++) { if (keepActive && i == lvRecSlot) continue; lvFreeSlot(i); } }
 static void lvFrameBegin(void) {   /* a safe point: no triangle of a frame is being recorded */
-    if (!lvWant) { lvRecSlot = -1; if (lvBuf[0] || lvBuf[1]) lvFreeRec(0); return; }
+    if (!lvWant) { lvRecSlot = -1; if (lbBuf[0] || lbBuf[1] || lvCh[0][0] || lvCh[1][0]) lvFreeRec(0); return; }
     const int slot = lvLatest == 0 ? 1 : 0;
-    if (!lvBuf[slot]) lvBuf[slot] = (LV *)malloc(LV_MAX * sizeof(LV));
     if (!lbBuf[slot]) lbBuf[slot] = (LB *)malloc(LB_MAX * sizeof(LB));
-    if (!lvBuf[slot] || !lbBuf[slot]) { lvWant = 0; lvRecSlot = -1; PSPNativeMemLog("[BATTLEBG] live: no memory to record the camera frame (%u KiB): the still picture", (unsigned)((LV_MAX * sizeof(LV) + LB_MAX * sizeof(LB)) >> 10)); return; }
-    lvN[slot] = lbN[slot] = lvOver[slot] = 0; lvScreenN = 0; lvTexFlip = G3G_TexFlip; lvFlipY = G3G_FlipY; lvZInv = G3G_ZInv;
+    if (!lbBuf[slot]) { lvWant = 0; lvRecSlot = -1; lvFreeRec(0);   /* everything goes, the latest frame too: nothing may point at a freed slot */
+        PSPNativeMemLog("[BATTLEBG] live: no memory to record the camera frame (%u KiB): the still picture", (unsigned)((LB_MAX * sizeof(LB)) >> 10)); return; }
+    lvN[slot] = lbN[slot] = lvOver[slot] = lvOverX[slot] = lvX[slot] = 0; lvScreenN = 0; lvTexFlip = G3G_TexFlip; lvFlipY = G3G_FlipY; lvZInv = G3G_ZInv;
     lvRecSlot = slot;
 }
-static void lvFrameEnd(void) { const int s = lvRecSlot; if (s < 0) return; lvRecSlot = -1; lvScr[s] = lvScreenN; lvFramesRec++; if (lvN[s] / 3 > lvTriMax) lvTriMax = lvN[s] / 3; if (lvN[s] && lvWant) lvLatest = s; }
+static void lvFrameEnd(void) { const int s = lvRecSlot; if (s < 0) return; lvRecSlot = -1; lvScr[s] = lvScreenN; lvFramesRec++; if ((lvN[s] - 3 * lvX[s]) / 3 > lvTriMax) lvTriMax = (lvN[s] - 3 * lvX[s]) / 3; if (lvN[s] && lvWant) lvLatest = s; }
 /* stop recording; the slot a frame may be recording into right now is freed at the next frame's start (lvFrameBegin) */
 static void lvDropRec(void) { lvWant = 0; lvLatest = -1; lvFreeRec(1); }
 static int fcmp(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
@@ -1664,20 +1689,23 @@ static int fcmp(const void *a, const void *b) { const float x = *(const float *)
 int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN) {
     const int s = lvLatest; why[0] = 0;
     if (ok != 1) { snprintf(why, whyN, "the 3D path is not on the GPU"); lvDropRec(); return 0; }
-    if (s < 0 || !lvN[s]) { snprintf(why, whyN, "no camera frame was recorded"); lvDropRec(); return 0; }
+    if (s < 0 || !lvN[s] || !lbBuf[s] || !lvCh[s][0]) { snprintf(why, whyN, lvNoMem ? "no memory to record the camera frame" : "no camera frame was recorded"); lvDropRec(); return 0; }
     if (lvOver[s]) { snprintf(why, whyN, "the camera frame was too big to record (%u triangles left out)", lvOver[s]); lvDropRec(); return 0; }
-    if (kv || ktexN || liveTexOk || lvFreeWant) { snprintf(why, whyN, "the last battle's scene was not freed yet"); lvDropRec(); return 0; }   /* freed at G3G_Begin (no C3D frame open there); this may run inside one */
+    if (kch[0] || ktexN || liveTexOk || lvFreeWant) { snprintf(why, whyN, "the last battle's scene was not freed yet"); lvDropRec(); return 0; }   /* freed at G3G_Begin (no C3D frame open there); this may run inside one */
     /* the clip scale: every vertex has z = s*(A*zc + B), w = -s*zc, so s = (z + A*w) / B; the frame is kept only if nearly all agree */
     enum { NS = 1024 }; static float smp[NS]; unsigned ns = 0; const unsigned step = lvN[s] / NS + 1;
-    for (unsigned i = 0; i < lvN[s] && ns < NS; i += step) { const LV *v = &lvBuf[s][i]; if (v->w > 1e-4f) smp[ns++] = (v->z + A * v->w) / B; }
+    for (unsigned i = 0; i < lvN[s] && ns < NS; i += step) { const LV *v = LVAT(lvCh[s], i); if (v->w > 1e-4f) smp[ns++] = (v->z + A * v->w) / B; }
     if (ns < 16) { snprintf(why, whyN, "too few vertices in front of the camera (%u)", ns); lvDropRec(); return 0; }
     qsort(smp, ns, sizeof(float), fcmp); const float med = smp[ns / 2]; unsigned agree = 0;
     for (unsigned i = 0; i < ns; i++) { const float d = smp[i] - med; if (d < 0.02f * fabsf(med) && d > -0.02f * fabsf(med)) agree++; }
     if (!(med > 0) || agree * 10 < ns * 9) { snprintf(why, whyN, "the depth did not match the camera's projection (scale %.4g, %u of %u agree)", med, agree, ns); lvDropRec(); return 0; }
-    kv = (LV *)malloc(lvN[s] * sizeof(LV)); kb = (LB *)malloc(lbN[s] * sizeof(LB)); ktex = (C3D_Tex **)calloc(lbN[s] * 2 + 1, sizeof(C3D_Tex *));
+    /* the vertices stay in the slot's chunks, which the battle now owns (no second copy, no big block) */
+    kb = (LB *)malloc(lbN[s] * sizeof(LB)); ktex = (C3D_Tex **)calloc(lbN[s] * 2 + 1, sizeof(C3D_Tex *));
     koutCap = lvN[s] + 6; kout = (V *)linearAlloc(koutCap * sizeof(V));
-    if (!kv || !kb || !ktex || !kout) { snprintf(why, whyN, "no memory to keep it"); lvDropRec(); G3G_LiveFree(); return 0; }
-    memcpy(kv, lvBuf[s], lvN[s] * sizeof(LV)); memcpy(kb, lbBuf[s], lbN[s] * sizeof(LB)); kvN = lvN[s]; kbN = lbN[s]; kScreen = lvScr[s];
+    if (!kb || !ktex || !kout) { free(kb); kb = NULL; free(ktex); ktex = NULL; if (kout) linearFree(kout); kout = NULL; koutCap = 0;
+        snprintf(why, whyN, "no memory to keep it (%u KiB linear)", (unsigned)((lvN[s] + 6) * sizeof(V) >> 10)); lvDropRec(); return 0; }
+    memcpy(kb, lbBuf[s], lbN[s] * sizeof(LB)); kvN = lvN[s]; kbN = lbN[s]; kScreen = lvScr[s]; kExtra = lvX[s];
+    memcpy(kch, lvCh[s], sizeof kch); memset(lvCh[s], 0, sizeof lvCh[s]); lvN[s] = 0;
     /* the textures: copies (the game's texture cache is reused by the battle) */
     unsigned bytes = 0;
     for (unsigned i = 0; i < kbN; i++) { C3D_Tex *t = kb[i].tex; if (!t) continue;
@@ -1689,8 +1717,8 @@ int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN) {
         kb[i].tex = n; }
     lvDropRec();
     *sOut = med;
-    PSPNativeMemLog("[BATTLEBG] live: camera frame kept (%u triangles in %u draws, %u textures %u KiB, %u CPU-clipped left out, clip scale %.4g, %u of %u vertices agree; %u frames recorded, the biggest %u triangles)",
-                    kvN / 3, kbN, ktexN / 2, bytes >> 10, kScreen, med, agree, ns, lvFramesRec, lvTriMax);
+    PSPNativeMemLog("[BATTLEBG] live: camera frame kept (%u triangles in %u draws, %u of them outside the picture's view or clipped on the CPU (kept for the moving camera), %u past the room left out, %u textures %u KiB, clip scale %.4g, %u of %u vertices agree; %u frames recorded, the biggest drew %u triangles)",
+                    kvN / 3, kbN, kExtra, lvOverX[s], ktexN / 2, bytes >> 10, med, agree, ns, lvFramesRec, lvTriMax);
     return (int)(kvN / 3);
 }
 /* battle end (gpucomp.c sets lvFreeWant): everything goes, at the next G3G_Begin, where no C3D frame is open */
@@ -1699,14 +1727,14 @@ static void lvFreeNow(void) {   /* only with no C3D frame open */
     /* the target first: outside a frame C3D_RenderTargetDelete waits for the GPU's command queue, so nothing freed below is still read */
     if (liveTgt) { C3D_RenderTargetDelete(liveTgt); liveTgt = NULL; }
     for (unsigned j = 1; j < ktexN; j += 2) { C3D_TexDelete(ktex[j]); free(ktex[j]); }
-    free(ktex); ktex = NULL; ktexN = 0; free(kv); kv = NULL; free(kb); kb = NULL; kvN = kbN = 0;
+    free(ktex); ktex = NULL; ktexN = 0; for (int c = 0; c < LV_NCH; c++) { free(kch[c]); kch[c] = NULL; } free(kb); kb = NULL; kvN = kbN = 0;
     if (kout) { linearFree(kout); kout = NULL; } koutCap = 0;
     if (liveTexOk == 1) C3D_TexDelete(&liveTex);
     liveTexOk = 0; lvFreeWant = 0;
 }
-void G3G_LiveFree(void) { lvDropRec(); if (kv || ktexN || liveTexOk) lvFreeWant = 1; }
+void G3G_LiveFree(void) { lvDropRec(); if (kch[0] || kb || ktex || kout || liveTexOk) lvFreeWant = 1; }
 void G3G_LiveFreeWaited(void) { if (lvFreeWant) { lvFreeNow(); PSPNativeMemLog("[BATTLEBG] live: the battle's scene freed (no GPU frame open)"); } }   /* G3G_Begin */
-int G3G_LiveKept(void) { return kv != NULL && kvN > 0 && !lvFreeWant && liveTexOk >= 0; }
+int G3G_LiveKept(void) { return kch[0] != NULL && kvN > 0 && !lvFreeWant && liveTexOk >= 0; }
 /* gpucomp.c, inside its frame (after its C3D_FrameBegin): the kept scene from the moved camera over base (the battle area picture,
    same layout). p: [0] s, [1] cot of the half view, [2] A, [3] d forward, [4] h up, [7] l right (field units), [8] yaw (radians,
    + = turns right), [9] the view's aspect (only scales how far l looks), [5] zoom, [6] fade (1 opaque), [10] B.
@@ -1731,7 +1759,8 @@ C3D_Tex *G3G_LiveRender(C3D_Tex *base, const float *p) {
     const float qx[6] = { -1, -1, 1, 1, -1, 1 }, qv[6] = { 0, 1, 0, 0, 1, 1 };
     for (int k = 0; k < 6; k++) { V *q = &o[k]; const float v = qv[k]; q->x = qx[k]; q->y = lvFlipY ? 1.0f - 2.0f * v : 2.0f * v - 1.0f; q->z = -0.999f; q->w = 1.0f;
         q->s = (qx[k] + 1) * 0.5f; q->t = v; q->r = q->g = q->b = q->a = 1.0f; }
-    for (unsigned i = 0; i < kvN; i++) { const LV *c = &kv[i]; V *q = &o[6 + i];
+    unsigned behind = 0;
+    for (unsigned i = 0; i < kvN; i++) { const LV *c = LVAT(kch, i); V *q = &o[6 + i];
         float w, x, y, z;
         if (!turn) { w = c->w - s * d; x = c->x * zm; y = (c->y - s * cot * h) * zm; z = c->z + s * A * d; }
         else {   /* camera space: xc = x / kx, yc = y / ky, zc = -w / s; move, turn, project again */
@@ -1741,7 +1770,11 @@ C3D_Tex *G3G_LiveRender(C3D_Tex *base, const float *p) {
         q->x = 0.5f * x - 0.21875f * w; q->y = ys * (0.75f * y + 0.0625f * w); q->w = w;
         q->z = lvZInv ? 0.5f * z - 0.5f * w : -0.5f * z - 0.5f * w; if (wd && w > 1e-6f) q->z /= w;
         q->s = c->s; q->t = lvTexFlip ? c->t : 1.0f - c->t;
-        const u32 cc = c->col; q->r = L[cc & 255]; q->g = L[(cc >> 8) & 255]; q->b = L[(cc >> 16) & 255]; q->a = L[cc >> 24] * fade; }
+        const u32 cc = c->col; q->r = L[cc & 255]; q->g = L[(cc >> 8) & 255]; q->b = L[(cc >> 16) & 255]; q->a = L[cc >> 24] * fade;
+        if (i % 3 == 2) {   /* a triangle reaching behind the moved camera is left out (the GPU's near-plane clip gave black spots, run 27) */
+            V *t0 = q - 2; if (t0->w < 1e-3f || q[-1].w < 1e-3f || q->w < 1e-3f) {   /* all three to one point outside the view: nothing is drawn */
+                t0->x = t0->y = 4.0f; t0->z = 0.0f; t0->w = 1.0f; q[-1] = *t0; *q = *t0; behind++; } } }
+    static unsigned saidBehind; if (behind && !saidBehind) { saidBehind = 1; PSPNativeMemLog("[BATTLEBG] live: %u triangles behind the moved camera left out (first time)", behind); }
     P3DS_DcFlush(kout, (6 + kvN) * sizeof(V));
     C3D_RenderTargetClear(liveTgt, C3D_CLEAR_ALL, 0x000000FF, 0xFFFF);
     C3D_FrameDrawOn(liveTgt);
