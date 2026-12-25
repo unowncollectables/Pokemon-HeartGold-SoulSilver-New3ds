@@ -1,23 +1,23 @@
-From 15e26635109f9082f590c4d51de63883766fd669 Mon Sep 17 00:00:00 2001
+From e659be2d8c511060133bd6dc3f50a9ca5ea6df45 Mon Sep 17 00:00:00 2001
 From: ss3ds <ss3ds@localhost>
 Date: Thu, 24 Dec 2026 23:32:01 -0500
-Subject: [PATCH] ss3ds: hook 0348 Christmas in Johto 2026 (Goldenrod gift NPC,
- three gifts built the stock egg/hatch way, journal calls)
+Subject: [PATCH 348/349] ss3ds: hook 0348 Christmas in Johto 2026 (Goldenrod
+ gift NPC, three gifts built the stock egg/hatch way, journal calls)
 
 Game-thread half of the Christmas event: field_control.c + field_system.c. The port side is platform/xmas.c + xmas_bridge.c. Never writes the save except the chosen Pokemon and a Friend Ball.
 ---
- scripts/ss3ds_hooks.d/0348_xmas.py | 496 +++++++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0348_xmas.py | 554 +++++++++++++++++++++++++++++
  scripts/ss3ds_hooks.d/0348_xmas.sh |   5 +
- 2 files changed, 501 insertions(+)
+ 2 files changed, 559 insertions(+)
  create mode 100755 scripts/ss3ds_hooks.d/0348_xmas.py
  create mode 100755 scripts/ss3ds_hooks.d/0348_xmas.sh
 
 diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
 new file mode 100755
-index 0000000..4ce68a7
+index 0000000..e81f068
 --- /dev/null
 +++ b/scripts/ss3ds_hooks.d/0348_xmas.py
-@@ -0,0 +1,496 @@
+@@ -0,0 +1,554 @@
 +#!/usr/bin/env python3
 +"""ss3ds 0348: Christmas in Johto 2026, the game-thread half (src/field/field_control.c + src/field_system.c). Idempotent ('SS3DS 0348').
 +
@@ -46,7 +46,7 @@ index 0000000..4ce68a7
 +s = open(p).read()
 +import re
 +HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
-+if 'SS3DS-XMAS-BEGIN v2 ' in s:
++if 'SS3DS-XMAS-BEGIN v3 ' in s:
 +    sys.exit(0)
 +s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
 +if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
@@ -80,6 +80,8 @@ index 0000000..4ce68a7
 +#include "constants/species.h"
 +#include "constants/sprites.h"
 +#include "constants/maps.h"
++#include "list_menu_2d.h"
++#include "render_window.h"
 +extern int P3DS_XmasCfg(void);
 +extern int P3DS_XmasBind(unsigned binding, unsigned ot);
 +extern int P3DS_XmasOffer(void);
@@ -104,10 +106,10 @@ index 0000000..4ce68a7
 +    u16 moves[4];    /* final set: egg moves, then TM / level-up moves taught after hatching */
 +} SS3DSXmasGift;
 +
-+/* Verified against the ROM by tools/xmas_legal.py. Stantler's brief set had Sucker Punch (no Gen IV source found): Zen Headbutt (level 38) instead. */
++/* Verified against the ROM (tools/xmas_legal.py) and PKHeX (tools/xmas_pkhex). Stantler's Sucker Punch is an HGSS move tutor move. */
 +static const SS3DSXmasGift kXmasGift[3] = {
 +    { SPECIES_DELIBIRD, 36, NATURE_JOLLY, 0, 0, ITEM_MASTER_BALL, { MOVE_FAKE_OUT, MOVE_ICE_PUNCH, MOVE_ICE_SHARD }, { MOVE_FAKE_OUT, MOVE_ICE_PUNCH, MOVE_ICE_SHARD, MOVE_AERIAL_ACE } },
-+    { SPECIES_STANTLER, 38, NATURE_ADAMANT, 0, 0, ITEM_LUCKY_EGG, { MOVE_MEGAHORN, MOVE_NONE, MOVE_NONE }, { MOVE_MEGAHORN, MOVE_RETURN, MOVE_EARTHQUAKE, MOVE_ZEN_HEADBUTT } },
++    { SPECIES_STANTLER, 36, NATURE_ADAMANT, 0, 0, ITEM_LUCKY_EGG, { MOVE_MEGAHORN, MOVE_NONE, MOVE_NONE }, { MOVE_MEGAHORN, MOVE_RETURN, MOVE_EARTHQUAKE, MOVE_SUCKER_PUNCH } },
 +    { SPECIES_EEVEE, 36, NATURE_TIMID, 1, 1, ITEM_EVERSTONE, { MOVE_WISH, MOVE_YAWN, MOVE_NONE }, { MOVE_WISH, MOVE_YAWN, MOVE_BATON_PASS, MOVE_RETURN } },
 +};
 +
@@ -147,7 +149,7 @@ index 0000000..4ce68a7
 +    SetMonData(mon, MON_DATA_SPECIES_NAME, NULL);
 +    v = (u32)GetMonBaseStat(g->species, BASE_FRIENDSHIP);
 +    SetMonData(mon, MON_DATA_FRIENDSHIP, &v);
-+    metLevel = 1; /* a hatchling's Met Level */
++    metLevel = 0; /* Gen IV: an egg that hatched keeps Met Level 0 (the level is only stored once a mon is caught) */
 +    SetMonData(mon, MON_DATA_MET_LEVEL, &metLevel);
 +    /* raise it the ordinary way: experience for the level, stats, then the TM / level-up moves the final set needs */
 +    v = GetMonExpBySpeciesAndLevel(g->species, g->level);
@@ -224,17 +226,35 @@ index 0000000..4ce68a7
 +    Window window;
 +    String *strbuf;
 +    const char *text;
++    struct ListMenu2D *menu;
 +} SS3DSXmasTalk;
 +
-+enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_CHOOSE_WAIT, XT_REVEAL, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_END };
++enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_END };
 +
-+static const char *const kXmasPick[4] = { "Gift 1 of 4: Something rare", "Gift 2 of 4: Something useful", "Gift 3 of 4: Someone special", "Gift 4 of 4: Not yet" };
++static const char *const kXmasPick[4] = { "Collector's Gift", "Trainer's Gift", "Companion's Gift", "Not yet" };
 +static const char *const kXmasReveal[3] = {
-+    "The Collector's Gift!\nDelibird, holding a Master Ball.",
-+    "The Trainer's Gift!\nStantler, holding a Lucky Egg.",
-+    "The Companion's Gift!\nA shiny Eevee with an Everstone.",
++    "The Collector's Gift!\nDelibird, Jolly nature, level 36,\nholding a Master Ball.",
++    "The Trainer's Gift!\nStantler, Adamant nature, level 36,\nholding a Lucky Egg.",
++    "The Companion's Gift!\nA shiny Eevee, Timid nature, level 36,\nholding an Everstone.",
 +};
-+static char sXmasPickBuf[64];
++static const char *const kXmasReveal2[3] = {
++    "It knows Fake Out, Ice Punch,\nIce Shard and Aerial Ace.",
++    "It knows Megahorn, Return,\nEarthquake and Sucker Punch.",
++    "It knows Wish, Yawn,\nBaton Pass and Return.",
++};
++static const WindowTemplate sXmasYesNoWin = { .bgId = 3, .left = 25, .top = 13, .width = 6, .height = 4, .palette = 13, .baseTile = 0x021F };
++static char sXmasPickBuf[96];
++extern int P3DS_XmasEnrolled(void);
++extern int SS3DS_XmasOrnTotal(void) __attribute__((weak));
++extern unsigned P3DS_XmasCount(unsigned n);
++static void SS3DS_XmasNum(char *d, unsigned v) {
++    char t[12];
++    int n = 0, i = 0;
++    do { t[n++] = (char)('0' + v % 10); v /= 10; } while (v);
++    while (n) d[i++] = t[--n];
++    d[i] = 0;
++}
++
 +static int sXmasBusy; /* a talk task is running: keep the NPC and ignore A */
 +
 +static BOOL SS3DS_XmasSafe(FieldSystem *fs) {
@@ -262,6 +282,7 @@ index 0000000..4ce68a7
 +        else if (*q == '\'') ch = CHAR_RAPOST;
 +        else if (*q == '-') ch = CHAR_HYPHEN;
 +        else if (*q == ':') ch = CHAR_COLON;
++        else if (*q == '/') ch = CHAR_SLASH;
 +        else continue;
 +        String_AddChar(str, ch);
 +    }
@@ -319,63 +340,98 @@ index 0000000..4ce68a7
 +        e->state = e->next;
 +        break;
 +    case XT_CHOOSE_OPEN:
++        SS3DS_XmasSay(e, "Which gift would you like?\nThere is only one per save.", XT_MENU_OPEN);
++        break;
++    case XT_MENU_OPEN: {
++        /* the stock 2D list menu (same widget the Yes/No box uses); the dialog is closed first so its tiles are free */
++        struct ListMenu2DTemplate t;
++        WindowTemplate wt;
++        int i;
++        String *str;
 +        SS3DS_XmasPause(fs, e);
-+        {
-+            const char *l = kXmasPick[e->sel];
-+            int n = 0;
-+            const char *h = "Left or Right to look. A to pick.\n";
-+            while (*h && n < 40) sXmasPickBuf[n++] = *h++;
-+            while (*l && n < 62) sXmasPickBuf[n++] = *l++;
-+            sXmasPickBuf[n] = 0;
++        LoadUserFrameGfx1(fs->bgConfig, GF_BG_LYR_MAIN_3, 0x3D9, 11, 0, HEAP_ID_FIELD1);
++        t.items = ListMenuItems_New(4, HEAP_ID_FIELD1);
++        for (i = 0; i < 4; i++) {
++            str = String_New(40, HEAP_ID_FIELD1);
++            SS3DS_XmasAddAscii(str, kXmasPick[i]);
++            ListMenuItems_AddItem(t.items, str, i == 3 ? LIST_CANCEL : i);
++            String_Delete(str);
 +        }
-+        SS3DS_XmasOpenWindow(fs, e, sXmasPickBuf);
-+        e->state = XT_CHOOSE_WAIT;
++        t.window = AllocWindows(HEAP_ID_FIELD1, 1);
++        t.fontId = 0;
++        t.itemsWide = 1;
++        t.itemsHigh = 4;
++        t.yTop = 0;
++        t.cursorType = 0;
++        t.enableWrap = 0;
++        wt.bgId = 3;
++        wt.left = 15;
++        wt.top = 1;
++        wt.width = 16;
++        wt.height = 8;
++        wt.palette = 13;
++        wt.baseTile = 0x021F;
++        AddWindow(fs->bgConfig, t.window, &wt);
++        DrawFrameAndWindow1(t.window, TRUE, 0x3D9, 11);
++        e->menu = Create2dMenu(&t, 0, HEAP_ID_FIELD1);
++        e->state = XT_MENU_WAIT;
 +        break;
-+    case XT_CHOOSE_WAIT:
-+        if (DialogBox_IsPrintFinished(e->printerId) == TRUE) {
-+            int dsel = 0;
-+            if (gSystem.newKeys & PAD_KEY_RIGHT) dsel = 1;
-+            else if (gSystem.newKeys & PAD_KEY_LEFT) dsel = 3;
-+            if (dsel) {
-+                e->sel = (e->sel + dsel) & 3;
-+                ClearFrameAndWindow2(&e->window, 0);
-+                e->next = XT_CHOOSE_OPEN;
-+                e->state = XT_CLOSE;
-+            } else if ((gSystem.newKeys & PAD_BUTTON_B) || ((gSystem.newKeys & PAD_BUTTON_A) && e->sel == 3)) {
-+                ClearFrameAndWindow2(&e->window, 0); /* Not yet: nothing is journaled or granted */
-+                e->text = "Come back any time before the\nholidays are over!";
-+                e->after = XT_END;
-+                e->next = XT_OPEN;
-+                e->state = XT_CLOSE;
-+            } else if (gSystem.newKeys & PAD_BUTTON_A) {
-+                ClearFrameAndWindow2(&e->window, 0);
-+                e->choice = e->sel + 1;
-+                e->next = XT_REVEAL;
-+                e->state = XT_CLOSE;
-+            }
++    }
++    case XT_MENU_WAIT: {
++        int r = Handle2dMenuInput(e->menu);
++        if (r == LIST_NOTHING_CHOSEN) break;
++        Clear2dMenuWindowAndDelete(e->menu, HEAP_ID_FIELD1);
++        e->menu = NULL;
++        if (r >= 0 && r < 3) {
++            e->choice = r + 1;
++            e->state = XT_REVEAL;
++        } else {
++            SS3DS_XmasSay(e, "Come back any time before the\nholidays are over!", XT_END); /* nothing is journaled or granted */
 +        }
 +        break;
++    }
 +    case XT_REVEAL:
-+        SS3DS_XmasSay(e, kXmasReveal[e->choice - 1], XT_CONFIRM_OPEN);
++        SS3DS_XmasSay(e, kXmasReveal[e->choice - 1], XT_REVEAL2);
++        break;
++    case XT_REVEAL2:
++        SS3DS_XmasSay(e, kXmasReveal2[e->choice - 1], XT_CONFIRM_OPEN);
 +        break;
 +    case XT_CONFIRM_OPEN:
 +        SS3DS_XmasPause(fs, e);
-+        SS3DS_XmasOpenWindow(fs, e, "Only one gift per save.\nA: take it   B: choose again");
++        SS3DS_XmasOpenWindow(fs, e, "Take this one?\nYou can't change your mind later.");
 +        e->state = XT_CONFIRM_WAIT;
 +        break;
 +    case XT_CONFIRM_WAIT:
-+        if (DialogBox_IsPrintFinished(e->printerId) == TRUE) {
-+            if (gSystem.newKeys & PAD_BUTTON_A) {
++        if (e->menu == NULL) {
++            if (DialogBox_IsPrintFinished(e->printerId) == TRUE) {
++                LoadUserFrameGfx1(fs->bgConfig, GF_BG_LYR_MAIN_3, 0x3D9, 11, 0, HEAP_ID_FIELD1);
++                e->menu = Std_CreateYesNoMenu(fs->bgConfig, &sXmasYesNoWin, 0x3D9, 11, HEAP_ID_FIELD1);
++            }
++        } else {
++            int r = Handle2dMenuInput_DeleteOnFinish(e->menu, HEAP_ID_FIELD1);
++            if (r != LIST_NOTHING_CHOSEN) {
++                e->menu = NULL;
 +                ClearFrameAndWindow2(&e->window, 0);
-+                e->next = XT_GRANT;
-+                e->state = XT_CLOSE;
-+            } else if (gSystem.newKeys & PAD_BUTTON_B) {
-+                ClearFrameAndWindow2(&e->window, 0);
-+                e->next = XT_CHOOSE_OPEN;
++                e->next = (r == 0) ? XT_GRANT : XT_CHOOSE_OPEN;
 +                e->state = XT_CLOSE;
 +            }
 +        }
 +        break;
++    case XT_PROGRESS: {
++        unsigned n = SS3DS_XmasOrnTotal ? (unsigned)SS3DS_XmasOrnTotal() : 0, c = n ? P3DS_XmasCount(n) : 0;
++        int i = 0, j;
++        char num[12];
++        const char *a = "Happy holidays again!\nOrnaments found: ";
++        for (j = 0; a[j]; j++) sXmasPickBuf[i++] = a[j];
++        SS3DS_XmasNum(num, c);
++        for (j = 0; num[j]; j++) sXmasPickBuf[i++] = num[j];
++        sXmasPickBuf[i++] = ' '; sXmasPickBuf[i++] = '/'; sXmasPickBuf[i++] = ' ';
++        SS3DS_XmasNum(num, n);
++        for (j = 0; num[j]; j++) sXmasPickBuf[i++] = num[j];
++        sXmasPickBuf[i] = 0;
++        SS3DS_XmasSay(e, sXmasPickBuf, XT_END);
++        break;
++    }
 +    case XT_GRANT:
 +        if (SS3DS_XmasGrant(fs, e->choice)) {
 +            PlayFanfare(SEQ_ME_ITEM);
@@ -400,7 +456,9 @@ index 0000000..4ce68a7
 +    MI_CpuClear8(e, sizeof(SS3DSXmasTalk));
 +    e->kind = kind;
 +    sXmasBusy = 1;
-+    if (kind == 2) {
++    if (kind == 3) {
++        e->state = XT_PROGRESS;
++    } else if (kind == 2) {
 +        e->choice = P3DS_XmasChoice();
 +        SS3DS_XmasSay(e, "Your gift is still waiting for you.\nHere it is again!", XT_GRANT);
 +    } else {
@@ -461,7 +519,7 @@ index 0000000..4ce68a7
 +    }
 +    if (sXmasBusy) return; /* never pull the NPC out from under an open dialog */
 +    offer = P3DS_XmasOffer();
-+    if (offer == 0) {
++    if (offer == 0 && !P3DS_XmasEnrolled()) {
 +        LocalMapObject *npc = SS3DS_XmasNpc(fs);
 +        if (npc != NULL) MapObject_Remove(npc);
 +        return;
@@ -480,7 +538,7 @@ index 0000000..4ce68a7
 +    npc = SS3DS_XmasNpc(fs);
 +    if (npc == NULL) return FALSE;
 +    offer = P3DS_XmasOffer();
-+    if (offer == 0) return FALSE;
++    if (offer == 0) { if (!P3DS_XmasEnrolled()) return FALSE; offer = 3; } /* claimed: she stays and shows progress */
 +    px = (int)PlayerAvatar_GetXCoord(fs->playerAvatar);
 +    pz = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
 +    dir = (int)PlayerAvatar_GetFacingDirection(fs->playerAvatar);
@@ -494,7 +552,7 @@ index 0000000..4ce68a7
 +
 +'''
 +
-+BEGIN = '/* SS3DS-XMAS-BEGIN v2 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v3 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
 +END = '/* SS3DS-XMAS-END */\n'
 +s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
 +         BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
