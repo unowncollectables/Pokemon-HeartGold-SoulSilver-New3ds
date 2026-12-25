@@ -35,7 +35,7 @@ int P3DS_XmasCfg(void) { return P3DS_CfgInt("xmas", 1) != 0; }
 int P3DS_XmasBind(unsigned binding, unsigned ot) {
   LK();
   if (bound && S.binding == binding && bindOt == ot) { UK(); return 1; }
-  Xmas_Load(&S, XMAS_DIR, binding);
+  if (Xmas_Load(&S, XMAS_DIR, binding) < 0) PSPNativeMemLog("[XMAS] sidecar and backup unreadable: gift stays closed (no duplicate)");
   bound = 1; bindOt = ot; grantedBoot = 0;
   PSPNativeMemLog("[XMAS] bound: choice=%u txn=%u enrolled=%u seq=%u", S.choice, S.txn, S.enrolled, S.seq);
   UK();

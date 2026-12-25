@@ -114,6 +114,7 @@ int Xmas_Decode(XmasState *s, const unsigned char *in, unsigned n) {
   *s = t; return 1;
 }
 static int readAll(const char *path, unsigned char *b, unsigned n) { FILE *f = fopen(path, "rb"); unsigned got; if (!f) return 0; got = (unsigned)fread(b, 1, n + 1, f); fclose(f); return got == n; }
+static int exists(const char *path) { FILE *f = fopen(path, "rb"); if (!f) return 0; fclose(f); return 1; }
 static void names(char *a, char *t, char *bk, const char *dir, unsigned binding) {
   sprintf(a, "%sxmas_%08x.bin", dir, binding); sprintf(t, "%sxmas_%08x.tmp", dir, binding); sprintf(bk, "%sxmas_%08x.bak", dir, binding);
 }
@@ -122,7 +123,12 @@ int Xmas_Load(XmasState *s, const char *dir, unsigned binding) {
   names(a, t, bk, dir, binding);
   if (readAll(a, b, XM_LEN) && Xmas_Decode(&x, b, XM_LEN) && x.binding == binding) { *s = x; return 1; }
   if (readAll(bk, b, XM_LEN) && Xmas_Decode(&x, b, XM_LEN) && x.binding == binding) { *s = x; return 1; } /* last good copy; never overwritten by a bad file */
-  Xmas_Init(s, binding); return 0;
+  Xmas_Init(s, binding);
+  if (!exists(a) && !exists(bk)) return 0; /* this save never started the event */
+  /* A record existed but cannot be read: the gift may already be claimed, so never offer another one and never pay the item
+   * milestones again. The hunt and the outfits (nothing in the save) stay usable. */
+  s->enrolled = 1; s->txn = XMAS_TXN_AMBIGUOUS; s->milestonePaid = 5; s->outfitsUnlocked |= 1u << XMAS_OUT_SANTA;
+  return -1;
 }
 int Xmas_Save(XmasState *s, const char *dir) {
   char a[300], t[300], bk[300]; unsigned char b[XM_LEN]; unsigned n; FILE *f; unsigned char old[XM_LEN]; XmasState x;

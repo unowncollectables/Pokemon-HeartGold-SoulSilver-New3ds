@@ -1,0 +1,57 @@
+// Christmas in Johto: PKHeX legality of the three gifts.
+//   dotnet run                          model records with the field values hook 0348 writes, for a made-up trainer
+//   dotnet run -- file.pk4 [...]        real records extracted from a test save
+//   dotnet run -- save.sav              every party/box Delibird, Stantler and Eevee in a test save
+// Trainer names and ids are never printed. Exit code 1 if anything is not legal.
+using PKHeX.Core;
+
+int bad = 0;
+if (args.Length == 0)
+{
+    bad += Check("Delibird", Model(225, 36, Nature.Jolly, 0, false, 1, [252, 8, 420, 332]));
+    bad += Check("Stantler (Sucker Punch, level 36)", Model(234, 36, Nature.Adamant, 0, false, 234, [224, 216, 89, 389]));
+    bad += Check("Eevee (shiny)", Model(133, 36, Nature.Timid, 1, true, 229, [273, 281, 226, 216]));
+    int met = LevelOneVerdict();
+    Console.WriteLine($"control: hatched Eevee with Met Level 1 instead of 0 -> {(met == 0 ? "legal" : "ILLEGAL")}");
+}
+foreach (var path in args)
+{
+    var data = File.ReadAllBytes(path);
+    if (data.Length is 136 or 236) { bad += Check(Path.GetFileName(path), new PK4(data)); continue; }
+    if (!SaveUtil.TryGetSaveFile(data, out var sav)) { Console.WriteLine("not a save or pk4: " + path); bad++; continue; }
+    int n = 0;
+    foreach (var pk in sav.PartyData.Concat(sav.BoxData))
+        if (pk.Species is 225 or 234 or 133 && !pk.IsEgg) { n++; bad += Check($"{Path.GetFileName(path)} #{n} species {pk.Species}", pk); }
+    Console.WriteLine($"{n} candidate(s) in save");
+}
+return bad == 0 ? 0 : 1;
+
+static PK4 Model(ushort species, byte level, Nature nature, int abilityBit, bool shiny, ushort item, ushort[] moves, byte metLevel = 0)
+{
+    var pk = new PK4 { Species = species, TID16 = 12345, SID16 = 54321, OriginalTrainerName = "TEST", OriginalTrainerGender = 0,
+        Version = GameVersion.SS, Language = (int)LanguageID.English, Ball = (byte)Ball.Poke };
+    var rnd = new Random(2026);
+    do pk.PID = (uint)rnd.NextInt64(1, 1L << 32);
+    while (pk.PID % 25 != (uint)nature || (pk.PID & 1) != abilityBit || pk.IsShiny != shiny);
+    pk.Gender = EntityGender.GetFromPID(species, pk.PID);
+    pk.RefreshAbility(abilityBit);
+    pk.IV_HP = 21; pk.IV_ATK = 17; pk.IV_DEF = 9; pk.IV_SPA = 14; pk.IV_SPD = 26; pk.IV_SPE = 30;
+    pk.CurrentLevel = level;
+    pk.EggLocation = Locations.Daycare4; pk.MetLocation = 134; // Goldenrod City
+    pk.MetLevel = metLevel;
+    pk.EggMetDate = new DateOnly(2026, 12, 25); pk.MetDate = new DateOnly(2026, 12, 25);
+    pk.SetMoves(moves); pk.HealPP();
+    pk.OriginalTrainerFriendship = 220; pk.HeldItem = item;
+    pk.Nickname = SpeciesName.GetSpeciesNameGeneration(species, 2, 4);
+    pk.ResetPartyStats(); pk.RefreshChecksum();
+    return pk;
+}
+static int LevelOneVerdict() => new LegalityAnalysis(Model(133, 36, Nature.Timid, 1, true, 229, [273, 281, 226, 216], 1)).Valid ? 0 : 1;
+static int Check(string name, PKM pk)
+{
+    var la = new LegalityAnalysis(pk);
+    Console.WriteLine($"{(la.Valid ? "LEGAL  " : "ILLEGAL")} {name}: level {pk.CurrentLevel}, {pk.Nature}, ability {pk.Ability}, shiny {pk.IsShiny}, met level {pk.MetLevel}, met {pk.MetLocation}, egg {pk.EggLocation}, ball {pk.Ball}, encounter {la.EncounterMatch.GetType().Name}");
+    if (!la.Valid)
+        foreach (var line in la.Report().Split('\n')) Console.WriteLine("    " + line);
+    return la.Valid ? 0 : 1;
+}

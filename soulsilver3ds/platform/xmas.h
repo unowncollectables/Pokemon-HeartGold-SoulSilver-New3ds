@@ -46,7 +46,7 @@ int Xmas_SetOutfit(XmasState *s, int out);              /* refuses locked outfit
 /* ---- persistence: explicit little-endian bytes, CRC32, tmp+rename, .bak fallback ---- */
 unsigned Xmas_Encode(const XmasState *s, unsigned char *out, unsigned cap);  /* returns length or 0 */
 int Xmas_Decode(XmasState *s, const unsigned char *in, unsigned n);          /* 1 ok; 0 bad magic/version/crc/range */
-int Xmas_Load(XmasState *s, const char *dir, unsigned binding);              /* 1 loaded; 0 fresh state (file missing/corrupt/foreign save) */
+int Xmas_Load(XmasState *s, const char *dir, unsigned binding);              /* 1 loaded; 0 fresh (no file for this save); -1 files exist but none is readable: AMBIGUOUS, no gift */
 int Xmas_Save(XmasState *s, const char *dir);                                /* 1 ok */
 #ifdef __cplusplus
 }
