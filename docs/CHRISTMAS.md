@@ -109,8 +109,8 @@ Labels: EMU = headless Azahar 2126.2 on a COPY of an old save (test VM clock set
 | Summary background/badge, Santa/Elf/Snowman, Goldenrod decorations, Pokemon sprite in the reveal | NOT done |
 
 ### Findings that cost time (for the next person)
-- A map object made after the map loaded is created invisible; `MapObject_SetVisible(obj, TRUE)` fixes it (the attendant).
-- A map only draws sprites it preloaded, so an object with a sprite the map does not use (item ball on Route 29) is never drawn even with the visible bit set, at the right height. The ornament object is therefore kept for position, collision and the A press (hidden), and drawn by hook 0351 in the field's 3D pass (the way visible wild Pokemon are): the original art from `tools/xmas_art/xmas_ornament.inc`, ground height from the engine's own lookup at the ornament's tile, palette = manifest index % 3.
+- **`MapObject_SetVisible(obj, TRUE)` HIDES an object** (bit 9, the decomp has the name backwards: the game sets it when the player steps into a door). Up to patch 0357 the attendant was therefore invisible (A still worked) and the item ball under the ornament was drawn. Fixed in patch 0358.
+- The ornament object only gives position, collision and the A press and is hidden; hook 0351 draws the original art from `tools/xmas_art/xmas_ornament.inc` in the field's 3D pass (the way visible wild Pokemon are), ground height from the engine's own lookup at the ornament's tile, palette = manifest index % 3.
 - The port's textured-quad path (extra frame slot 8 in `g3soft.cpp`, `P3DS_XmasOrnLoad`) found its texture but drew nothing; the cause is unknown. The art is drawn as flat colour runs (`P3DS_XmasOrnPixel`) instead. `P3DS_XmasOrnLoad` is unused.
 - The party follower can stand in front of an adjacent ornament and hide it.
 
