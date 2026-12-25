@@ -1,18 +1,62 @@
-From 7c68df3bc200dd96de6d86aa27730a727b93c3c3 Mon Sep 17 00:00:00 2001
+From b32cb101558bd7e06614af53f6bfd8213f2644c1 Mon Sep 17 00:00:00 2001
 From: claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 00:38:52 -0500
-Subject: [PATCH 349/349] ss3ds: hook 0349 Christmas in Johto 2026 ornament
- hunt (72 ornaments, field objects, pickup, milestone items)
+Subject: [PATCH 349/349] ss3ds: hooks 0349 + 0350 Christmas in Johto 2026
+ ornament hunt (72 ornaments) and save filter for the temporary objects
 
 ---
+ scripts/ss3ds_hooks.d/0348_xmas.py      |  18 +-
  scripts/ss3ds_hooks.d/0349_xmas_orn.inc |  76 ++++++++
- scripts/ss3ds_hooks.d/0349_xmas_orn.py  | 244 ++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0349_xmas_orn.py  | 246 ++++++++++++++++++++++++
  scripts/ss3ds_hooks.d/0349_xmas_orn.sh  |   4 +
- 3 files changed, 324 insertions(+)
+ scripts/ss3ds_hooks.d/0350_xmas_save.py |  14 ++
+ scripts/ss3ds_hooks.d/0350_xmas_save.sh |   4 +
+ 6 files changed, 357 insertions(+), 5 deletions(-)
  create mode 100644 scripts/ss3ds_hooks.d/0349_xmas_orn.inc
  create mode 100755 scripts/ss3ds_hooks.d/0349_xmas_orn.py
  create mode 100755 scripts/ss3ds_hooks.d/0349_xmas_orn.sh
+ create mode 100755 scripts/ss3ds_hooks.d/0350_xmas_save.py
+ create mode 100755 scripts/ss3ds_hooks.d/0350_xmas_save.sh
 
+diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
+index e81f068..7870b34 100755
+--- a/scripts/ss3ds_hooks.d/0348_xmas.py
++++ b/scripts/ss3ds_hooks.d/0348_xmas.py
+@@ -209,13 +209,18 @@ typedef struct SS3DSXmasTalk {
+     struct ListMenu2D *menu;
+ } SS3DSXmasTalk;
+ 
+-enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_END };
++enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEALB, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_END };
+ 
+ static const char *const kXmasPick[4] = { "Collector's Gift", "Trainer's Gift", "Companion's Gift", "Not yet" };
+ static const char *const kXmasReveal[3] = {
+-    "The Collector's Gift!\nDelibird, Jolly nature, level 36,\nholding a Master Ball.",
+-    "The Trainer's Gift!\nStantler, Adamant nature, level 36,\nholding a Lucky Egg.",
+-    "The Companion's Gift!\nA shiny Eevee, Timid nature, level 36,\nholding an Everstone.",
++    "The Collector's Gift!\nDelibird, holding a Master Ball.",
++    "The Trainer's Gift!\nStantler, holding a Lucky Egg.",
++    "The Companion's Gift!\nA shiny Eevee, holding an Everstone.",
++};
++static const char *const kXmasRevealB[3] = {
++    "Level 36, Jolly nature,\nability Vital Spirit.",
++    "Level 36, Adamant nature,\nability Intimidate.",
++    "Level 36, Timid nature,\nability Adaptability.",
+ };
+ static const char *const kXmasReveal2[3] = {
+     "It knows Fake Out, Ice Punch,\nIce Shard and Aerial Ace.",
+@@ -371,7 +376,10 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+         break;
+     }
+     case XT_REVEAL:
+-        SS3DS_XmasSay(e, kXmasReveal[e->choice - 1], XT_REVEAL2);
++        SS3DS_XmasSay(e, kXmasReveal[e->choice - 1], XT_REVEALB);
++        break;
++    case XT_REVEALB:
++        SS3DS_XmasSay(e, kXmasRevealB[e->choice - 1], XT_REVEAL2);
+         break;
+     case XT_REVEAL2:
+         SS3DS_XmasSay(e, kXmasReveal2[e->choice - 1], XT_CONFIRM_OPEN);
 diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.inc b/scripts/ss3ds_hooks.d/0349_xmas_orn.inc
 new file mode 100644
 index 0000000..0a93245
@@ -97,10 +141,10 @@ index 0000000..0a93245
 +};
 diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
 new file mode 100755
-index 0000000..a9ea99d
+index 0000000..0668348
 --- /dev/null
 +++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,246 @@
 +#!/usr/bin/env python3
 +"""ss3ds 0349: Christmas in Johto 2026 ornament hunt, game-thread half (src/field/field_control.c, after hook 0348). Idempotent via a replaceable block.
 +
@@ -137,6 +181,7 @@ index 0000000..a9ea99d
 +extern int P3DS_XmasRewardPending(int *kind);
 +extern void P3DS_XmasRewardGranted(int kind);
 +''' + inc + r'''
++int SS3DS_XmasOrnTotal(void) { return SS3DS_XMAS_N; }
 +static int sXmasOrnIdx = -1;        /* manifest index of the ornament standing on this map, -1 none */
 +static u32 sXmasOrnMap;
 +static int sXmasOrnWait, sXmasRewardWait;
@@ -263,6 +308,7 @@ index 0000000..a9ea99d
 +        }
 +    }
 +    if (sXmasOrnIdx < 0 || sXmasOrnMap != (u32)fs->location->mapId) {
++        { LocalMapObject *stale = SS3DS_XmasOrnObj(fs); if (stale != NULL) MapObject_Remove(stale); } /* the previous map's ornament must never be taken for this map's */
 +        sXmasOrnIdx = -1;
 +        sXmasOrnMap = (u32)fs->location->mapId;
 +        for (i = 0; i < SS3DS_XMAS_N; i++) {
@@ -354,6 +400,36 @@ index 0000000..759e6ea
 +# ss3ds 0349: Christmas in Johto ornament hunt (field_control.c, field_system.c; after 0348). Optional: without it no ornaments appear.
 +if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0349_xmas_orn.py" && bash rebuild_game_object.sh src/field/field_control.c field__field_control.o 1 && bash rebuild_game_object.sh src/field_system.c field_system.o none); then
 +  log "ss3ds 0349 Christmas ornament hook NOT applied (see message above); no ornaments will appear"
++fi
+diff --git a/scripts/ss3ds_hooks.d/0350_xmas_save.py b/scripts/ss3ds_hooks.d/0350_xmas_save.py
+new file mode 100755
+index 0000000..ec9cac6
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0350_xmas_save.py
+@@ -0,0 +1,14 @@
++#!/usr/bin/env python3
++"""ss3ds 0350: Christmas in Johto: the temporary objects (attendant 0xF1, ornament 0xF2) are never written into the save.
++FieldSystem_SyncMapObjectsToSaveEx copies every active map object into the .sav (64 slots); skip ours so a real DS cart save holds nothing of ours."""
++import sys
++p = 'src/map_object.c'
++s = open(p).read()
++if 'SS3DS 0350' in s:
++    sys.exit(0)
++old = "        SavedMapObject_InitFromLocalMapObject(fieldSystem, object, savedObjects);\n\n        count--;\n        savedObjects++;\n"
++if s.count(old) != 1:
++    sys.exit('0350_xmas_save: anchor not found exactly once (skipped)')
++s = s.replace(old, "        if (MapObject_GetID(object) == 0xF1 || MapObject_GetID(object) == 0xF2) continue; /* SS3DS 0350: Christmas temporary objects are not saved */\n" + old)
++open(p, 'w').write(s)
++print('0350_xmas_save: map_object.c skips the Christmas objects when saving')
+diff --git a/scripts/ss3ds_hooks.d/0350_xmas_save.sh b/scripts/ss3ds_hooks.d/0350_xmas_save.sh
+new file mode 100755
+index 0000000..5760526
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0350_xmas_save.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0350: Christmas temporary objects are never written to the save (map_object.c). Optional.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0350_xmas_save.py" && bash rebuild_game_object.sh src/map_object.c map_object.o none); then
++  log "ss3ds 0350 Christmas save filter NOT applied (see message above)"
 +fi
 -- 
 2.53.0
