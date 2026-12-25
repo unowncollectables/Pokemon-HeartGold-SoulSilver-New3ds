@@ -7,9 +7,9 @@ Spec: the approved implementation brief (not in the repo). Branch `claude/projec
 | Piece | State | Evidence |
 |---|---|---|
 | Event state, journal, sidecar (`xmas.{h,c}`) | written, **host-tested** | `tools/xmas_test.c`, 180 checks |
-| Port bridge (`xmas_bridge.c`, linked in `full/Makefile`) | written, **not compiled for ARM yet** | - |
-| Save-done commit (main3ds.c, debounced 2 s like the backup) | written, not compiled | - |
-| Game hook 0348 (Goldenrod NPC, choice, gift build, grant, reconcile) | written, **not compiled, not run** | see "Next" |
+| Port bridge (`xmas_bridge.c`, linked in `full/Makefile`) | **compiled and linked** (devkitARM 16.1, local WSL build, 2026-12-24) | `.3dsx` links; not run |
+| Save-done commit (main3ds.c, debounced 2 s like the backup) | **compiled and linked**, not run | - |
+| Game hook 0348 = patch `0348-...patch` (Goldenrod NPC, choice, gift build, grant, reconcile) | **compiled into the staged decomp and linked** by a full local build (`scripts/ss3ds_build.sh` then `make` in `soulsilver3ds/full`); **never run in Azahar or on a 3DS** | build log only |
 | Gift movesets vs the ROM | **checked** by `tools/xmas_legal.py` (host, reads the ROM) | below |
 | PKHeX legality run | **not run** (no PKHeX/dotnet on the build PC) | - |
 | Ornament hunt, Pokegear tree page, summary background/badge, outfits | **not started** | - |
@@ -36,7 +36,10 @@ Delibird/Eevee are level 36, Stantler 38, all hatched at level 1 in Goldenrod (M
 The brief asks for a Goldenrod holiday attendant NPC with the full choice dialog. Hook 0348 spawns a temporary native NPC (no ROM script is edited) and runs a DialogBox task: Left/Right looks at the gifts, a reveal, A to take or B to choose again. Nothing is journaled before the final A. The Santa outfit unlock is recorded in the sidecar at commit but **no outfit art exists yet**, so the dialog does not promise it.
 
 ## Next (not done)
-1. Compile hook 0348 against the staged tree; fix errors; run the three gifts in Azahar on COPIES of a save; inspect the PK4 with PKHeX when available.
+1. Run the three gifts in Azahar on COPIES of a save; inspect the PK4 with PKHeX when available.
 2. Settings toggle row (L+R+Y, PLAY tab, key `xmas`, default ON): the `xmas` config key is read now (`P3DS_XmasCfg`) but has no menu row yet. The settings rows are indexed from the end of `mItems`; reuse a retired row as other features did.
 3. Ornament manifest from `zone_event/*.json` + map headers; field objects; Pokegear tree page; milestone rewards (the bookkeeping already exists in `xmas.c`).
 4. Summary background and tree badge; Santa/Elf/Snowman sprites for Ethan and Lyra (needs a sprite pipeline).
+
+## How to test hook 0348 (needs a person: no headless emulator on the build PC)
+Use a COPY of a save that has at least one Pokemon and has been to Goldenrod; never the live `soulsilver.sav`. Dec 24 2026 to Jan 1 2027 local date only (a new claim is window-gated). Walk to the Department Store plaza in Goldenrod, find the girl NPC, A on her; Left/Right to browse, A to pick, A again to confirm. Check: party/box Pokemon, held item, Friend Ball in the Balls pocket; `log.txt` lines `[XMAS] journal`, `granted in RAM`, then (after you save in-game) `native save done: txn=2`; `xmas_<hash>.bin` next to `config.txt`. Kill power before saving and reboot: the NPC should offer the SAME gift again with the same PID. The NPC placement tiles (`kXmasSpot` in the hook) were picked from the zone event data, not seen on screen; if she stands in a wall or a doorway the list needs adjusting.
