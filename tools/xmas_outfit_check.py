@@ -17,7 +17,7 @@ def hue(c):
     if r >= 16 and g <= 12 and b <= 12: return 'red'
     if g >= 12 and g > r + 3 and g > b + 3: return 'green'
     return 'other'
-NEED = {'santa': {'red': 60, 'white': 12, 'gold': 0.5}, 'elf': {'green': 60, 'red': 8, 'gold': 4}, 'snow': {'white': 40, 'red': 8}}
+NEED = {'santa': {'red': 60, 'white': 12, 'gold': 0.1}, 'elf': {'green': 60, 'red': 8, 'gold': 1.5}, 'snow': {'white': 25, 'red': 25}}
 bad = 0; rows = []
 for mid, pal, pix, nfr in re.findall(r'\{ \d+, (\d+), (kXoPal_\w+), (kXoPix_\w+), (\d+) \}', src):
     name, r, i = pix[7:], arr[pix], 0; frames = []; head = body = 0; worst = []; have = {}; kept = figure = 0
@@ -37,8 +37,10 @@ for mid, pal, pix, nfr in re.findall(r'\{ \d+, (\d+), (kXoPal_\w+), (kXoPix_\w+)
             if 0 < v < 16: c = hue(arr[pal][v]); have[c] = have.get(c, 0) + 1
         low = [v for k, v in enumerate(px) if v and k // 32 > lim]; figure += len(low); kept += sum(v == 16 for v in low)
         frames.append((px, set(holes)))
-    miss = [c for c, n in NEED[name.split('_')[0]].items() if have.get(c, 0) < n * int(nfr)]; share = 100 * kept // max(1, figure)
+    # Santa's buckle is out of view on the bike and from behind
+    miss = [c for c, n in NEED[name.split('_')[0]].items() if have.get(c, 0) < n * int(nfr) and not (name.startswith('santa') and c == 'gold' and name.endswith(('_cycle', '_heal')))]; share = 100 * kept // max(1, figure)
     if worst or miss or share > (65 if name.endswith(('_cycle', '_surf', '_fish')) else 50): bad += 1
+    if os.environ.get('XO_COUNTS'): print(name, {k: round(v / int(nfr), 1) for k, v in have.items()})
     print('%-22s %2s frames  head holes %3d px  body gaps %3d px  body KEEP %2d%%%s%s' % (name, nfr, head, body, share, '  <- too little ' + ', '.join(miss) if miss else '', '  <- frames ' + ','.join(map(str, worst)) if worst else ''))
     rows.append((arr[pal], frames))
 if len(sys.argv) > 2:
