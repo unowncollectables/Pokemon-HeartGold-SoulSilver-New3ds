@@ -69,7 +69,7 @@ Labels: HOST = compiled / checked on the build PC, NOT RUN = never executed in a
 
 Azahar: a portable copy is staged in `E:\tmp\xmas-az` (own `user` dir, ROM and a COPY of an old save; the owner's live files untouched). Computer-use approval to drive it timed out, so no gift was run.
 
-## Pokegear TREE tab and ornament art (2026-12-25, cloud)
-- `platform/ss3ds_xmas_ui.h`: sixth (or seventh, with EGGS) tab of the JOHTO panel, only once the save joined the event. Count, percent, next or waiting reward, outfits; tree fills with 24 baubles by count, small lights at 25%, garland at 50%, presents at 75%, gold star only at 100%. No places are ever named. `P3DS_XmasViewGet` never waits for the SD card.
-- Checked: `tools/xmas_ui_preview.cpp` (host, stand-in font) at 0, 1, 17, 18, 36, 54, 71, 72. **NOT compiled for ARM, NOT run in Azahar or on a 3DS.** Physical-button navigation of the tab is the panel's own (touch); not checked against the brief's button requirement.
+## Pokegear tree page and ornament art (2026-12-25, cloud)
+- `platform/ss3ds_xmas_ui.h`: a page of the MAP panel, like PROGRESS and the overview. A small tree chip sits left of the achievements folder, only once the save joined the event. The tab row is unchanged from main (a seventh tab would have lost its labels). Same green band, cards, card titles, bar and Sharp text as the rest of the panel. Count, percent, next or waiting reward, outfits; tree fills with 24 baubles by count, small lights at 25%, garland at 50%, presents at 75%, gold star only at 100%. No places are ever named. `P3DS_XmasViewGet` never waits for the SD card.
+- Checked: `tools/xmas_ui_preview.cpp` (host) at 0, 1, 17, 18, 36, 54, 71, 72; every string on the page is taken by the sharp text layer. Stand-in font unless the game font file is passed. **NOT compiled for ARM, NOT run in Azahar or on a 3DS.** Opening the page is by touch; not checked against the brief's button requirement.
 - Tree picture: `tools/xmas_art/make_tree.py`. Field ornament: `tools/xmas_art/make_ornament.py` -> `xmas_ornament.inc` (32x32, 4bpp, 3 palettes). **Not wired into hook 0349 yet**: it still shows the item ball.

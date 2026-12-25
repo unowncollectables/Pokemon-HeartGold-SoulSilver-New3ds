@@ -26,7 +26,7 @@ typedef struct {
   unsigned outfitsUnlocked;    /* bit per XMAS_OUT_* (1 << out) */
   unsigned outfitActive;
 } XmasState;
-/* what the Pokegear TREE tab draws: a copy, no ids or trainer data in it (xmas_bridge.c) */
+/* what the Pokegear tree page draws: a copy, no ids or trainer data in it (xmas_bridge.c) */
 typedef struct { unsigned total, count; int percent; unsigned earned, paid; unsigned outfits, outfitActive; } XmasView;
 int P3DS_XmasViewGet(XmasView *v);                      /* 1 = this save joined the event and the event is on; never waits for the SD card */
 /* ---- pure rules (host-testable) ---- */

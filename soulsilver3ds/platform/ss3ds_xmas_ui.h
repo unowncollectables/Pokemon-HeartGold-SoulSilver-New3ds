@@ -1,4 +1,5 @@
-/* Christmas in Johto 2026: the TREE tab of the JOHTO Pokegear panel. Included by ss3ds_pgextra.h after the other panes.
+/* Christmas in Johto 2026: the tree page of the JOHTO map panel, opened by a small tree chip next to the achievements folder (no new tab:
+   seven tabs would lose their labels). Included by ss3ds_pgmap.h.
    Shows how many ornaments were found, the next reward and the outfits; the tree fills up with the count. It never says WHERE an
    ornament is. Read-only (P3DS_XmasViewGet copies the state), drawn only when the panel is redrawn: nothing here runs per frame
    except the cheap compare in xtFrame. Picture: ss3ds_xmas_art.h, made by tools/xmas_art/make_tree.py. */
@@ -8,11 +9,18 @@
 
 static XmasView gXt;
 static bool gXtOn;
-static bool xtTabOn() { return gXtOn; }
-static void xtFrame() {
+static void xtFrame(SPg &p) {
   static bool logged; XmasView v; const bool on = P3DS_XmasViewGet(&v) != 0;
-  if (on != gXtOn || (on && memcmp(&v, &gXt, sizeof v))) { gXtOn = on; gXt = v; BLINV; }
-  if (on && !logged) { logged = true; PSPNativeMemLog("[XMAS] TREE tab on: %u of %u ornaments", v.count, v.total); } }
+  if (on != gXtOn || (on && memcmp(&v, &gXt, sizeof v))) { gXtOn = on; gXt = v; if (!on) p.xtOpen = false; BLINV; }
+  if (on && !logged) { logged = true; PSPNativeMemLog("[XMAS] tree chip on: %u of %u ornaments", v.count, v.total); } }
+
+/* the chip beside the achievements folder: same 16x12 button, a small tree on it. Call after pgDots (it sets the folder's place). */
+static void xtChip(uint32_t *b, SPg &p) {
+  static const char *const g[9] = { "....y....", "...ggg...", "..gwggg..", "...ggG...", "..gggrG..", ".gwggggG.", "..ggwgG..", ".rggggGG.", "....t...." };
+  p.xtX1 = p.achX0 - 4; p.xtX0 = p.xtX1 - 16; p.xtY0 = p.achY0; p.xtY1 = p.achY1;
+  pgChip(b, p.xtX0, p.xtY0, p.xtX1, p.xtY1, p.xtOpen);
+  for (int y = 0; y < 9; y++) for (int x = 0; x < 9; x++) { const char c = g[y][x]; if (c != '.')
+    suiPx(b, p.xtX0 + 3 + x, p.xtY0 + 1 + y, c == 'g' ? (p.xtOpen ? SUI_RGB(214, 255, 226) : SUI_RGB(28, 128, 68)) : c == 'G' ? (p.xtOpen ? SUI_RGB(150, 226, 178) : SUI_RGB(14, 84, 52)) : c == 'w' ? SUI_RGB(255, 236, 140) : c == 'r' ? SUI_RGB(226, 48, 40) : c == 'y' ? SUI_RGB(240, 180, 30) : SUI_RGB(120, 74, 40)); } }
 
 /* baubles on the tree for c of n: at least one for the first ornament, the last slot only for the whole set */
 static int xtSlots(unsigned c, unsigned n) {
@@ -57,41 +65,37 @@ static void xtMark(uint32_t *b, int x, int y, bool on) {
   static const char *const t[2][7] = { { "..###..", ".#...#.", "#.....#", "#.....#", "#.....#", ".#...#.", "..###.." }, { "......#", ".....##", "....##.", "#..##..", "##.#...", ".###...", "..#...." } };
   for (int r = 0; r < 7; r++) for (int c = 0; c < 7; c++) if (t[on][r][c] == '#') suiPx(b, x + c, y + r, on ? SUI_RGB(24, 140, 74) : SUI_RGB(130, 146, 150)); }
 
-static void xtPane(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y1) {
-  const XmasView &v = gXt; char t[40];
-  const int top = Y0 + kPxSubH, colX = X1 - 88, ground = Y1 - 20;
-  for (int y = top; y < Y1; y++) suiFill(b, X0, y, X1, y + 1, y < ground ? suiMix(SUI_RGB(22, 28, 74), SUI_RGB(74, 104, 164), y - top, ground - top) : suiMix(SUI_RGB(240, 247, 255), SUI_RGB(186, 208, 236), y - ground, Y1 - ground));
+/* the page: the same green title band, paper cards and card titles as PROGRESS and the map cards */
+static void xtPage(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y1) {
+  const XmasView &v = gXt; char t[40]; const uint32_t white = SUI_RGB(255, 255, 255);
+  const int top = Y0 + kPgOvBand + 1, colX = X1 - 84, ground = Y1 - 17;
+  for (int y = top; y < Y1; y++) suiFill(b, X0, y, X1, y + 1, y < ground ? suiMix(SUI_RGB(24, 34, 78), SUI_RGB(78, 112, 164), y - top, ground - top) : suiMix(SUI_RGB(240, 247, 255), SUI_RGB(190, 212, 236), y - ground, Y1 - ground));
   for (int x = X0; x < X1; x++) { const int k = (x * 7 % 46), h = k < 23 ? k / 8 : (46 - k) / 8; suiFill(b, x, ground - h, x + 1, ground, SUI_RGB(240, 247, 255)); }
-  for (int i = 0; i < 60; i++) { const unsigned h = (unsigned)(i + 1) * 2654435761u; const int x = X0 + 2 + (int)((h >> 20) % (unsigned)(X1 - X0 - 4)), y = top + 3 + (i * (ground - top - 12)) / 60 + (int)(h >> 9 & 7); suiPx(b, x, y, i % 3 ? SUI_RGB(176, 196, 232) : SUI_RGB(255, 255, 255)); if (i % 5 == 0) suiPx(b, x + 1, y, SUI_RGB(214, 226, 248)); }
-  for (int y = Y0; y < Y0 + kPxSubH - 1; y++) suiFill(b, X0, y, X1, y + 1, suiMix(SUI_RGB(178, 40, 48), SUI_RGB(118, 20, 34), y - Y0, kPxSubH - 1));
-  suiFill(b, X0, Y0 + kPxSubH - 1, X1, Y0 + kPxSubH, SUI_RGB(250, 210, 104));
-  T.draw(b, X0 + 5, Y0 + 2, "Christmas 2026", SUI_RGB(255, 255, 255), SUI_RGB(84, 10, 24));
+  for (int i = 0; i < 60; i++) { const unsigned h = (unsigned)(i + 1) * 2654435761u; const int x = X0 + 2 + (int)((h >> 20) % (unsigned)(X1 - X0 - 4)), y = top + 3 + (i * (ground - top - 12)) / 60 + (int)(h >> 9 & 7); suiPx(b, x, y, i % 3 ? SUI_RGB(176, 196, 232) : white); if (i % 5 == 0) suiPx(b, x + 1, y, SUI_RGB(214, 226, 248)); }
+  pgBand(b, X0, Y0, X1, Y0 + kPgOvBand);
+  T.draw(b, X0 + 4, Y0 + 1, "CHRISTMAS", white, kBlSelO);
   /* the widened panel (side column slid away) keeps the tree centred in the space left of the cards */
-  const int tx = X0 + (colX - X0 - kXtW) / 2, ty = Y1 - 8 - kXtH;
-  for (int y = 0; y < 5; y++) suiFill(b, tx + 20 + y * 2 - 8, ty + kXtH - 1 + y, tx + kXtW - 12 - y * 2, ty + kXtH + y, SUI_RGB(168, 192, 226));
+  const int tx = X0 + (colX - X0 - kXtW) / 2, ty = Y1 - 6 - kXtH;
+  for (int y = 0; y < 5; y++) suiFill(b, tx + 12 + y * 2, ty + kXtH - 1 + y, tx + kXtW - 12 - y * 2, ty + kXtH + y, SUI_RGB(168, 192, 226));
   xtTree(b, tx, ty, v);
 
-  const int L = colX, R = X1 - 4, ink = 5; const uint32_t red = SUI_RGB(168, 32, 42), green = SUI_RGB(24, 140, 74);
-  int y = top + 5;
-  pgCard(b, L, y, R, y + 42);
-  suiSDraw(T, b, L + ink, y + 3, "Ornaments", kPgDim, kPgPaper);
-  snprintf(t, sizeof t, "%u / %u", v.count, v.total); T.draw(b, L + ink, y + 14, t, kPgInk, kPgPaper);
-  snprintf(t, sizeof t, "%d%%", v.percent); suiSDraw(T, b, R - ink - suiSWidth(T, t), y + 15, t, red, kPgPaper);
-  { const int bx0 = L + ink, bx1 = R - ink, by = y + 30, w = bx1 - bx0 - 2, f = v.total ? (int)(w * v.count / v.total) : 0;
-    mmFrame(b, bx0, by, bx1, by + 7, kBlNavy);
-    for (int k = 0; k < w; k++) for (int r = 0; r < 5; r++) suiPx(b, bx0 + 1 + k, by + 1 + r, k < f ? (((k + r) / 4) & 1 ? SUI_RGB(250, 246, 238) : SUI_RGB(214, 52, 56)) : SUI_RGB(206, 220, 222));
-    for (int q = 1; q < 4; q++) for (int r = 1; r < 6; r++) if ((int)(w * q / 4) >= f) suiPx(b, bx0 + 1 + w * q / 4, by + r, SUI_RGB(120, 140, 150)); }
-  y += 46;
+  const int L = colX, R = X1 - 3; int y = top + 3;
+  auto fitS = [&](int x, int yy, const char *s, uint32_t c) { char f[40]; snprintf(f, sizeof f, "%s", s); int n = (int)strlen(f); while (n > 1 && suiSWidth(T, f) > R - 4 - x) f[--n] = 0; suiSDraw(T, b, x, yy, f, c, kPgPaper); };
+  pgCard(b, L, y, R, y + 38);
+  snprintf(t, sizeof t, "%d%%", v.percent); pgCardTitle(b, T, L, y, R, "ORNAMENTS", t, kPgDim);
+  pgBar(b, L + 5, y + 31, R - 5, (int)v.count, (int)v.total);
+  snprintf(t, sizeof t, "%u / %u", v.count, v.total); T.draw(b, L + 5, y + 15, t, v.count >= v.total ? kPgDone : kPgText, kPgPaper);
+  y += 41;
   /* next reward, or one that waits because the Bag was full */
-  static const char *const rw[4] = { "PP Max", "Elf outfit", "5 Rare Candies", "Snowman outfit" }; static const int num[4] = { 1, 2, 3, 4 };
+  static const char *const rw[4] = { "PP Max", "Elf outfit", "5 Rare Candy", "Snowman outfit" };
   int wait = -1, next = -1; for (int i = 0; i < 4 && wait < 0; i += 2) if ((v.earned & 1u << i) && !(v.paid & 1u << i)) wait = i;
   for (int i = 0; i < 4 && next < 0; i++) if (!(v.earned & 1u << i)) next = i;
   pgCard(b, L, y, R, y + 39);
-  if (wait >= 0) { suiSDraw(T, b, L + ink, y + 3, "Waiting for you", red, kPgPaper); suiSDraw(T, b, L + ink, y + 14, rw[wait], kPgInk, kPgPaper); suiSDraw(T, b, L + ink, y + 25, "Clear Bag space", kPgDim, kPgPaper); }
-  else if (next >= 0) { const unsigned need = (v.total * num[next] + 3) / 4;
-    suiSDraw(T, b, L + ink, y + 3, "Next reward", kPgDim, kPgPaper); suiSDraw(T, b, L + ink, y + 14, rw[next], kPgInk, kPgPaper); snprintf(t, sizeof t, "%u more to find", need > v.count ? need - v.count : 0); suiSDraw(T, b, L + ink, y + 25, t, green, kPgPaper); }
-  else { suiSDraw(T, b, L + ink, y + 3, "Tree complete!", green, kPgPaper); suiSDraw(T, b, L + ink, y + 14, "You found every", kPgInk, kPgPaper); suiSDraw(T, b, L + ink, y + 25, "ornament.", kPgInk, kPgPaper); }
-  y += 43;
+  pgCardTitle(b, T, L, y, R, wait >= 0 ? "WAITING" : next >= 0 ? "NEXT" : "ALL FOUND", 0, 0);
+  if (wait >= 0) { fitS(L + 5, y + 15, rw[wait], kPgText); fitS(L + 5, y + 26, "Bag is full", SUI_RGB(176, 40, 24)); }
+  else if (next >= 0) { const unsigned need = (v.total * (next + 1) + 3) / 4; fitS(L + 5, y + 15, rw[next], kPgText); snprintf(t, sizeof t, "%u to go", need > v.count ? need - v.count : 0); fitS(L + 5, y + 26, t, kPgDone); }
+  else { fitS(L + 5, y + 15, "Your tree is", kPgText); fitS(L + 5, y + 26, "complete!", kPgDone); }
+  y += 42;
   static const char *const of[3] = { "Santa", "Elf", "Snowman" };
-  pgCard(b, L, y, R, y + 50); suiSDraw(T, b, L + ink, y + 3, "Outfits", kPgDim, kPgPaper);
-  for (int i = 0; i < 3; i++) { const bool have = v.outfits >> (i + 1) & 1; const int ry = y + 14 + i * 11; xtMark(b, L + ink, ry + 2, have); suiSDraw(T, b, L + ink + 11, ry, of[i], have ? kPgInk : kPgDim, kPgPaper); } }
+  pgCard(b, L, y, R, y + 48); pgCardTitle(b, T, L, y, R, "OUTFITS", 0, 0);
+  for (int i = 0; i < 3; i++) { const bool have = v.outfits >> (i + 1) & 1; const int ry = y + 14 + i * 11; xtMark(b, L + 5, ry + 2, have); fitS(L + 16, ry, of[i], have ? kPgText : kPgDim); } }

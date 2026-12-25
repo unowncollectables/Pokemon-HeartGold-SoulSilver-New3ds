@@ -176,7 +176,7 @@ static inline int blHit(int x, int y) {
   if (!gBlTopHid && x >= kBlPanX0 && x < kBlPanX1 && y >= kBlPanY0 && y < kBlPanY0 + 16) return 11; /* the tab bar (ss3ds_pgextra.h; ignored when pg_extras is off) */
   return x >= kBlPanX0 && x < kBlPanX1 && y >= kBlPanY0 + 16 - blTopCut() && y < kBlPanY1 ? 10 : -1; }
 /* run 10: 12x12 icons, 1-px dark outline, solid fills ('#' ink, '+' accent, 'o' white), drawn 1:1 (no scaling in this code) */
-static const char *const kBlIcon[14][12] = {
+static const char *const kBlIcon[13][12] = {
   { ".##########.", "#++++++++++#", "#+oooooooo+#", "#+o######o+#", "#+o#oooo#o+#", "#+o######o+#", "#+oooooooo+#", "#+o##o##oo+#", "#+oooooooo+#", "#++++++++++#", ".##########.", "............" }, /* dex */
   { "....####....", "..##++++##..", ".#++++++++#.", ".#++++++++#.", "#####oo#####", "#ooo#..#ooo#", "#ooo####ooo#", ".#oooooooo#.", ".#oooooooo#.", "..##oooo##..", "....####....", "............" }, /* ball */
   { "....####....", "...#....#...", "..#......#..", ".##########.", "#++++++++++#", "#+########+#", "#+#oooooo#+#", "#+########+#", "#++++++++++#", "#++++++++++#", ".##########.", "............" }, /* bag */
@@ -190,7 +190,6 @@ static const char *const kBlIcon[14][12] = {
   { "........#...", ".......#....", "......#.....", "############", "#ooooooooo+#", "#o###oo##o+#", "#o#+#oo##o+#", "#o###oo##o+#", "#ooooooooo+#", "############", "............", "............" }, /* radio (panel tab, run 147) */
   { "....####....", "...#oooo#...", "..#ooooo+#..", "..#oooo++#..", ".#ooooo+++#.", ".#oooo++++#.", ".#ooo+++++#.", ".#oo++++++#.", "..#++++++#..", "..##++++##..", "....####....", "............" }, /* egg (panel tab, run 147) */
   { ".##########.", "#oooooooooo#", "#o##o##o##o#", "#oooooooooo#", "#o##o##o##o#", "#oooooooooo#", "#o##o##o##o#", "#oooooooooo#", ".##########.", "..##++++##..", "...######...", "............" }, /* pc box (panel tab, mobile PC) */
-  { ".....##.....", "....#oo#....", "....#++#....", "...#+++#....", "..#++o++#...", "...#++++#...", "..#++++++#..", ".#+o+++o++#.", "..##++++###.", ".#++++o+++#.", "#+o+++++++o#", "############" }, /* tree (panel tab, Christmas 2026) */
 };
 /* run 151 (Nathan: one style everywhere): the native column's colours (ss3ds_blnative.h bnFrame): BTN / BTN_SHD buttons,
    NAVY outline, SEL green for the open / pressed state, grey frame behind */

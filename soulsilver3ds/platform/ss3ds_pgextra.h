@@ -114,26 +114,19 @@ static inline bool pxScrolls() { return (pxPane() == 1 && !pxNativeGear(1)) || p
 static inline int pxMaxScroll() { const int h = gPx.listY1 - gPx.listY0; const int m = (gPx.pane == 4 ? gPx.bagN : gPx.n) * kPxRowH - h; return m > 0 ? m : 0; }
 
 /* ---- tab bar (run 122: even-width rounded JOHTO tabs; hit rects match draw) ---- */
-enum { kPxMaxTab = 7, kPxTabGap = 3, kPxTabPad = 3 };
+enum { kPxMaxTab = 6, kPxTabGap = 3, kPxTabPad = 3 };
 static bool brCfg();
 extern "C" int P3DS_MobilePcChipOn(void);
 extern "C" void P3DS_MobilePcOnChipTap(void);
 extern "C" void P3DS_MobilePcNotePartyVisible(void);
 extern "C" int P3DS_MobilePcAnimFrame(void);
-/* tabs 5 and 6 are optional: EGGS (breed_tab), then TREE (Christmas 2026, once this save joined the event). TREE takes slot 5 when EGGS is off,
-   so the names and icons of those two slots are set together with the count. */
-static const char *kPxTabs[kPxMaxTab] = { "MAP", "PHONE", "RADIO", "PARTY", "BAG", "EGGS", "TREE" };
-static const char *kPxTabShort[kPxMaxTab] = { "MAP", "TEL", "FM", "PKM", "BAG", "EGG", "TREE" };
-static int kPxTabIcon[kPxMaxTab] = { 7, 3, 10, 1, 2, 11, 13 }; /* map, pokegear, radio, ball, bag, egg, tree: same art as the column */
-static bool xtTabOn(); /* ss3ds_xmas_ui.h */
 static inline int pxNTab() {
   int n = 5;
-  if (brCfg()) { kPxTabs[n] = "EGGS"; kPxTabShort[n] = "EGG"; kPxTabIcon[n] = 11; n++; }
-  if (xtTabOn()) { kPxTabs[n] = kPxTabShort[n] = "TREE"; kPxTabIcon[n] = 13; n++; }
+  if (brCfg()) n++;
   return n;
 }
-static inline bool pxIsBreed(int p) { return p == 5 && brCfg(); }
-static inline bool pxIsTree(int p) { return xtTabOn() && p == (brCfg() ? 6 : 5); }
+static const char *const kPxTabs[kPxMaxTab] = { "MAP", "PHONE", "RADIO", "PARTY", "BAG", "EGGS" };
+static const char *const kPxTabShort[kPxMaxTab] = { "MAP", "TEL", "FM", "PKM", "BAG", "EGG" };
 static void pxChips(const SUiText &T, int X1, int Y0, int *x0, int *x1, int *y0, int *y1) {
   /* run 142: the tabs span the whole bar in even buttons (the name has its own strip below, pxNameStrip), and use the side column's silver button look. X1 is the panel's right edge, the bar starts at kBlPanX0. */
   (void)T; const int L = kBlPanX0 + 2, R = X1 - 2, N = pxNTab();
@@ -157,6 +150,7 @@ static void pxNameStrip(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, c
   char nm[48]; pxFit(T, nm, sizeof nm, name, X1 - nx - 4);
   suiSDraw(T, b, nx, ty, nm, SUI_RGB(255, 255, 255), kBlSelO); }
 /* tab icons: same art as the column. When the bottom picture is scaled, render3ds draws these again at native size (bnTabStrip). */
+static const int kPxTabIcon[kPxMaxTab] = { 7, 3, 10, 1, 2, 11 }; /* map, pokegear, radio, ball, bag, egg */
 /* The native strip adds labels where they fit. This DS-size fallback retains the same button details. */
 static void pxBar(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, const char *name) {
   (void)X0; (void)name; int cx0[kPxMaxTab], cx1[kPxMaxTab], cy0, cy1; pxChips(T, X1, Y0, cx0, cx1, &cy0, &cy1);
@@ -546,7 +540,6 @@ static void pxBreed(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y
   }
 }
 
-#include "ss3ds_xmas_ui.h"
 /* the pane under the tab bar; false = draw the map */
 static bool pxPaneDraw(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y1) {
   const int p = pxPane(); if (!p) return false;
@@ -560,8 +553,7 @@ static bool pxPaneDraw(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, in
   if (p == 1) { pxPhone(b, T, X0, Y0, X1, Y1); if (!gPx.loggedPhone) { gPx.loggedPhone = true; PSPNativeMemLog("[PHONE] phone pane open: %d contacts%s", gPx.n, P3DS_PhReady ? "" : " (no data from the game yet: hook 0122 not in this build, or no field step yet)"); } }
   else if (p == 3 || p == 4) { if (p == 3) pxParty(b, T, X0, Y0, X1, Y1); else pxBag(b, T, X0, Y0, X1, Y1); pxLiveSheet(b, T, X0, Y0, X1, Y1);
     if (!gPx.vwLogged) { gPx.vwLogged = true; PSPNativeMemLog("[VIEW] %s pane open: %s", p == 3 ? "party" : "bag", P3DS_VwReady ? "data already here" : "waiting for hook 0167 data"); } }
-  else if (pxIsTree(p)) xtPane(b, T, X0, Y0, X1, Y1);
-  else if (pxIsBreed(p)) { pxBreed(b, T, X0, Y0, X1, Y1);
+  else if (p == 5) { pxBreed(b, T, X0, Y0, X1, Y1);
     if (!gPx.brLogged) { gPx.brLogged = true; PSPNativeMemLog("[BREED] pane open: %s", P3DS_BrReady ? "data already here" : "waiting for hook 0210 data"); } }
   else { pxRadio(b, T, X0, Y0, X1, Y1); if (!gPx.loggedRadio) { gPx.loggedRadio = true; PSPNativeMemLog("[RADIO] radio pane open: area %d, national dex %d, GB Sounds %d%s", (int)P3DS_RadSel, (int)P3DS_RadNat, (int)P3DS_RadGb, P3DS_PhReady ? "" : " (no data from the game yet: hook 0122 not in this build, or no field step yet)"); } }
   return true; }
@@ -577,9 +569,8 @@ static void pxFrame(bool touching) {
   else if (!touching) gPx.vel = 0;
   { const bool vw = gPx.pane == 3 || gPx.pane == 4; P3DS_VwOn = vw ? 1 : 0;
     if (vw) { if (!P3DS_VwReady) gPx.vwWait++; if (P3DS_VwTick != gPx.vwSeen) { gPx.vwSeen = P3DS_VwTick; BLINV; if (gPx.vwWait) { PSPNativeMemLog("[VIEW] data from the game after %d frames: %d party Pokemon", gPx.vwWait, P3DS_VwPartyN); gPx.vwWait = 0; } } } }
-  xtFrame();
   if (gPx.pane >= pxNTab()) { gPx.pane = 0; BLINV; } /* breed_tab turned off while BREED was open */
-  { const bool br = pxIsBreed(gPx.pane); P3DS_BrOn = br ? 1 : 0;
+  { const bool br = gPx.pane == 5; P3DS_BrOn = br ? 1 : 0;
     if (br) {
       if (P3DS_BrTick != gPx.brSeen) { gPx.brSeen = P3DS_BrTick; BLINV; const int *d = P3DS_BrD; const int now[8] = { d[0], d[1], d[2], d[5], d[6], d[9], d[13], d[12] };
         if (memcmp(now, gPx.brLast, sizeof now)) { memcpy(gPx.brLast, now, sizeof now); PSPNativeMemLog("[BREED] daycare %d (%d Lv%d +%d, %d Lv%d +%d), egg waiting %d, chance %d%%, masuda %d, next roll %d steps; party eggs %d%s", d[0], d[1], d[3], d[5], d[2], d[4], d[6], d[9], d[7], d[8], d[10], d[13], d[13] ? "" : " (none)");

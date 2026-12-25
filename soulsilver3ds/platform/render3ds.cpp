@@ -3224,7 +3224,7 @@ static int PresentFrame(bool){
     if(gPg.find<=0||!P3DS_DexNavCfg()||!pgFindCfg())gPg.dnOpen=0;
     const float want=gPg.dnOpen?1.f:0.f;if(dnT<want){dnT+=dt/0.22f;if(dnT>want)dnT=want;}else if(dnT>want){dnT-=dt/0.22f;if(dnT<want)dnT=want;}
     const int n=(int)(dnT*dnT*(3.f-2.f*dnT)*((kBlPanX1-2)-(kBlPanX0+2))+0.5f);if(n!=gPg.dnN){gPg.dnN=n;BLINV;}}
-  P3DS_PgWeatherOn=show&&gPg.decoded&&blMode<0&&!pxPane()&&!gPg.ov&&!gPg.achOpen&&gPg.weather&&P3DS_AmbientWeatherCfg();
+  P3DS_PgWeatherOn=show&&gPg.decoded&&blMode<0&&!pxPane()&&!gPg.ov&&!gPg.achOpen&&!gPg.xtOpen&&gPg.weather&&P3DS_AmbientWeatherCfg();
   if(P3DS_PgWeatherOn){
    static uint32_t weatherSeen;
    const uint32_t tick=P3DS_PgWeatherTick;
@@ -3255,8 +3255,9 @@ static int PresentFrame(bool){
     if(bmDown==25){blGrabTap(tYl);bmDown=-1;} /* 2026-11-25 handle strip: works the moment the pen lands */
     else if(bmDown==23&&fastTabsCfg()){pxChipTap(kSuiText,kBlPanX1,kBlPanY0,tXl);bmDown=-1;}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()){/* only a press on a chip repaints (a plain map press or drag costs nothing extra) */
-     const bool onChip=pgZoomHit(gPg,tXl,tYl)||pgWeatherHit(gPg,tXl,tYl)||pgAchBtnHit(gPg,tXl,tYl)||pgIn(tXl,tYl,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1)||pgIn(tXl,tYl,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1)||(gPg.sel>=0&&!gPg.page&&pgIn(tXl,tYl,gPg.flyX0,gPg.flyY0,gPg.flyX1,gPg.flyY1,3,3));
+     const bool onChip=pgZoomHit(gPg,tXl,tYl)||pgWeatherHit(gPg,tXl,tYl)||pgAchBtnHit(gPg,tXl,tYl)||pgIn(tXl,tYl,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1)||pgIn(tXl,tYl,gPg.xtX0,gPg.xtY0,gPg.xtX1,gPg.xtY1)||pgIn(tXl,tYl,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1)||(gPg.sel>=0&&!gPg.page&&pgIn(tXl,tYl,gPg.flyX0,gPg.flyY0,gPg.flyX1,gPg.flyY1,3,3));
      if(onChip){gPg.pressX=tXl;gPg.pressY=tYl;BLINV;}}}
+   xtFrame(gPg); /* Christmas 2026: repaint when the ornament count changes */
    if(gPg.pressX>=0&&(!tNow||tDrag||bmDown!=21)){gPg.pressX=gPg.pressY=-1;BLINV;}
    if(tNow)hLast=hit; /* run 148: where the finger is NOW; a button tap only counts if it lifts on the button it landed on */
    {/* run 128 panel_party: tapping the PARTY tab itself opens the real party in the panel (no row tap needed); leaving the party returns the panel to MAP so the next PARTY tap is a fresh tap */
@@ -3305,10 +3306,10 @@ static int PresentFrame(bool){
       2026-11-18 (pen felt sticky): 10 px with fast_tabs on, and the stroke made before the gate is kept (pxDrag holds lastY until then) */
    const int dragGate=fastTabsCfg()?10:16;
    if(tNow&&bmDown==21&&pxPane()){const int dist=abs(tXl-tX0)+abs(tYl-tY0);if(dist>dragGate){if(!tDrag){tDrag=true;PSPNativeMemLog("[BMENU] panel drag (dist %d): row tap suppressed until release without drag",dist);} }pxDrag(tXl,tYl,!bmPrev,tDrag);}
-   if(!tNow&&blMode<0&&gPg.decoded&&!pxPane()&&!gPg.achOpen&&!gPg.ov&&pgPanTick(gPg))BLINV;
+   if(!tNow&&blMode<0&&gPg.decoded&&!pxPane()&&!gPg.achOpen&&!gPg.xtOpen&&!gPg.ov&&pgPanTick(gPg))BLINV;
    if(tNow&&bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()){const int dist=abs(tXl-tX0)+abs(tYl-tY0);static int tYp,aPrev,aDrag;if(tNow&&!bmPrev){tYp=tYl;aPrev=tYl;aDrag=0;gPg.velX=gPg.velY=0;gPg.accX=gPg.accY=0;}
     if(gPg.achOpen){const int d=pgAchDragDelta(&aDrag,&aPrev,tYl,dist);if(aDrag)tDrag=true;if(d){int n=gPg.achScroll+d;if(n<0)n=0;if(gPg.achMax>0&&n>gPg.achMax)n=gPg.achMax;if(n!=gPg.achScroll){gPg.achScroll=n;BLINV;}}}
-    else{/* 2026-11-18: overview list scrolls after 8 px up/down, the map pans after 10; tXp/tYp stay at the press point until then so the first moving frame applies the whole stroke */
+    else if(!gPg.xtOpen){/* 2026-11-18: overview list scrolls after 8 px up/down, the map pans after 10; tXp/tYp stay at the press point until then so the first moving frame applies the whole stroke */
      if(!tDrag&&(gPg.ov?abs(tYl-tY0)>(fastTabsCfg()?8:16):dist>dragGate))tDrag=true;
      if(tDrag&&gPg.ov){if(tYl!=tYp){gPg.ovScroll-=tYl-tYp;BLINV;}}else if(tDrag){const float zf=gPg.zoom<2?1.f:2.f,dx=-(float)(tXl-tXp)/zf,dy=gPg.zoom<2?0.f:-(float)(tYl-tYp)/zf;if(dx!=0.f||dy!=0.f){gPg.glide=false;pgPanBy(gPg,dx,dy);BLINV;}gPg.velX=gPg.velX*0.5f+dx*0.5f;gPg.velY=gPg.velY*0.5f+dy*0.5f;}
      if(tDrag||!fastTabsCfg()){tYp=tYl;tXp=tXl;}}}
@@ -3373,8 +3374,10 @@ static int PresentFrame(bool){
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&tDrag){static int nlog;if(gPg.achScroll!=achScr0&&nlog<8){nlog++;PSPNativeMemLog("[ACH] drag scroll %d -> %d",achScr0,gPg.achScroll);}}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&!tDrag&&pgAchBtnHit(gPg,tX0,tY0)){const int h=pgAchBtnHit(gPg,tX0,tY0);const int was=gPg.achScroll,step=gPg.achPage>16?gPg.achPage:48;int n=was+(h==2?step:-step);if(n<0)n=0;if(gPg.achMax>0&&n>gPg.achMax)n=gPg.achMax;gPg.achScroll=n;BLINV;PSPNativeMemLog("[ACH] %s scroll %d -> %d",h==2?"DN":"UP",was,n);}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&!tDrag&&pgTaskHit(gPg,tX0,tY0)>=0){const int th=pgTaskHit(gPg,tX0,tY0),sc=th/8,ix=th%8;gPg.taskOpen[sc]^=(uint8_t)(1u<<ix);BLINV;static int nlog;if(nlog<8){nlog++;PSPNativeMemLog("[ACH] %s task %d name %s",sc?"weekly":"daily",ix,gPg.taskOpen[sc]>>ix&1?"opened":"closed");}}
-    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1,2,4)){gPg.achOpen=!gPg.achOpen;gPg.ov=false;gPg.sel=-1;gPg.achScroll=0;gPg.taskOpen[0]=gPg.taskOpen[1]=0;if(gPg.achOpen)P3DS_AchViewed();BLINV;PSPNativeMemLog("[ACH] list %s",gPg.achOpen?"open":"closed");}
-    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1,2,4)){gPg.achOpen=false;gPg.ov=!gPg.ov;gPg.sel=-1;gPg.ovScroll=0;BLINV;PSPNativeMemLog("[PGSTAT] overview %s",gPg.ov?"open":"closed");}
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.xtX0,gPg.xtY0,gPg.xtX1,gPg.xtY1,2,4)){gPg.xtOpen=!gPg.xtOpen;gPg.achOpen=gPg.ov=false;gPg.sel=-1;BLINV;PSPNativeMemLog("[XMAS] tree page %s",gPg.xtOpen?"open":"closed");} /* Christmas 2026 */
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1,2,4)){gPg.achOpen=!gPg.achOpen;gPg.xtOpen=false;gPg.ov=false;gPg.sel=-1;gPg.achScroll=0;gPg.taskOpen[0]=gPg.taskOpen[1]=0;if(gPg.achOpen)P3DS_AchViewed();BLINV;PSPNativeMemLog("[ACH] list %s",gPg.achOpen?"open":"closed");}
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1,2,4)){gPg.achOpen=gPg.xtOpen=false;gPg.ov=!gPg.ov;gPg.sel=-1;gPg.ovScroll=0;BLINV;PSPNativeMemLog("[PGSTAT] overview %s",gPg.ov?"open":"closed");}
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.xtOpen){} /* the tree page has nothing else to tap */
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.ov){if(!tDrag){const int l=pgOvHit(gPg,tY0);if(l>=0){gPg.ov=false;gPg.sel=l;int x,y,w,h;pgSpecRect(l,&x,&y,&w,&h);int ix0,iy0,ix1,iy1;pgInner(&ix0,&iy0,&ix1,&iy1);pgCenterOn(gPg,x*8+w*4,y*8+h*4,ix1-ix0,iy1-iy0);BLINV;
       PSPNativeMemLog("[PGSTAT] overview -> location %d '%s'",l,P3DS_PgName[l]);}}}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()){if(!tDrag){int mx,my;pgTouchMap(gPg,tX0,tY0,&mx,&my);int ix0,iy0,ix1,iy1;pgInner(&ix0,&iy0,&ix1,&iy1);
@@ -3397,7 +3400,7 @@ static int PresentFrame(bool){
       else{/* 2026-11-18 pen: a tap just beside a small town still picks it */const int lx=pgHitLoc(mx,my);int l=fastTabsCfg()?pgHitLocNear(mx,my,gPg.zoom<2?4:2):lx;if(l>=0){int sx,sy,sw,sh;pgSpecRect(l,&sx,&sy,&sw,&sh);if(l==lx?pgHiddenAt(gPg,mx,my):pgHiddenAt(gPg,sx*8+sw*4,sy*8+sh*4))l=-1;}gPg.sel=(l==gPg.sel)?-1:l;gPg.page=0;BLINV;
       PSPNativeMemLog("[PGMAP] tap map %d,%d -> location %d '%s' (%s)",mx,my,l,l>=0?P3DS_PgName[l]:"",l>=0&&pgVis(gPg,l)?"visited":"not visited");}}
      else PSPNativeMemLog("[PGMAP] map panned to x %d",gPg.viewX);}
-    else if(bmDown==7){pxSetPane(0,"MAP button");gPg.sel=-1;gPg.ov=false;gPg.glide=true;BLINV;PSPNativeMemLog("[PGMAP] MAP button: back to the player's location (INFO/WORLD/LOCAL views removed 2026-10-27)");}
+    else if(bmDown==7){pxSetPane(0,"MAP button");gPg.sel=-1;gPg.ov=gPg.xtOpen=false;gPg.glide=true;BLINV;PSPNativeMemLog("[PGMAP] MAP button: back to the player's location (INFO/WORLD/LOCAL views removed 2026-10-27)");}
     else if(bmDown==22){extern volatile int P3DS_RunToggle;
      if(P3DS_PgShoes!=1){P3DS_Toast(P3DS_PgShoes<0?"TAKE A STEP FIRST":"NO RUNNING SHOES YET");PSPNativeMemLog("[RUN] RUN button: running shoes %s",P3DS_PgShoes<0?"not known yet (no step since boot)":"not given by the game yet");}
      else{P3DS_RunToggle=!P3DS_RunToggle;P3DS_Toast(P3DS_RunToggle?"RUN ON":"RUN OFF");PSPNativeMemLog("[RUN] RUN button -> run toggle %d (shoes %d)",P3DS_RunToggle,P3DS_PgShoes);}BLINV;}

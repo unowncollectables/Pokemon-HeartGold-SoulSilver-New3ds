@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Original Christmas tree art for the Pokegear TREE tab. Everything is drawn here from scratch (no game pixels are read).
+"""Original Christmas tree art for the Pokegear tree page. Everything is drawn here from scratch (no game pixels are read).
 usage: make_tree.py [out header] [preview.png]
 Writes soulsilver3ds/platform/ss3ds_xmas_art.h: one indexed picture of the bare tree, a garland mask layer, the bauble slots."""
 import math, os, sys
