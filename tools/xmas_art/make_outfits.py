@@ -39,8 +39,8 @@ def opaque(f, x, y): return 0 <= x < 32 and 0 <= y < 32 and f[y][x] != 0
 AV = {
   # ess = the only stock colours (walk-palette roles) that may stay as KEEP pixels: black outline, skin, hair, eyes. Everything else of the stock
   # clothes and cap (jacket, trousers, cap and hat colours) is always repainted, on the head too. hair_role paints stock cap pixels that sit in the face rows.
-  'ethan': dict(walk=69, skin={8, 11}, line={3}, hair={6, 1}, keephair=set(), ess={3, 1, 4, 6, 7, 8, 10, 11}, line_role=3, hair_role=6),
-  'lyra':  dict(walk=70, skin={11, 12}, line={5, 15}, hair={10, 8}, keephair={10, 8}, ess={3, 5, 7, 8, 10, 11, 12}, line_role=5, hair_role=10),
+  'ethan': dict(walk=69, skin={8, 11}, line={3}, hair={6, 1}, keephair=set(), ess={3, 1, 4, 6, 7, 8, 10, 11}, line_role=3, hair_role=6, bike={9, 12, 13}),
+  'lyra':  dict(walk=70, skin={11, 12}, line={5, 15}, hair={10, 8}, keephair={10, 8}, ess={3, 5, 7, 8, 10, 11, 12}, line_role=5, hair_role=10, bike={1, 4}),
 }
 # (state, ethan mmodel, lyra mmodel): the states the player really appears in; story outfits (Rocket disguise) and the Pokeathlon are left alone
 STATES = [('walk', 69, 70), ('cycle', 71, 72), ('surf', 73, 74), ('hm', 75, 76), ('water', 77, 78), ('fish', 79, 80), ('gear', 85, 86),
@@ -306,6 +306,7 @@ def tidy(out):
             if px[k] == 0 and k not in ext and k // 32 <= lim: out[k // 32][k % 32] = CUR_OL[0]
     return out
 
+AV_SKIN = {8, 11, 12}
 def thin_props(f, skin, minsize=5):
     """the rod: pixels that are one pixel wide in a direction, in connected strings of at least minsize (a rod, a line), not skin"""
     def op(x, y): return 0 <= x < 32 and 0 <= y < 32 and f[y][x] != 0
@@ -335,18 +336,25 @@ def split_props(av, f, state):
     fw = [[0 if (x, y) in props else f[y][x] for x in range(32)] for y in range(32)]
     return fw, props
 
-def cut_lower(f, body_top, bot, props):
+def cut_lower(f, body_top, bot, props, frac=0.6):
     """bike: the rider's torso is redrawn, everything under it (frame, wheels, legs) is the vehicle: returns the figure without it and its first row"""
-    hem = body_top + int(0.68 * (bot - body_top))
+    hem = body_top + int(frac * (bot - body_top))
     for y in range(hem + 1, 32):
         for x in range(32):
             if f[y][x]: props[(x, y)] = (f[y][x], 'low'); f[y][x] = 0
     return hem
 
+def narrow_torso(f, props, body_top, hem, cx, hw):
+    """bike: the coat ends at the seat, no wider than the rider's torso plus a pixel; what sticks out beyond that is the bicycle (frame, handlebar, pedals)"""
+    for y in range(body_top, hem + 1):
+        for x in range(32):
+            if f[y][x] and abs(x - cx) > hw and f[y][x] not in AV_SKIN:
+                props[(x, y)] = (f[y][x], 'low'); f[y][x] = 0
+
 def put_props(av, out, slot, props):
     S = av['S']
     for (x, y), (r, kd) in props.items():
-        if r in S or r in av['ess']: out[y][x] = KEEP
+        if r in S or r in av['ess'] or (kd == 'low' and r in av['bike']): out[y][x] = KEEP
         elif kd == 'low': out[y][x] = slot['boot']
         elif kd == 'rod': out[y][x] = slot['ink']
 
@@ -361,6 +369,7 @@ def draw_suit(av, f0, frame_no, slot, kind, style, state='walk'):
     if state == 'cycle':
         hem = cut_lower(f, body_top, bot, props); bot = hem + 2
     hx0, hx1 = head_box(av, f, kind, top, face_top)
+    if state == 'cycle': narrow_torso(f, props, body_top, bot, (hx0 + hx1) // 2, (hx1 - hx0) // 2 + 2)
     out = start_out(av, f, kind, top, face_top, body_top, hx0=hx0, hx1=hx1, hair=slot['hair'], back=slot['cap_lo'])
     ol = av['line_slot']; lyra = av is AV['lyra']
     brim_y = face_top - 2
@@ -378,7 +387,7 @@ def draw_snow(av, f0, frame_no, slot, kind, state='walk'):
     ph = (frame_no - 1) % 4
     chin = chin_row(av, f, kind, top, face_top, bot); body_top = chin + 1
     if state == 'cycle':
-        hem = cut_lower(f, body_top, bot, props); bot = hem + 2
+        hem = cut_lower(f, body_top, bot, props, 0.7); bot = hem + 2
     hx0, hx1 = head_box(av, f, kind, top, face_top)
     out = start_out(av, f, kind, top, face_top, body_top, hands=False, hx0=hx0, hx1=hx1, hair=slot['hair'], back=slot['hair'])
     ol = av['line_slot']
@@ -448,7 +457,7 @@ def build_all(D, only=None):
             rfr = {n: [[(rmap[v] if rmap[v] >= 0 else 100 + v) if v else 0 for v in row] for row in fr[n]] for n in fr}
             ink = [k for k in range(16) if rmap[k] == av['line_role']][0]; av['line_slot'] = ink; CUR_OL[0] = ink
             hair = ([k for k in range(16) if rmap[k] == av['hair_role']] + [k for k in range(16) if rmap[k] in av['hair']] + [ink])[0]
-            ess_idx = {k for k in range(1, 16) if rmap[k] in av['ess']}
+            ess_idx = {k for k in range(1, 16) if rmap[k] in av['ess'] or (sname == 'cycle' and rmap[k] in av['bike'])}   # the bike keeps its grey frame and wheels
             use = {}
             for n in fr:
                 for row in rfr[n]:
