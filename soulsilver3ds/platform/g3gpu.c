@@ -1717,6 +1717,16 @@ int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN) {
         kb[i].tex = n; }
     lvDropRec();
     *sOut = med;
+    /* 2026-12-25 (Nathan, LIVE: "gray fog/border", "Edge of the screen"): how far the kept scene reaches past the DS picture's 256x192
+       (the Native wide screen shows DS x -72..327, rows -24..215), at the picture's own pose. Where it does not reach, the picture under
+       it shows (and the margins take it): few triangles on a side = that edge of the screen is the still picture, not the scene. */
+    { unsigned eL = 0, eR = 0, eT = 0, eB = 0;
+      for (unsigned i = 0; i + 2 < kvN; i += 3) { int l = 0, r = 0, t = 0, b = 0;
+          for (int k = 0; k < 3; k++) { const LV *v = LVAT(kch, i + k); if (v->w < 1e-4f) continue;
+              const float x = (v->x / v->w + 1.0f) * 128.0f, y = (1.0f - v->y / v->w) * 96.0f;
+              l |= x < 0.0f; r |= x > 256.0f; t |= y < 0.0f; b |= y > 192.0f; }
+          eL += l; eR += r; eT += t; eB += b; }
+      PSPNativeMemLog("[BATTLEBG] live: the kept scene past the DS picture's edges (the Native wide margins): %u triangles reach left, %u right, %u above, %u below (none on a side = the still picture shows there)", eL, eR, eT, eB); }
     PSPNativeMemLog("[BATTLEBG] live: camera frame kept (%u triangles in %u draws, %u of them outside the picture's view or clipped on the CPU (kept for the moving camera), %u past the room left out, %u textures %u KiB, clip scale %.4g, %u of %u vertices agree; %u frames recorded, the biggest drew %u triangles)",
                     kvN / 3, kbN, kExtra, lvOverX[s], ktexN / 2, bytes >> 10, med, agree, ns, lvFramesRec, lvTriMax);
     return (int)(kvN / 3);
