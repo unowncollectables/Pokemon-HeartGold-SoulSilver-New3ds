@@ -151,3 +151,42 @@ void P3DS_XmasSaveDone(void) {
   if (bound && Xmas_SaveDone(&S)) { PSPNativeMemLog("[XMAS] native save done: txn=%u", S.txn); persist("save done"); }
   UK();
 }
+
+/* ---- Christmas outfits: swap the avatar's texels + palette in place after the game read the mmodel member (hook 0352) ----------------------------
+   Only the member ids drawn so far; everything else, and every state not drawn yet, stays stock. Same file size and TEX0 layout, so nothing else changes. */
+#include "ss3ds_xmas_outfits.h"
+static unsigned u16le(const unsigned char *p) { return p[0] | (p[1] << 8); }
+static unsigned u32le(const unsigned char *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned)p[3] << 24); }
+static int outfitWorn(void) { return P3DS_CfgInt("xmas_outfit", 0); }
+void P3DS_XmasOutfitApply(unsigned mid, unsigned char *buf, unsigned size) {
+  static const uint8_t *fr[2][33]; static int ready;
+  const uint8_t *runs; const uint16_t *pal; int who, n, i;
+  unsigned char *t = 0, *dict, *names, *ent;
+  unsigned texoff, tdo, palinfo, pdo, cnt, p, dsz;
+  if (mid != 69 && mid != 70) return;
+  if (!outfitWorn()) return;
+  who = mid == 70;
+  runs = who ? kXoSanta_lyra : kXoSanta_ethan; pal = who ? kXoSantaPal_lyra : kXoSantaPal_ethan;
+  if (!ready) { /* index the frames once: 1024 pixels each */
+    for (int w = 0; w < 2; w++) { const uint8_t *r = w ? kXoSanta_lyra : kXoSanta_ethan; for (int f = 1; f <= 32; f++) { fr[w][f] = r; int px = 0; while (px < 1024) { px += r[0]; r += 2; } } }
+    ready = 1;
+  }
+  for (i = 0; i + 4 < (int)size; i++) if (buf[i] == 'T' && buf[i + 1] == 'E' && buf[i + 2] == 'X' && buf[i + 3] == '0') { t = buf + i; break; }
+  if (!t) return;
+  texoff = u16le(t + 0x0E); tdo = u32le(t + 0x14); palinfo = u16le(t + 0x34); pdo = u32le(t + 0x38);
+  /* palette: slot 0 of the palette dictionary */
+  cnt = t[palinfo + 1]; p = palinfo + 4 + 8 + 4 * cnt; dsz = u16le(t + p); p += 4;
+  { unsigned po = u16le(t + p) * 8; for (i = 0; i < 16; i++) { t[pdo + po + 2 * i] = pal[i] & 255; t[pdo + po + 2 * i + 1] = pal[i] >> 8; } }
+  cnt = t[texoff + 1]; p = texoff + 4 + 8 + 4 * cnt; dsz = u16le(t + p); p += 4;
+  dict = t + p; names = dict + cnt * dsz;
+  for (n = 0; n < (int)cnt; n++) {
+    const char *nm = (const char *)names + n * 16; int fno = 0, k;
+    for (k = 0; nm[k] && k < 16; k++) if (nm[k] == '.') { fno = 0; for (k++; nm[k] >= '0' && nm[k] <= '9'; k++) fno = fno * 10 + nm[k] - '0'; break; }
+    if (fno < 1 || fno > 32) continue;
+    ent = dict + n * dsz;
+    { unsigned char *tex = t + tdo + u16le(ent) * 8; const uint8_t *r = fr[who][fno]; int px = 0;
+      while (px < 1024) { int len = r[0], v = r[1]; r += 2;
+        for (; len > 0; len--, px++) { if (v != kXoKeep) { unsigned char *b = tex + (px >> 5) * 16 + ((px & 31) >> 1); if (px & 1) *b = (*b & 0x0F) | (v << 4); else *b = (*b & 0xF0) | v; } } } }
+  }
+  PSPNativeMemLog("[XMAS] outfit applied to mmodel %u", mid);
+}
