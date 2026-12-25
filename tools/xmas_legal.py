@@ -59,6 +59,6 @@ for n, (sp, moves, label) in GIFTS.items():
         if m in lv: srcs.append('level %d' % lv[m])
         t = tm_ok(sp, m)
         if t: srcs.append('TM/HM')
-        print('  move %3d: %s' % (m, ', '.join(srcs) or 'NO KNOWN GEN IV SOURCE (tutor not checked)'))
+        print('  move %3d: %s' % (m, ', '.join(srcs) or 'NO KNOWN GEN IV SOURCE (tutor table not read by this tool, use tools/xmas_pkhex)'))
         if not srcs: ok = False
 sys.exit(0 if ok else 3)

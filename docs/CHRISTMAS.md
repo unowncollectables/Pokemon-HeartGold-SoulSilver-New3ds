@@ -32,6 +32,12 @@ Spec: the approved implementation brief (not in the repo). Branch `claude/projec
 | shiny Eevee (Timid, Adaptability) | Wish, Yawn = egg moves; Baton Pass = level 36; Return = TM | all sourced |
 Delibird/Eevee are level 36, Stantler 38, all hatched at level 1 in Goldenrod (Met Level 1), Poke Ball, true OT, friendship 220. Held item is set directly. A Gen IV PID is searched so nature, ability slot and (Eevee) shininess come out of the player's real TID/SID. **Not yet checked:** a real PKHeX pass, and that a father with the three Delibird egg moves exists in one legal moveset (4 move slots: yes, 3 + 1 spare).
 
+### Correction, 2026-12-25 (PKHeX.Core 26.12.2, `tools/xmas_pkhex`)
+- **Sucker Punch is legal on Stantler**: it is an HGSS move tutor move. `xmas_legal.py` never read the tutor table, so "no source found" was wrong. The brief's set (Megahorn, Return, Earthquake, Sucker Punch, level 36) passes PKHeX. The hook must go back to it.
+- **Met Level must be 0** for a Gen IV hatched egg. Hook 0348 v2 writes 1 and PKHeX rejects that, so its gifts are NOT legal yet.
+- With Met Level 0, model records of all three gifts (shiny Eevee included) are legal, encounter type egg. These are model records with the hook's field values, not records made by the game: still run `dotnet run -- <test save>` on a real one.
+- A corrupt sidecar with no backup used to look like a fresh save (a second gift was possible). It now closes the gift instead.
+
 ## Honest design change from the brief
 The brief asks for a Goldenrod holiday attendant NPC with the full choice dialog. Hook 0348 spawns a temporary native NPC (no ROM script is edited) and runs a DialogBox task: Left/Right looks at the gifts, a reveal, A to take or B to choose again. Nothing is journaled before the final A. The Santa outfit unlock is recorded in the sidecar at commit but **no outfit art exists yet**, so the dialog does not promise it.
 

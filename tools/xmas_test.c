@@ -32,7 +32,9 @@ int main(void) {
   CK(Xmas_Save(&s, d2)); CK(Xmas_Load(&t, d2, 0xA1) && !memcmp(&s, &t, sizeof s));
   CK(!Xmas_Load(&t, d2, 0xB2) && t.txn == 0 && t.binding == 0xB2);           /* G11: a different save inherits nothing */
   { char p[300]; FILE *f; sprintf(p, "%sxmas_000000a1.bin", d2); f = fopen(p, "r+b"); fseek(f, 20, SEEK_SET); fputc(0x7F, f); fclose(f); }
-  CK(Xmas_Load(&t, d2, 0xA1) == 0);                                           /* G14: single bad file, no .bak yet -> fresh, no crash */
+  CK(Xmas_Load(&t, d2, 0xA1) == -1 && t.txn == XMAS_TXN_AMBIGUOUS);            /* G14: bad file, no .bak -> closed, never a second gift */
+  CK(!Xmas_GiftMayGrant(&t) && !Xmas_GiftBegin(&t, 2026, 12, 25, XMAS_GIFT_EEVEE, 1, 2));
+  { unsigned k; for (k = 0; k < 4; k++) CK(Xmas_Collect(&t, k, 4)); CK(!Xmas_NextReward(&t, &m)); CK(t.outfitsUnlocked == 15); }
   CK(Xmas_Save(&s, d2)); s.seq++; CK(Xmas_Save(&s, d2));                      /* second write makes .bak from the valid first file */
   { char p[300]; FILE *f; sprintf(p, "%sxmas_000000a1.bin", d2); f = fopen(p, "wb"); fwrite("junk", 1, 4, f); fclose(f); }
   CK(Xmas_Load(&t, d2, 0xA1) == 1 && t.txn == XMAS_TXN_COMMITTED);            /* corrupt main -> last good .bak */
