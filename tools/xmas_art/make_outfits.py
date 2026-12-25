@@ -56,18 +56,26 @@ NAMES = ['cap_hi', 'cap', 'cap_lo', 'trim', 'trim_lo', 'belt', 'gold', 'boot', '
 
 def role_map(cols, ref): return [ref.index(c) if c in ref else -1 for c in cols]
 
-def build_palette(av, cols, rmap, oc):
+PRIO = ['cap', 'cap_lo', 'trim', 'belt', 'boot', 'cap_hi', 'gold', 'trim_lo', 'boot_hi']
+ALIAS = {'cap_hi': 'cap', 'trim_lo': 'trim', 'boot_hi': 'boot', 'gold': 'belt', 'cap_lo': 'cap', 'belt': 'cap_lo', 'boot': 'cap_lo', 'trim': 'cap_hi', 'cap': 'cap_lo'}
+def build_palette(av, cols, rmap, oc, needed):
+    """Every stock colour a KEEP pixel uses (face, hair, hands, props) keeps its slot; the outfit colours take what is left, a coat shade is dropped before a face colour."""
     pal = [None] * 16
-    for k in range(16):
-        if k == 0 or rmap[k] in av['keep_roles']: pal[k] = cols[k]
+    pal[0] = cols[0]
+    for k in needed: pal[k] = cols[k]
     free = [k for k in range(16) if pal[k] is None]
-    assert len(free) >= len(NAMES), (len(free), len(NAMES))
     slot = {}
-    for n, k in zip(NAMES, free):
+    for n, k in zip(PRIO, free):
         pal[k] = c555(*oc[n]); slot[n] = k
-    sk = [k for k in range(16) if pal[k] is not None and k not in free and rmap[k] in av['skin']]
+    for n in PRIO:
+        if n not in slot:
+            m = ALIAS[n]; guard = 0
+            while m not in slot and guard < 9: m = ALIAS[m]; guard += 1
+            slot[n] = slot[m] if m in slot else min(needed) if needed else 1
+    if len(free) < len(PRIO): print('  palette tight: %d free slots (%d colours kept)' % (len(free), len(needed)))
+    for k in free[len(PRIO):]: pal[k] = c555(*oc['cap'])
+    sk = [k for k in sorted(needed) if rmap[k] in av['skin']]
     if sk: slot['skin'] = sk[0]
-    for k in free[len(NAMES):]: pal[k] = c555(*oc['cap'])
     return pal, slot
 
 def kind_of(av, f, top):
@@ -108,7 +116,7 @@ def chin_row(av, f, kind, top, face_top, bot):
     while y + 1 <= bot - 4 and sum(1 for x in range(32) if f[y + 1][x] in av['skin']) >= 2 and y < face_top + 9: y += 1
     return y
 
-def start_out(av, f, kind, top, face_top, body_top, hands=True, mount=False):
+def start_out(av, f, kind, top, face_top, body_top, hands=True, mount=False, hatfill=None):
     """Our own sprite starts EMPTY. Only the face, the fringe, the pigtails and the hands come from the stock frame (KEEP); everything else is drawn."""
     out = [[0] * 32 for _ in range(32)]
     for y in range(32):
@@ -116,7 +124,9 @@ def start_out(av, f, kind, top, face_top, body_top, hands=True, mount=False):
             v = f[y][x]
             if not v: continue
             if v in av['keephair'] and y < body_top + 3: out[y][x] = KEEP
-            elif y >= face_top - 1 and y < body_top and v in av['keep_roles']: out[y][x] = KEEP
+            elif y >= face_top - 1 and y < body_top:                                   # every stock head pixel the cap does not cover, whatever its colour
+                out[y][x] = hatfill if (v in av.get('hatroles', ()) and hatfill is not None) else KEEP   # (stock HAT colours are not head: they become cap)
+            elif y >= body_top and v == 99: out[y][x] = KEEP                          # props whose colours the walk set does not have (Pokegear, rod, can, bike)
             elif hands and y >= body_top and v in av['skin']: out[y][x] = KEEP          # hands
             elif mount and y >= body_top and v in av['keep_roles']: out[y][x] = KEEP   # bike frame, wheels, board, rod: the vehicle stays
     return out
@@ -260,11 +270,24 @@ def paint_body(av, f, out, slot, kind, style, ph, body_top, bot, lyra):
             put(out, tx, bot, slot['boot'])
             put(out, tx + (-1 if kind == 2 else 1), bot, ol)
 
+CUR_OL = [1]
 def tidy(out):
     """drop KEEP pixels that touch nothing (stray stock pixels far from the drawn sprite)"""
     for y in range(32):
         for x in range(32):
             if out[y][x] == KEEP and not any(0 <= x + dx < 32 and 0 <= y + dy < 32 and out[y + dy][x + dx] != 0 for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy): out[y][x] = 0
+    # clear pixels enclosed by the figure in the head rows would show the ground through the trainer: close them with the outline colour
+    px = [v for row in out for v in row]
+    ext = set(); st = [k for k in range(1024) if px[k] == 0 and (k % 32 in (0, 31) or k // 32 in (0, 31))]
+    while st:
+        k = st.pop()
+        if k in ext: continue
+        ext.add(k); st += [m for m, ok in ((k - 1, k % 32), (k + 1, k % 32 < 31), (k - 32, k > 31), (k + 32, k < 992)) if ok and px[m] == 0 and m not in ext]
+    ys = [k // 32 for k in range(1024) if px[k]]
+    if ys:
+        lim = min(ys) + (max(ys) - min(ys)) * 0.6
+        for k in range(1024):
+            if px[k] == 0 and k not in ext and k // 32 <= lim: out[k // 32][k % 32] = CUR_OL[0]
     return out
 
 def paint_mount(av, f, out, slot, kind, style, body_top, bot):
@@ -290,7 +313,7 @@ def draw_suit(av, f, frame_no, slot, kind, style, mount=False):
     ph = (frame_no - 1) % 4
     chin = chin_row(av, f, kind, top, face_top, bot)
     body_top = chin + 1
-    out = start_out(av, f, kind, top, face_top, body_top, mount=mount)
+    out = start_out(av, f, kind, top, face_top, body_top, mount=mount, hatfill=slot['cap_lo'] if style != 'snow' else None)
     ol = av['line_slot']; lyra = av is AV['lyra']
     hx0, hx1 = head_box(av, f, kind, top, face_top)
     brim_y = face_top - 2
@@ -305,7 +328,7 @@ def draw_snow(av, f, frame_no, slot, kind, mount=False):
     top, bot, hasface, face_top, hatpix = head_info(av, f, kind)
     ph = (frame_no - 1) % 4
     chin = chin_row(av, f, kind, top, face_top, bot); body_top = chin + 1
-    out = start_out(av, f, kind, top, face_top, body_top, hands=False, mount=mount)
+    out = start_out(av, f, kind, top, face_top, body_top, hands=False, mount=mount, hatfill=slot['cap'])
     ol = av['line_slot']
     hx0, hx1 = head_box(av, f, kind, top, face_top)
     hcx = (hx0 + hx1) // 2
@@ -372,9 +395,20 @@ def build_all(D):
             cols, fr = load(D, mid)
             rmap = role_map(cols, refcols)
             rfr = {n: [[(rmap[v] if rmap[v] >= 0 else 99) if v else 0 for v in row] for row in fr[n]] for n in fr}
-            for style, oc in OUTFITS.items():
-                pal, slot = build_palette(av, cols, rmap, oc)
-                av['line_slot'] = [k for k in range(16) if rmap[k] == av['line_role']][0]
+            av['line_slot'] = [k for k in range(16) if rmap[k] == av['line_role']][0]; CUR_OL[0] = av['line_slot']
+            mount = sname in ('cycle', 'surf', 'water', 'fish')
+            crown, facec = set(), set()
+            for n in fr:
+                f = rfr[n]; top = [y for y in range(32) if any(f[y])][0]; kd = kind_of(av, f, top)
+                _t, _b, _hf, ft, _h = head_info(av, f, kd)
+                for y in range(32):
+                    for x in range(32):
+                        v = f[y][x]
+                        if not v: continue
+                        if y < ft - 1: crown.add(v)
+                        elif y < ft + 9 and (v in av['skin'] or any(0 <= x + dx < 32 and 0 <= y + dy < 32 and f[y + dy][x + dx] in av['skin'] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))): facec.add(v)
+            av['hatroles'] = crown - facec - set(av['hair']) - set(av['line']) - set(av['skin']) - set(av['keephair'])
+            def draw_all(style, slot):
                 frames = {}; canon = {}
                 for n in sorted(fr):
                     key = tuple(tuple(r) for r in fr[n])
@@ -383,8 +417,29 @@ def build_all(D):
                     f = rfr[n]
                     top = [y for y in range(32) if any(f[y])][0]
                     kind = kind_of(av, f, top)
-                    mount = sname in ('cycle', 'surf', 'water', 'fish')
                     frames[n] = draw_snow(av, f, n, slot, kind, mount) if style == 'snow' else draw_suit(av, f, n, slot, kind, style, mount)
+                return frames
+            class Dummy(dict):
+                def __missing__(self, k): return 1
+            for style, oc in OUTFITS.items():
+                dry = draw_all(style, Dummy())
+                needed = {av['line_slot']}
+                for n, fo in dry.items():
+                    for y in range(32):
+                        for x in range(32):
+                            if fo[y][x] == KEEP:
+                                src = [m for m in fr if frames_same(dry, m, n)] if False else None
+                # KEEP pixels read their colour index from the stock frame they were drawn from (equal stock frames share one drawing)
+                for n in sorted(fr):
+                    key = tuple(tuple(r) for r in fr[n])
+                for n in fr:
+                    fo = dry[n]
+                    for y in range(32):
+                        for x in range(32):
+                            if fo[y][x] == KEEP: needed.add(fr[n][y][x])
+                needed.discard(0)
+                pal, slot = build_palette(av, cols, rmap, oc, needed)
+                frames = draw_all(style, slot)
                 res[(style, who)].append((sname, mid, cols, fr, pal, frames))
     return res
 
@@ -412,6 +467,26 @@ def main():
     D, outh = sys.argv[1], sys.argv[2]
     prev = sys.argv[3] if len(sys.argv) > 3 else None
     res = build_all(D)
+    def head_holes(frames):
+        """enclosed clear pixels in the head rows (the ground would show through the trainer); same rule as tools/xmas_outfit_check.py"""
+        worst = 0
+        for n, fo in frames.items():
+            px = [v for row in fo for v in row]
+            out = set(); st = [k for k in range(1024) if px[k] == 0 and (k % 32 in (0, 31) or k // 32 in (0, 31))]
+            while st:
+                k = st.pop()
+                if k in out: continue
+                out.add(k); st += [m for m, ok in ((k - 1, k % 32), (k + 1, k % 32 < 31), (k - 32, k > 31), (k + 32, k < 992)) if ok and px[m] == 0 and m not in out]
+            ys = [k // 32 for k in range(1024) if px[k]]; lim = min(ys) + (max(ys) - min(ys)) * 0.6
+            worst = max(worst, sum(1 for k in range(1024) if px[k] == 0 and k not in out and k // 32 <= lim))
+        return worst
+    for key in list(res):
+        keep = []
+        for it in res[key]:
+            h = head_holes(it[5])
+            if h >= 2: print('  left STOCK (head holes %d px): %s_%s_%s' % (h, key[0], key[1], it[0]))
+            else: keep.append(it)
+        res[key] = keep
     if prev: preview(res, prev, 1); preview(res, prev, 6)
     with open(outh, 'w') as h:
         h.write('/* generated by tools/xmas_art/make_outfits.py: original pixels. KEEP (16) = leave the stock pixel. Do not edit by hand. */\n#pragma once\n#include <stdint.h>\n')
