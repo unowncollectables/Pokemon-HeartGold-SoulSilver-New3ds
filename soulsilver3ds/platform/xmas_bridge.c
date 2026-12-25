@@ -15,7 +15,8 @@ static XmasState S;
 static int bound;                              /* S belongs to the save the game thread bound */
 static int grantedBoot;                        /* the gift is in RAM this run: never offered again until the save is bound anew */
 static unsigned bindOt;                        /* TID | SID << 16, only to tell another trainer apart; never logged */
-static volatile unsigned txnCount, grantMark;  /* native save transactions seen / their count when the gift was granted */
+static int rewardRam;                          /* a milestone item is in the Bag in RAM, not yet in a finished save */
+static volatile unsigned txnCount, grantMark, rewardMark;  /* native save transactions seen / their count when the gift was granted */
 #define LK() do { if (!lkInit) { LightLock_Init(&lk); lkInit = 1; } LightLock_Lock(&lk); } while (0)
 #define UK() LightLock_Unlock(&lk)
 
@@ -88,10 +89,38 @@ void P3DS_XmasGranted(void) {
 }
 /* hook 0119 (game thread): one native save transaction finished */
 void P3DS_XmasNoteSave(void) { txnCount++; }
+/* ---- ornaments (hook 0349): n = the manifest size the game side compiled in ---- */
+int P3DS_XmasEnrolled(void) { int r; LK(); r = bound && S.enrolled && S.txn != XMAS_TXN_AMBIGUOUS && P3DS_XmasCfg(); UK(); return r; }
+int P3DS_XmasCollected(unsigned id) { int r; LK(); r = bound && id < XMAS_MAX_ORN && (S.orn[id >> 3] & (1u << (id & 7))); UK(); return r; }
+/* 1 = newly collected (durable now: the bit is on the SD card before the object goes away) */
+int P3DS_XmasCollect(unsigned id, unsigned n) {
+  int r = 0;
+  LK();
+  if (bound && Xmas_Collect(&S, id, n)) { r = 1; persist("ornament"); PSPNativeMemLog("[XMAS] ornament %u/%u", Xmas_Count(&S, n), n); }
+  UK();
+  return r;
+}
+unsigned P3DS_XmasCount(unsigned n) { unsigned r; LK(); r = bound ? Xmas_Count(&S, n) : 0; UK(); return r; }
+/* kind 0 = PP Max x1 (25%), 1 = Rare Candy x5 (75%); 1 = one is earned and unpaid */
+int P3DS_XmasRewardPending(int *kind) {
+  int ms = 0, r;
+  LK();
+  r = bound && Xmas_NextReward(&S, &ms);
+  if (r) *kind = ms == 0 ? 0 : 1;
+  UK();
+  return r;
+}
+void P3DS_XmasRewardGranted(int kind) {
+  LK();
+  if (Xmas_RewardGranted(&S, kind == 0 ? 0 : 2)) { rewardRam = 1; rewardMark = txnCount; }
+  UK();
+}
 /* main3ds.c, 2 s after the last transaction: a save that began after the grant has finished -> PENDING becomes COMMITTED */
 void P3DS_XmasSaveDone(void) {
   LK();
   if (bound && S.txn == XMAS_TXN_PENDING && !(grantedBoot && txnCount != grantMark)) { UK(); return; } /* only a save that began after THIS run's grant commits it (reconcile handles the rest) */
+  if (rewardRam && txnCount == rewardMark) { UK(); return; } /* a milestone item is only PAID by a save that began after it was handed over */
+  rewardRam = 0;
   if (bound && Xmas_SaveDone(&S)) { PSPNativeMemLog("[XMAS] native save done: txn=%u", S.txn); persist("save done"); }
   UK();
 }
