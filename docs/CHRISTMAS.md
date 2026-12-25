@@ -59,19 +59,19 @@ Labels: HOST = compiled / checked on the build PC, NOT RUN = never executed in a
 | Native 2D list menu for the choice, native Yes/No to confirm, 2-line reveal pages with ability | HOST build links, NOT RUN. No Pokemon sprite in the reveal yet |
 | Attendant stays after the claim and shows ornament progress | HOST, NOT RUN |
 | Settings row CHRISTMAS (key xmas, PLAY tab). Appended last; every MENU_N-k in render3ds.cpp moved up by one | HOST build links, NOT RUN |
-| Ornament hook 0349: 72 outdoor locations (tools/xmas_manifest.py, from the real map headers + zone event data), pickup, sidecar bit, PP Max 25% / Rare Candy x5 75% | HOST, NOT RUN. Placeholder sprite (SPRITE_MONSTARBALL) |
+| Ornament hook 0349: 66 outdoor locations (tools/xmas_manifest.py, from the real map headers + zone event data), pickup, sidecar bit, PP Max 25% / Rare Candy x5 75% | HOST, NOT RUN. Placeholder sprite (SPRITE_MONSTARBALL) |
 | Review point 1 (previous map's ornament object credited to the new map): REAL, fixed by removing any 0xF2 object when the map id changes | HOST, NOT RUN |
 | Review point 2 (save serializes map objects): REAL. `FieldSystem_SyncMapObjectsToSaveEx` copies every active object into the 64 save slots. Hook 0350 skips 0xF1/0xF2 | HOST, NOT RUN. Not yet checked against a real .sav |
 | Review point 3 (3-line messages): REAL, split into pages | HOST |
 | Review points 4, 5, 7 (sprite in the reveal, flood-fill reachability with height/surf, original ornament sprite) | NOT DONE |
-| Review point 6 (manifest scope): current rule = every route and town whose map header is MAP_TYPE_ROUTE/CITY_TOWN, one canonical map per location, minus Battle Frontier, Safari, Pal Park, Sinjoh, Pokeathlon Dome, Bellchime, ports, secondary copies. Route 23 has no map header in this ROM (the road to the League is MAP_ROUTE_22/INDIGO_PLATEAU). N=72 is NOT final | open |
+| Review point 6 (manifest scope): current rule = every route and town whose map header is MAP_TYPE_ROUTE/CITY_TOWN, one canonical map per location, minus Battle Frontier, Safari, Pal Park, Sinjoh, Pokeathlon Dome, Bellchime, ports, secondary copies. Route 23 has no map header in this ROM (the road to the League is MAP_ROUTE_22/INDIGO_PLATEAU). N is FROZEN at 66 by the full Azahar sweep (table below); the 6 maps without a tile were removed | done |
 | Azahar run, PKHeX on real test saves, Pokegear tree page, summary background/badge, Santa/Elf/Snowman sprites, Goldenrod decorations | NOT DONE |
 
 Azahar: a portable copy is staged in `E:\tmp\xmas-az` (own `user` dir, ROM and a COPY of an old save; the owner's live files untouched). Computer-use approval to drive it timed out, so no gift was run.
 
 ## Pokegear tree page and ornament art (2026-12-25, cloud)
 - `platform/ss3ds_xmas_ui.h`: a page of the MAP panel, like PROGRESS and the overview. A small tree chip sits left of the achievements folder, only once the save joined the event. The tab row is unchanged from main (a seventh tab would have lost its labels). Same green band, cards, card titles, bar and Sharp text as the rest of the panel. Count, percent, next or waiting reward, outfits; tree fills with 24 baubles by count, small lights at 25%, garland at 50%, presents at 75%, gold star only at 100%. No places are ever named. `P3DS_XmasViewGet` never waits for the SD card.
-- Checked: `tools/xmas_ui_preview.cpp` (host) at 0, 1, 17, 18, 36, 54, 71, 72; every string on the page is taken by the sharp text layer. Stand-in font unless the game font file is passed. **NOT compiled for ARM, NOT run in Azahar or on a 3DS.** Opening the page is by touch; not checked against the brief's button requirement.
+- Checked: `tools/xmas_ui_preview.cpp` (host) at 0, 1, 16, 17, 32, 33, 49, 50, 65, 66 (N=66, the steps of the milestones); every string on the page is taken by the sharp text layer. Stand-in font unless the game font file is passed. **NOT compiled for ARM, NOT run in Azahar or on a 3DS.** Opening the page is by touch; not checked against the brief's button requirement.
 - Tree picture: `tools/xmas_art/make_tree.py`. Field ornament: `tools/xmas_art/make_ornament.py` -> `xmas_ornament.inc` (32x32, 4bpp, 3 palettes). **Not wired into hook 0349 yet**: it still shows the item ball.
 
 ## Status 2026-12-25 evening (what was really run; supersedes the two older status tables above)
@@ -86,7 +86,7 @@ Labels: EMU = headless Azahar 2126.2 on a COPY of an old save (test VM clock set
 | Friend Ball | PKHeX: Friend Ball x1 in the Balls pocket after the gift, none before |
 | First PKHeX pass found a real bug: IVs drawn from the PID's generator ("PID+ correlation", illegal). Fixed in hook 0348 (IVs from the other generator) | fixed, re-verified by the passes above |
 | Saved object block (64 slots) has no ids 0xF1/0xF2 (hook 0350) | checked in the `.sav` of every run above (gifts 1-3, kill, full party) |
-| Ornament hunt: Route 29 ornament visible, A picks it up ("You found a Christmas ornament! 1 / 72"), object gone; save; relaunch: 1 / 72 holds, ornament does not return | EMU passed |
+| Ornament hunt: Route 29 ornament visible, A picks it up ("You found a Christmas ornament! 1 / 66"), object gone; save; relaunch: 1 / 66 holds, ornament does not return | EMU passed |
 | Cherrygrove ornament placed and drawn at its tile | EMU: placed/drawn only; pick-up not run there; Route 29 -> Cherrygrove walk NOT run |
 | Tree page (MAP panel chip), closed again, achievements folder and "..." (Progress) chips | EMU: bottom-screen captures. Sharp-text check with the ROM font over every state NOT run |
 | Reward milestones (PP Max 25%, Rare Candy x5 75%) | NOT run (needs 18 / 54 ornaments) |
@@ -160,3 +160,92 @@ Everything is 32x32 / 16 colours / one palette, so an outfit = a new 16-colour p
 Outfit states the event needs at minimum: walk/run, cycling, surfing, and the HM / fishing / Pokegear / save / heal / ladder / water poses, for Ethan and Lyra, for Elf and Snowman (Santa unlock too if kept): 15 states x 2 avatars x 3 outfits.
 
 Where the port can swap the texture: `ReadMModelFromNarcInternal(manager, memberIdx, atHead)` in `src/field/overlay_01_021F8D80.c` reads the whole member into a heap buffer with `NARC_ReadWholeMember`. A hook right after that call can, when `memberIdx` is one of the avatar mmodel ids above and an outfit is worn, overwrite the texel bytes and the palette **in place** (same size, same TEX0 layout, so nothing else changes). Offsets inside the file, walk set: texel data starts at file offset 1032 (Ethan and Lyra walk, 12288 bytes) and the palette is the last 32 bytes (offset 13320); cycling Ethan texel data at 808, palette 12072; cycling Lyra texel data at 808, palette 11048. Per-frame texel offsets come from the TEX0 texture dictionary (offset field x 8). Not yet implemented; the outfit pictures are still to be drawn.
+
+## Ornament count decided by the game (full sweep, EMU = headless Azahar on a save copy, 2026-12-25)
+Config `xmas_sweep=1` (default 0) makes the game itself walk through every manifest map: it warps to a real entrance (the destination tile of a door, gate or cave warp elsewhere in the game), lets the runtime flood fill place the ornament, logs the result and goes on to the next map. When no tile is found from an entrance it tries the next entrance of that map (up to 4). A tile is only ever land by construction (behaviour 0, no collision), so none of them needs Surf. Run: **EMU**, 72 candidate maps. 6 of them had no tile from any entrance and were REMOVED from the manifest, so the 100% Snowman reward can never be blocked by an unreachable ornament:
+
+| removed | why (from the game's own log: free tiles within 8 of each entrance by tile behaviour) |
+|---|---|
+| Cianwood | only beach/water-type tile behaviours (33, 21, 23) near all 4 entrances; no behaviour-0 tile passes the 3-open-sides test |
+| Route 41, Route 20, Route 21 | sea routes: water behaviours only |
+| Route 17 | Cycling Road: slope behaviour (113) only |
+| Route 27 | no tile from the west entrance, and none from a start 14 tiles from the seed (a second Azahar run) |
+
+**N is frozen at 66 (32 Johto, 34 Kanto).** Milestones for N = 66 follow `Xmas_MilestoneCount`: 25% at 17, 50% at 33, 75% at 50, 100% at 66. Every "72" in docs and tools was changed to 66. Placements, all 72 candidates (the 6 removed ones are marked; maps are listed by map-header id; Route 29 was already collected in the test save and is shown by the 25% milestone run):
+
+| map id | entrance x,z | entrance kind | ornament tile | distance from entrance (|dx|+|dz|) | seed | entrances tried |
+|---|---|---|---|---|---|---|
+| 33 | - | Route 29: already collected in the test save, placement shown by the 25% run | 619,407 | - | 619,407 | - |
+| 34 | 568,294 | door/gate | 560,303 | 17 | 555,319 | 1 |
+| 35 | 518,269 | door/gate | 528,270 | 11 | 528,270 | 1 |
+| 36 | 462,430 | door/gate | 461,432 | 3 | 460,432 | 2 |
+| 37 | 467,461 | door/gate | 472,476 | 20 | 472,476 | 1 |
+| 38 | 372,449 | door/gate | 378,419 | 36 | 381,417 | 1 |
+| 39 | 358,316 | door/gate | 361,288 | 31 | 357,278 | 1 |
+| 40 | 374,237 | door/gate | 391,248 | 28 | 391,243 | 1 |
+| 41 | 401,204 | seed used | 402,204 | 1 | 401,204 | 1 |
+| 42 | 351,166 | door/gate | 320,176 | 41 | 291,175 | 1 |
+| 43 | 265,164 | door/gate | 259,176 | 18 | 259,176 | 1 |
+| 44 | 422,175 | door/gate | 441,175 | 19 | 480,182 | 1 |
+| 45 | 524,156 | door/gate | 531,142 | 21 | 530,106 | 1 |
+| 46 | 633,169 | door/gate | 619,171 | 16 | 613,171 | 1 |
+| 47 | 650,198 | door/gate | 649,210 | 13 | 649,289 | 1 |
+| 48 | 626,380 | door/gate | 625,366 | 15 | 617,333 | 1 |
+| 60 | 684,393 | door/gate | 693,393 | 9 | 703,386 | 1 |
+| 67 | 564,391 | door/gate | 544,393 | 22 | 522,388 | 1 |
+| 73 | 511,269 | door/gate | 481,241 | 58 | 481,241 | 1 |
+| 74 | 392,462 | door/gate | 415,469 | 30 | 421,469 | 1 |
+| 75 | - | - | NO TILE (removed) | - | - | 4 |
+| 76 | 358,325 | door/gate | 371,335 | 23 | 371,335 | 1 |
+| 77 | 269,238 | door/gate | 281,254 | 28 | 309,256 | 1 |
+| 78 | 376,149 | door/gate | 406,163 | 44 | 406,163 | 1 |
+| 87 | 524,165 | door/gate | 523,186 | 22 | 523,186 | 1 |
+| 88 | 497,42 | door/gate | 499,46 | 6 | 547,79 | 1 |
+| 89 | 697,144 | door/gate | 694,159 | 18 | 696,159 | 1 |
+| 90 | 811,260 | door/gate | 813,261 | 3 | 827,263 | 1 |
+| 94 | 237,266 | door/gate | 239,274 | 10 | 239,307 | 1 |
+| 95 | - | - | NO TILE (removed) | - | - | 4 |
+| 96 | 40,86 | door/gate | 48,65 | 29 | 1,19 | 1 |
+| 113 | 430,261 | door/gate | 424,278 | 23 | 424,278 | 1 |
+| 151 | 149,384 | door/gate | 129,389 | 25 | 112,395 | 1 |
+| 152 | 101,345 | seed used | 102,345 | 1 | 101,345 | 1 |
+| 9 | 1036,288 | door/gate | 1039,298 | 13 | 1039,309 | 1 |
+| 10 | 1034,192 | door/gate | 1041,212 | 27 | 1041,212 | 1 |
+| 11 | 1172,102 | door/gate | 1152,120 | 38 | 1100,116 | 1 |
+| 12 | 1195,112 | door/gate | 1215,118 | 26 | 1251,123 | 1 |
+| 13 | 1300,189 | door/gate | 1306,188 | 7 | 1306,188 | 1 |
+| 14 | 1300,261 | door/gate | 1305,276 | 20 | 1304,276 | 1 |
+| 15 | 1273,240 | door/gate | 1261,234 | 18 | 1263,228 | 1 |
+| 16 | 1344,240 | door/gate | 1375,235 | 36 | 1380,235 | 1 |
+| 17 | 1422,140 | seed used | 1423,140 | 1 | 1422,140 | 1 |
+| 18 | 1419,163 | door/gate | 1419,168 | 5 | 1418,183 | 1 |
+| 19 | 1401,305 | door/gate | 1378,304 | 24 | 1371,292 | 1 |
+| 20 | 1408,305 | door/gate | 1415,304 | 8 | 1415,302 | 1 |
+| 21 | 1386,377 | seed used | 1384,374 | 5 | 1386,377 | 1 |
+| 22 | 1345,393 | seed used | 1346,393 | 1 | 1345,393 | 1 |
+| 23 | 1248,422 | door/gate | 1274,436 | 40 | 1303,439 | 1 |
+| 24 | 1151,276 | door/gate | 1150,278 | 3 | 1151,278 | 1 |
+| 25 | - | - | NO TILE (removed) | - | - | 1 |
+| 26 | 1155,426 | door/gate | 1154,428 | 3 | 1162,437 | 1 |
+| 27 | 936,266 | door/gate | 944,268 | 10 | 944,272 | 1 |
+| 28 | 1325,83 | seed used | 1326,83 | 1 | 1325,83 | 1 |
+| 29 | 1407,38 | door/gate | 1376,46 | 39 | 1327,41 | 1 |
+| 30 | 923,345 | door/gate | 922,320 | 26 | 923,316 | 1 |
+| 31 | - | - | NO TILE (removed) | - | - | 3 |
+| 32 | 887,266 | door/gate | 880,268 | 9 | 874,262 | 1 |
+| 49 | 1033,363 | door/gate | 1031,373 | 12 | 1031,373 | 1 |
+| 50 | 1045,239 | door/gate | 1053,247 | 16 | 1053,247 | 1 |
+| 51 | 1048,78 | door/gate | 1073,95 | 42 | 1068,108 | 1 |
+| 52 | 1305,116 | door/gate | 1300,111 | 10 | 1298,110 | 1 |
+| 53 | 1418,234 | door/gate | 1433,249 | 30 | 1434,251 | 1 |
+| 54 | 1292,294 | door/gate | 1308,319 | 41 | 1312,336 | 1 |
+| 55 | 1201,237 | door/gate | 1230,255 | 47 | 1230,272 | 1 |
+| 56 | 1241,422 | door/gate | 1232,413 | 18 | 1232,413 | 1 |
+| 57 | 1039,502 | door/gate | 1041,506 | 6 | 1044,506 | 1 |
+| 58 | 912,218 | door/gate | 910,209 | 11 | 910,209 | 1 |
+| 59 | 1300,253 | door/gate | 1301,226 | 28 | 1301,226 | 1 |
+| 91 | 1203,453 | door/gate | 1209,455 | 8 | 1210,456 | 1 |
+| 92 | - | - | NO TILE (removed) | - | - | 2 |
+| 93 | - | - | NO TILE (removed) | - | - | 1 |
+
+Milestone runs (**EMU**, save copies, test sidecar set one ornament below the step, then the real pickup in the game; counts were for the earlier N = 72 manifest and must be repeated for N = 66, see Open): 25% PP Max x1 in the bag (PKHeX); 50% Elf unlocked; 75% Rare Candy 1 -> 6; 100% all counted and Snowman unlocked. Not run: handheld.

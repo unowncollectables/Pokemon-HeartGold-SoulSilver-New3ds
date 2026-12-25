@@ -49,7 +49,7 @@ foreach (var path in args)
     var names = GameInfo.GetStrings("en").itemlist;
     foreach (var pouch in sav.Inventory.Pouches)
         foreach (var it in pouch.Items)
-            if (it.Count > 0 && (it.Index == 497 || it.Index == 1)) Console.WriteLine($"bag {pouch.Type}: {names[it.Index]} x{it.Count}");
+            if (it.Count > 0 && (it.Index == 497 || it.Index == 1 || it.Index == 53 || it.Index == 50)) Console.WriteLine($"bag {pouch.Type}: {names[it.Index]} x{it.Count}");
 }
 return bad == 0 ? 0 : 1;
 

@@ -18,13 +18,13 @@ int main(int argc, char **argv) {
   if (argc < 2) return 1;
   if (argc > 2) { FILE *f = fopen(argv[2], "rb"); if (!f) return 1; static uint8_t font[65536]; const uint32_t n = (uint32_t)fread(font, 1, sizeof font, f); fclose(f); host_set_font(font, n); gBtxGlyph = P3DS_GameFontGlyph; }
   else gBtxGlyph = stubGlyph;
-  const SUiText T = { dr, wd, drS, wdS }; gBlHd = 1; const unsigned N = 72;
+  const SUiText T = { dr, wd, drS, wdS }; gBlHd = 1; const unsigned N = 66;
   static SMm m; mmUpdate(m, 1, 10, 10, 5, 5, 1, 1, "Goldenrod City", 1);
   gPg.decoded = true; for (int i = 0; i < kPgW * kPgH; i++) gPg.img[i] = (i / kPgW / 8 + i % kPgW / 8) & 1 ? SUI_RGB(120, 180, 110) : SUI_RGB(110, 170, 104);
   hostWeather = 1; char p[300]; hostOn = 0; xtFrame(gPg); snprintf(p, sizeof p, "%s_off.ppm", argv[1]); compose(p, T, m, 0, 0, 0, 0); expect(gPg.xtX1 == 0, "not joined: no tree chip");
   hostOn = 1; host.total = N; host.outfits = 3; xtFrame(gPg); snprintf(p, sizeof p, "%s_map.ppm", argv[1]); compose(p, T, m, 0, 0, 0, 0);
   expect(gPg.xtX1 - gPg.xtX0 == 16 && gPg.xtX1 < gPg.achX0 && gPg.wxX1 > 0 && gPg.xtX0 > gPg.wxX1, "the chip sits between WX and the folder without touching either");
-  gPg.xtOpen = true; int prev = -1; const unsigned cs[] = { 0, 1, 17, 18, 36, 54, 71, 72 };
+  gPg.xtOpen = true; int prev = -1; const unsigned cs[] = { 0, 1, 16, 17, 32, 33, 49, 50, 65, 66 };
   for (unsigned c : cs) { host.count = c; host.percent = c == N ? 100 : c * 100 / N; host.earned = (4 * c >= N) | (2 * c >= N) << 1 | (4 * c >= 3 * N) << 2 | (c == N) << 3; host.paid = c == 54 ? 1 : host.earned; host.outfits = 3 | (host.earned & 2 ? 4 : 0) | (host.earned & 8 ? 8 : 0);
     xtFrame(gPg); const int n = xtSlots(c, N); expect(n >= prev && (n == kXtSlots) == (c == N) && (n == 0) == (c == 0), "baubles grow with the count and fill the tree only at the end"); prev = n;
     snprintf(p, sizeof p, "%s_%u.ppm", argv[1], c); compose(p, T, m, 0, 0, 0, 0);

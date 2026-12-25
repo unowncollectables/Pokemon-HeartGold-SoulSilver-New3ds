@@ -22,7 +22,10 @@ EXCL = {'MAP_EVERYWHERE', 'MAP_BELLCHIME_TOWER', 'MAP_RUINS_OF_ALPH_UNUSED', 'MA
         'MAP_BATTLE_FRONTIER', 'MAP_POKEATHLON_DOME', 'MAP_SS_AQUA_OLIVINE_PORT_EXTERIOR', 'MAP_SAFARI_ZONE_ENTRANCE_EXTERIOR', 'MAP_CELADON_CONDOMINIUMS_ROOF',
         'MAP_SS_AQUA_VERMILION_PORT_EXTERIOR', 'MAP_ROUTE_10_SOUTH', 'MAP_BATTLE_FRONTIER_FRONTIER_ACCESS', 'MAP_ROUTE_2_EAST', 'MAP_ROUTE_20_UNUSED',
         'MAP_ROUTE_16_EAST', 'MAP_NATIONAL_PARK_BUG_CATCHING_CONTEST', 'MAP_NATIONAL_PARK_UNUSED', 'MAP_MOUNT_MOON_SQUARE', 'MAP_MOUNT_MOON_SQUARE_CLEFAIRY_EVENT',
-        'MAP_SINJOH_RUINS_EXTERIOR', 'MAP_UNUSED', 'MAP_PAL_PARK'}
+        'MAP_SINJOH_RUINS_EXTERIOR', 'MAP_UNUSED', 'MAP_PAL_PARK',
+        # Left out because the game's own placement (full Azahar sweep, docs/CHRISTMAS.md) found no ornament tile that is reachable on foot without
+        # Surf: Cianwood (beach/water tiles only near every entrance), Route 41 and Routes 20/21 (sea routes), Route 17 (Cycling Road slope tiles), Route 27 (no tile from its west entrance, nor from a start 14 tiles from the seed).
+        'MAP_CIANWOOD', 'MAP_ROUTE_41', 'MAP_ROUTE_17', 'MAP_ROUTE_20', 'MAP_ROUTE_21', 'MAP_ROUTE_27'}
 import collections
 shared = collections.Counter()
 for f in zfiles.values():
