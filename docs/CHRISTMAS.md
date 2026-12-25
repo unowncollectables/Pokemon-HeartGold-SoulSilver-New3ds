@@ -107,7 +107,7 @@ Source of the layout: `soulsilver3ds/platform/ss3ds_widelayouts.h` (`kWlSummaryA
 - The background behind the Pokemon is BG3's panel art, drawn once, not per page. Whether the portrait box's backdrop is BG3 or BG2 is not verified.
 - Port-only cosmetics must therefore be applied in the port (never in the PK4), looked up by the gift's recorded PID + trainer.
 
-## Avatar sprites for the outfits (ids from the decomp; sizes NOT yet extracted)
+## Avatar sprites for the outfits (ids from the decomp; sizes and frame counts READ FROM THE ROM, 2026-12-25)
 `PlayerAvatar_GetSpriteByStateAndGender(state, gender)` in `src/player_avatar.c` picks the sprite id (`include/constants/sprites.h`) from the avatar state; the field object then draws that id. Per-sprite data (`ObjectEventGraphicsInfo`: spriteId, mapModelId, flags) lives in the overlay-1 table `ov01_022074A8` inside the ROM, so frame counts, frame sizes and palettes are **not** in the repo and have **not** been extracted yet. Names and ids only:
 | State | Ethan (male) | Lyra (female) |
 |---|---|---|
@@ -127,3 +127,36 @@ Source of the layout: `soulsilver3ds/platform/ss3ds_widelayouts.h` (`kWlSummaryA
 | apricorn shaking | SHAKEHERO | SHAKEHEROINE |
 | Rocket saving | SAVERHERO 297 | SAVERHEROINE 298 |
 Also in `sprites.h`: HERO_2 238 / HEROINE_2 239 (a second walking sprite) and STATUEHERO 403 / STATUEHEROINE 404 (statue). Ids not printed above were not looked up (the grep showed names, not all numbers). The brief's rule (no palette-only recolours, no hats pasted onto the stock sprite) means every state needs new frames; the frame grid of each is the open fact to get from the ROM table.
+
+### Avatar frame facts (read from the ROM's mmodel NARC, `a/0/8/1`; scratch decode only, nothing extracted is in git)
+How it was checked: **host** python read of the mmodel members (`files/data/mmodel/mmodel/mmodel_<id>.NSBTX` from the build tree), the TEX0 block parsed, and the 32 walk frames of Ethan decoded into a contact sheet and looked at. Not checked on a handheld.
+
+The player is **not** a 2D sprite sheet in this engine: each avatar state is a billboard model whose texture set is one **32x32, 4-bit (16 colours, colour 0 transparent), RGB555** texture per frame, one 16-colour palette per file, named `hero.1`, `hero.2` ... (numeric order = frame order; the dictionary lists them as text so `hero.10` sorts before `hero.2`). Frames can share texel blocks (the file stores fewer than 512-byte blocks than names).
+
+| State | Ethan sprite id / mmodel | Lyra sprite id / mmodel | Frames (32x32 each) | Palettes | Animation table (`ov01_02207318` index) |
+|---|---|---|---|---|---|
+| walk / run | HERO 0 / 69 (13352 B) | HEROINE 97 / 70 (13352 B) | 32 | 1 x 16 colours | 7: eight ranges of 16 ticks (0-15 ... 112-127) |
+| cycling | CYCLEHERO 21 / 71 (12104 B) | CYCLEHEROINE 98 / 72 (11080 B) | 24 | 1 x 16 | 6: 0-15,16-31,32-47,48-63,64-71,72-79, then four 4-tick looping ranges |
+| surfing | SWIMHERO 178 / 73 | SWIMHEROINE 179 / 74 | 4 | 1 x 16 | 9: 0-2, 3-5, 6-9, 10-11 |
+| HM pose | SPHERO 176 / 75 | SPHEROINE 177 / 76 | 4 | 1 x 16 | 8: 0-10 (one-shot) |
+| watering | WATERHERO 180 / 77 | WATERHEROINE 181 / 78 | 7 | 1 x 16 | 10: 0-15, 16-28 |
+| fishing | FISHINGHERO 188 / 79 | FISH_HEROINE 189 / 80 | 16 | 1 x 16 | 11: 0-15,16-31,32-47,48-64 |
+| Pokegear pose | POKEHERO 196 / 85 | POKEHEROINE 197 / 86 | 12 | 1 x 16 | 15: 0-11,12-23,24-35,36-48 |
+| saving | SAVEHERO 198 / 87 | SAVEHEROINE 199 / 88 | 2 | 1 x 16 | 16: 0-8 |
+| healing pose | BANZAIHERO 200 / 89 | BANZAIHEROINE 201 / 90 | 12 | 1 x 16 | 13: 0-20, 21-41 |
+| ladder | LADDERHERO 248 / 81 | LADDERHEROINE 249 / 82 | 6 | 1 x 16 | 12: 0-23, 24-47 (twice) |
+| Rocket disguise | RHERO 258 / 95 | RHEROINE 259 / 96 | 32 | 1 x 16 | 7 |
+| Pokeathlon | PKTHHERO 407 / 99 | PKTHHEROINE 408 / 100 | 32 | 1 x 16 | 7 |
+| apricorn shake | SHAKEHERO 423 / 207 | SHAKEHEROINE 424 / 208 | 8 | 1 x 16 | 14: 0-23,24-47,48-71,72-95 |
+| Rocket saving | SAVERHERO 297 / 248 | SAVERHEROINE 298 / 249 | 2 | 1 x 16 | 16 |
+| second walking sprite | HERO_2 238 / 213 | HEROINE_2 239 / 214 | 32 | 1 x 16 | 7 |
+
+The ranges in the last column are **tick ranges of the animation resource, not texture indices**, so they say how many animation groups the game plays, not which texture is in which. The mapping texture -> (direction, step) is read from the sheet only for walking:
+- walk/run, frames in numeric order: 1-4 facing away, 5-8 facing the viewer, 9-12 facing one side, 13-16 the other side (the walk set); 17-32 repeat the same four groups for running. Within a group the order is idle, step, idle, step as seen in the sheet; which side is left or right and the exact step order were not confirmed against the engine's direction index.
+- every other state: only count and size are known; the contact sheets for them were not looked at.
+
+Everything is 32x32 / 16 colours / one palette, so an outfit = a new 16-colour palette plus new 32x32 index pictures for every frame name of that file (no palette-only recolours, no hats pasted onto the stock frame: the whole frame is redrawn).
+
+Outfit states the event needs at minimum: walk/run, cycling, surfing, and the HM / fishing / Pokegear / save / heal / ladder / water poses, for Ethan and Lyra, for Elf and Snowman (Santa unlock too if kept): 15 states x 2 avatars x 3 outfits.
+
+Where the port can swap the texture: `ReadMModelFromNarcInternal(manager, memberIdx, atHead)` in `src/field/overlay_01_021F8D80.c` reads the whole member into a heap buffer with `NARC_ReadWholeMember`. A hook right after that call can, when `memberIdx` is one of the avatar mmodel ids above and an outfit is worn, overwrite the texel bytes and the palette **in place** (same size, same TEX0 layout, so nothing else changes). Offsets inside the file, walk set: texel data starts at file offset 1032 (Ethan and Lyra walk, 12288 bytes) and the palette is the last 32 bytes (offset 13320); cycling Ethan texel data at 808, palette 12072; cycling Lyra texel data at 808, palette 11048. Per-frame texel offsets come from the TEX0 texture dictionary (offset field x 8). Not yet implemented; the outfit pictures are still to be drawn.
