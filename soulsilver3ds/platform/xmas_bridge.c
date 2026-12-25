@@ -53,6 +53,20 @@ int P3DS_XmasOffer(void) {
   UK();
   return r;
 }
+/* Goldenrod decorations (hook 0353): the switch is on and today is inside the event window. The date is read again every 128 frames; nothing is saved. */
+#include "../../tools/xmas_art/xmas_deco.inc"
+int P3DS_XmasDecoOn(void) {
+  static unsigned n; static int r; int y, m, d;
+  if (!P3DS_XmasCfg()) return 0;
+  if (!(n++ & 127)) { now(&y, &m, &d); r = Xmas_InWindow(y, m, d); }
+  return r;
+}
+/* rows of {x, y, w, h, RGB555, layer}, 32 pixels = one tile */
+const unsigned short *P3DS_XmasDecoRects(int piece, int *n, int *h) {
+  if (piece < 0 || piece > 1) return 0;
+  *n = kXmasDecoN[piece]; *h = kXmasDecoH[piece];
+  return kXmasDecoRect[piece ? kXmasDecoN[0] : 0];
+}
 int P3DS_XmasChoice(void) { int r; LK(); r = bound ? (int)S.choice : 0; UK(); return r; }
 /* the summary screen asks: is this the Pokemon the event recorded (PID + original trainer id, so it stays true after evolving, renaming or a box move)? Read only. */
 int P3DS_XmasIsGift(unsigned pid, unsigned ot) {
