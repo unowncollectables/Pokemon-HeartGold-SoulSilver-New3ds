@@ -1,20 +1,42 @@
 # Christmas in Johto 2026 (work in progress)
 
-Spec: the approved implementation brief (not in the repo). Branch `claude/project-thread-w50p9e`, based on main `299194b` (#657). **Nothing here is built or tested on a 3DS or in Azahar.** Status below is honest.
+Spec: the approved implementation brief (not in the repo). Branch `claude/project-thread-w50p9e`, based on main `299194b` (#657).
+**Nothing here has run on a 3DS. Host checks only until the Azahar/hardware lines below say otherwise.**
 
-## Done (host-tested, 180 checks, `tools/xmas_test.c`)
-`soulsilver3ds/platform/xmas.{h,c}`: the event state and its durable sidecar. Pure C, no 3DS calls, not yet linked into the Makefile (no caller yet, so nothing in the shipped build changes).
-- Date window Dec 24 2026 to Jan 1 2027 inclusive; only a NEW claim is window-gated.
-- Milestone math with integer thresholds (`4c>=n`, `2c>=n`, `4c>=3n`, `c==n`), checked for N=61 and N=4; percent never shows 100 before the last one; count is derived from the bitset (up to 128 ornaments).
-- Gift transaction: journal first (choice, PID, TID/SID), grant in RAM, commit only when the game's own save finishes (hook point already exists: patch 0119 `P3DS_SaveDone`). A crash at any stage either keeps the one gift or allows a regrant of the SAME choice and PID, never a second gift. Unknown evidence fails closed (AMBIGUOUS).
-- Milestone items (PP Max at 25%, Rare Candy x5 at 75%) are PAID only after the native save; a lost RAM grant is owed again once. Elf and snowman unlock straight from the bitset.
-- File: `xmas_<save-hash>.bin`, explicit little-endian, CRC32, tmp + read-back verify + rename, only a valid file becomes `.bak`, corrupt file falls back to `.bak`, another save's file is never loaded.
+## Status table (honest)
+| Piece | State | Evidence |
+|---|---|---|
+| Event state, journal, sidecar (`xmas.{h,c}`) | written, **host-tested** | `tools/xmas_test.c`, 180 checks |
+| Port bridge (`xmas_bridge.c`, linked in `full/Makefile`) | written, **not compiled for ARM yet** | - |
+| Save-done commit (main3ds.c, debounced 2 s like the backup) | written, not compiled | - |
+| Game hook 0348 (Goldenrod NPC, choice, gift build, grant, reconcile) | written, **not compiled, not run** | see "Next" |
+| Gift movesets vs the ROM | **checked** by `tools/xmas_legal.py` (host, reads the ROM) | below |
+| PKHeX legality run | **not run** (no PKHeX/dotnet on the build PC) | - |
+| Ornament hunt, Pokegear tree page, summary background/badge, outfits | **not started** | - |
 
-## Not done (blocked or out of this pass)
-1. **Gift Pokemon construction.** The cloud has no ROM, no staged pspoke/decomp tree and no devkitARM, so I could not verify the real party/PC add, PID/shiny, breeding and move APIs. The brief forbids guessing them. Needs a staged tree (his builder or a PC session).
-2. Ornament manifest: needs real map header IDs and tiles from the decomp and ROM. The validator and bit storage are ready; N is unknown.
-3. Goldenrod NPC, choice UI, field ornament objects, Pokegear tree page, summary background/badge, Santa/Elf/Snowman sprites (needs authorised ROM assets and a sprite pipeline).
-4. Hook 0348 would call `Bag_AddItem` (proven in 0312) and the grant; next free patch is 0348.
+## Preflight facts (verified in the staged decomp, `pokeheartgold` 0985e87)
+- Party add: `Party_AddMon(Party*, const Pokemon*)` (FALSE when full); PC: `PCStorage_PlaceMonInFirstEmptySlotInAnyBox(PCStorage*, BoxPokemon*)`; `SaveArray_Party_Get`, `SaveArray_PCStorage_Get`.
+- Bag: `Bag_AddItem(bag, item, qty, heap)`, `Bag_HasSpaceForItem` (hook 0312 already uses `Save_Bag_Get`).
+- Identity: `PlayerProfile_GetTrainerID(profile)` returns the full 32-bit OT id (TID | SID<<16); `BoxMon_SetOriginalTrainerData` (via `MonSetTrainerMemo`) writes true OT name/id/gender.
+- Stock egg path (`get_egg.c`): `SetBreedEggStats` (Poke Ball, met level 0, friendship = egg cycles), `InheritMoves` (egg moves the father knows, then TMs, then shared level-up moves), `GiveEggToPlayer` (`MonSetTrainerMemo` strat 3, egg location Day-Care), hatch (`hatch_egg_task.c`: IS_EGG off, strat 6 with the map section, species name reset). Egg PIDs are plain `MTRandom()` values, so ANY PID is a natural egg PID; Gen IV shininess is `TID^SID^PID_hi^PID_lo < 8`, nature = `PID % 25`, ability slot = `PID & 1`.
+- `GetMonExpBySpeciesAndLevel`, `CalcMonLevelAndStats`, `MonSetMoveInSlot_ResetPpUp`, `CalcShininessByOtIdAndPersonality`, `GetNatureFromPersonality`, `UpdatePokedexWithReceivedSpecies` all exist.
+- Field: per-frame hook point `SS3DS_MobilePcStep` (field_system.c, hook 0293) is reused; A-press intercept at the top of `FieldInput_Update`; temporary NPC via `MapObject_CreateFromObjectEventWithId` (same call hook 0247 uses for the Goldenrod clerk, id 0xF0; ours is 0xF1); native text via `DialogBox_*` tasks (pattern of hook 0293).
+- Next free patch number: 0348. Zone event data (warps, objects, hidden items) is in `files/fielddata/eventdata/zone_event/*.json`: Goldenrod is `073_T25.json`, its Department Store warp is at (365,368).
+- Staged-ROM numbering note: SoulSilver's NARC list is shifted by 2 versus the decomp enum from the egg list on (egg move list = a/2/2/9 in this ROM); `tools/xmas_legal.py` finds it by content.
 
-## Legality notes for the next pass
-Egg-move sets in the brief (Delibird Fake Out/Ice Punch/Ice Shard, Stantler Megahorn, Eevee Wish/Yawn) need a verified parent combination; a level-36 ready Pokemon cannot carry them without a legal breeding route. Shiny Eevee must come from a PID that is shiny for the real TID/SID, not a flag. Verify with PKHeX before claiming anything.
+## Gift legality (from `tools/xmas_legal.py`, ROM data, run 2026-12-25)
+| Gift | Moves and Gen IV source | Result |
+|---|---|---|
+| Delibird (Jolly, Vital Spirit) | Fake Out, Ice Punch, Ice Shard = egg moves (father with all three, e.g. a Smeargle); Aerial Ace = TM40 | all sourced |
+| Stantler (Adamant, Intimidate) | Megahorn = egg move; Return, Earthquake = TMs; **Sucker Punch: no Gen IV source found** | **substituted: Zen Headbutt (level 38)**, so Stantler is level 38 |
+| shiny Eevee (Timid, Adaptability) | Wish, Yawn = egg moves; Baton Pass = level 36; Return = TM | all sourced |
+Delibird/Eevee are level 36, Stantler 38, all hatched at level 1 in Goldenrod (Met Level 1), Poke Ball, true OT, friendship 220. Held item is set directly. A Gen IV PID is searched so nature, ability slot and (Eevee) shininess come out of the player's real TID/SID. **Not yet checked:** a real PKHeX pass, and that a father with the three Delibird egg moves exists in one legal moveset (4 move slots: yes, 3 + 1 spare).
+
+## Honest design change from the brief
+The brief asks for a Goldenrod holiday attendant NPC with the full choice dialog. Hook 0348 spawns a temporary native NPC (no ROM script is edited) and runs a DialogBox task: Left/Right looks at the gifts, a reveal, A to take or B to choose again. Nothing is journaled before the final A. The Santa outfit unlock is recorded in the sidecar at commit but **no outfit art exists yet**, so the dialog does not promise it.
+
+## Next (not done)
+1. Compile hook 0348 against the staged tree; fix errors; run the three gifts in Azahar on COPIES of a save; inspect the PK4 with PKHeX when available.
+2. Settings toggle row (L+R+Y, PLAY tab, key `xmas`, default ON): the `xmas` config key is read now (`P3DS_XmasCfg`) but has no menu row yet. The settings rows are indexed from the end of `mItems`; reuse a retired row as other features did.
+3. Ornament manifest from `zone_event/*.json` + map headers; field objects; Pokegear tree page; milestone rewards (the bookkeeping already exists in `xmas.c`).
+4. Summary background and tree badge; Santa/Elf/Snowman sprites for Ethan and Lyra (needs a sprite pipeline).
