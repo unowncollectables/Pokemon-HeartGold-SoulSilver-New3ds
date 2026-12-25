@@ -35,6 +35,10 @@ foreach (var path in args)
     foreach (var (pk, where) in partyPks.Select(p => (p, "party")).Concat(sav.BoxData.Select(p => (p, "box"))))
         if (pk.Species is 225 or 234 or 133 && !pk.IsEgg) { n++; bad += Check($"{Path.GetFileName(path)} #{n} in {where} species {pk.Species}", pk); }
     Console.WriteLine($"{n} candidate(s) in save");
+    var names = GameInfo.GetStrings("en").itemlist;
+    foreach (var pouch in sav.Inventory.Pouches)
+        foreach (var it in pouch.Items)
+            if (it.Count > 0 && (it.Index == 497 || it.Index == 1)) Console.WriteLine($"bag {pouch.Type}: {names[it.Index]} x{it.Count}");
 }
 return bad == 0 ? 0 : 1;
 

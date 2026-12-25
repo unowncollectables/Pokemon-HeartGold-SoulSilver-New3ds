@@ -1,9 +1,9 @@
 # Christmas in Johto 2026 (work in progress)
 
 Spec: the approved implementation brief (not in the repo). Branch `claude/project-thread-w50p9e`, based on main `299194b` (#657).
-**Nothing here has run on a 3DS. Host checks only until the Azahar/hardware lines below say otherwise.**
+**Nothing here has run on a 3DS. The Azahar results are in the "Status 2026-12-25 evening" section; the two older status tables below are superseded by it.**
 
-## Status table (honest)
+## Status table (SUPERSEDED, kept for history)
 | Piece | State | Evidence |
 |---|---|---|
 | Event state, journal, sidecar (`xmas.{h,c}`) | written, **host-tested** | `tools/xmas_test.c`, 180 checks |
@@ -51,7 +51,7 @@ The brief asks for a Goldenrod holiday attendant NPC with the full choice dialog
 Use a COPY of a save that has at least one Pokemon and has been to Goldenrod; never the live `soulsilver.sav`. Dec 24 2026 to Jan 1 2027 local date only (a new claim is window-gated). Walk to the Department Store plaza in Goldenrod, find the girl NPC, A on her; Left/Right to browse, A to pick, A again to confirm. Check: party/box Pokemon, held item, Friend Ball in the Balls pocket; `log.txt` lines `[XMAS] journal`, `granted in RAM`, then (after you save in-game) `native save done: txn=2`; `xmas_<hash>.bin` next to `config.txt`. Kill power before saving and reboot: the NPC should offer the SAME gift again with the same PID. The NPC placement tiles (`kXmasSpot` in the hook) were picked from the zone event data, not seen on screen; if she stands in a wall or a doorway the list needs adjusting.
 
 
-## Status 2026-12-25 (after review of 6cd35c1)
+## Status 2026-12-25 (after review of 6cd35c1) (SUPERSEDED)
 Labels: HOST = compiled / checked on the build PC, NOT RUN = never executed in an emulator or on hardware.
 | Item | State |
 |---|---|
@@ -73,3 +73,57 @@ Azahar: a portable copy is staged in `E:\tmp\xmas-az` (own `user` dir, ROM and a
 - `platform/ss3ds_xmas_ui.h`: a page of the MAP panel, like PROGRESS and the overview. A small tree chip sits left of the achievements folder, only once the save joined the event. The tab row is unchanged from main (a seventh tab would have lost its labels). Same green band, cards, card titles, bar and Sharp text as the rest of the panel. Count, percent, next or waiting reward, outfits; tree fills with 24 baubles by count, small lights at 25%, garland at 50%, presents at 75%, gold star only at 100%. No places are ever named. `P3DS_XmasViewGet` never waits for the SD card.
 - Checked: `tools/xmas_ui_preview.cpp` (host) at 0, 1, 17, 18, 36, 54, 71, 72; every string on the page is taken by the sharp text layer. Stand-in font unless the game font file is passed. **NOT compiled for ARM, NOT run in Azahar or on a 3DS.** Opening the page is by touch; not checked against the brief's button requirement.
 - Tree picture: `tools/xmas_art/make_tree.py`. Field ornament: `tools/xmas_art/make_ornament.py` -> `xmas_ornament.inc` (32x32, 4bpp, 3 palettes). **Not wired into hook 0349 yet**: it still shows the item ball.
+
+## Status 2026-12-25 evening (what was really run; supersedes the two older status tables above)
+Labels: EMU = headless Azahar 2126.2 on a COPY of an old save (test VM clock set inside the Dec 24 - Jan 1 window), HOST = build PC only, PKHeX = `tools/xmas_pkhex` (PKHeX.Core 26.12.2) on the saved `.sav`. **Nothing has run on a handheld.**
+| Item | State |
+|---|---|
+| Gift 1 Delibird + Master Ball: all dialog pages, native menu + Yes/No, grant, in-game save, relaunch shows the progress page (no second offer) | EMU passed. PKHeX: legal |
+| Gift 2 Stantler (Sucker Punch) + Lucky Egg: claim + in-game save | EMU passed. PKHeX: legal. Relaunch after the claim NOT run |
+| Gift 3 shiny Eevee + Everstone: claim + in-game save | EMU passed. PKHeX: legal. Relaunch after the claim NOT run |
+| Kill before the save, relaunch | EMU passed: the same gift is offered again ("still waiting"), then one legal Delibird |
+| Full party (6) | EMU passed: the gift goes to a box, PKHeX legal |
+| Friend Ball | PKHeX: Friend Ball x1 in the Balls pocket after the gift, none before |
+| First PKHeX pass found a real bug: IVs drawn from the PID's generator ("PID+ correlation", illegal). Fixed in hook 0348 (IVs from the other generator) | fixed, re-verified by the passes above |
+| Saved object block (64 slots) has no ids 0xF1/0xF2 (hook 0350) | checked in the `.sav` of every run above (gifts 1-3, kill, full party) |
+| Ornament hunt: Route 29 ornament visible, A picks it up ("You found a Christmas ornament! 1 / 72"), object gone; save; relaunch: 1 / 72 holds, ornament does not return | EMU passed |
+| Cherrygrove ornament placed and drawn at its tile | EMU: placed/drawn only; pick-up not run there; Route 29 -> Cherrygrove walk NOT run |
+| Tree page (MAP panel chip), closed again, achievements folder and "..." (Progress) chips | EMU: bottom-screen captures. Sharp-text check with the ROM font over every state NOT run |
+| Reward milestones (PP Max 25%, Rare Candy x5 75%) | NOT run (needs 18 / 54 ornaments) |
+| Reachability | The game picks the nearest tile reachable from the player by a flood fill over the engine's collision at spawn time (never an unreachable tile). A generation-time check with a final tile list is NOT done, so N = 72 is **not final** |
+| Summary background/badge, Santa/Elf/Snowman, Goldenrod decorations, Pokemon sprite in the reveal | NOT done |
+
+### Findings that cost time (for the next person)
+- A map object made after the map loaded is created invisible; `MapObject_SetVisible(obj, TRUE)` fixes it (the attendant).
+- A map only draws sprites it preloaded, so an object with a sprite the map does not use (item ball on Route 29) is never drawn even with the visible bit set, at the right height. The ornament object is therefore kept for position, collision and the A press (hidden), and drawn by hook 0351 in the field's 3D pass (the way visible wild Pokemon are): the original art from `tools/xmas_art/xmas_ornament.inc`, ground height from the engine's own lookup at the ornament's tile, palette = manifest index % 3.
+- The port's textured-quad path (extra frame slot 8 in `g3soft.cpp`, `P3DS_XmasOrnLoad`) found its texture but drew nothing; the cause is unknown. The art is drawn as flat colour runs (`P3DS_XmasOrnPixel`) instead. `P3DS_XmasOrnLoad` is unused.
+- The party follower can stand in front of an adjacent ornament and hide it.
+
+## Summary screen facts (for the background art; from the port's wide layout table and an Azahar capture, 2026-12-25)
+Source of the layout: `soulsilver3ds/platform/ss3ds_widelayouts.h` (`kWlSummaryA`) plus captures of the real screen. The screen itself is an overlay in the original ROM (not in the decomp as C), so the following are **not** read from game data: tile counts, palette slots and the exact VRAM layout are **unknown** (would need a VRAM dump while the screen is open).
+- Engine A on the TOP screen. BG0 = the 3D Pokemon, BG1 = text, BG2 = page extras, BG3 = the panel art (the blue backdrop and the left page panel).
+- DS screen 256x192; the wide screen shows DS columns -32..287. In the wide layout (`wide_menu_screens`) the left page panel (text, dotted lines) keeps the left; the name / portrait / item block and the Pokemon move 32 px right with it.
+- Where things sit (DS pixels, estimated from a 400x240 wide capture: DS x = px/1.25 - 32, y = px/1.25): the Pokemon portrait box is at about x 190..256, y 48..148 and is a light panel with the 3D Pokemon in it; the name line with the ball icon, gender mark and level is above it at about y 30..60 (name at x ~ 200); the held item box is at the bottom right (y >= 160). The left page panel (TRAINER MEMO / skills / moves, dotted rows) spans about x 4..138, y 20..170.
+- The background behind the Pokemon is BG3's panel art, drawn once, not per page. Whether the portrait box's backdrop is BG3 or BG2 is not verified.
+- Port-only cosmetics must therefore be applied in the port (never in the PK4), looked up by the gift's recorded PID + trainer.
+
+## Avatar sprites for the outfits (ids from the decomp; sizes NOT yet extracted)
+`PlayerAvatar_GetSpriteByStateAndGender(state, gender)` in `src/player_avatar.c` picks the sprite id (`include/constants/sprites.h`) from the avatar state; the field object then draws that id. Per-sprite data (`ObjectEventGraphicsInfo`: spriteId, mapModelId, flags) lives in the overlay-1 table `ov01_022074A8` inside the ROM, so frame counts, frame sizes and palettes are **not** in the repo and have **not** been extracted yet. Names and ids only:
+| State | Ethan (male) | Lyra (female) |
+|---|---|---|
+| walking / running | HERO 0 | HEROINE 97 |
+| cycling | CYCLEHERO 21 | CYCLEHEROINE 98 |
+| surfing | SWIMHERO 178 | SWIMHEROINE 179 |
+| using an HM | SPHERO 176 | SPHEROINE 177 |
+| watering (Gracidea/Squirtbottle) | WATERHERO 180 | WATERHEROINE 181 |
+| fishing | FISHINGHERO 188 | FISH_HEROINE 189 |
+| Pokegear / Pokewalker-style call pose | POKEHERO 196 | POKEHEROINE 197 |
+| saving | SAVEHERO 198 | SAVEHEROINE 199 |
+| healing (banzai/PC pose) | BANZAIHERO 200 | BANZAIHEROINE 201 |
+| ladder | LADDERHERO 248 | LADDERHEROINE 249 |
+| Rocket disguise | RHERO 258 | RHEROINE 259 |
+| Rocket heal | RBANZAIHERO 260 | (decomp names it RBANZAIINE, a typo) |
+| Pokeathlon | PKTHHERO 407 | PKTHHEROINE |
+| apricorn shaking | SHAKEHERO | SHAKEHEROINE |
+| Rocket saving | SAVERHERO 297 | SAVERHEROINE 298 |
+Also in `sprites.h`: HERO_2 238 / HEROINE_2 239 (a second walking sprite) and STATUEHERO 403 / STATUEHEROINE 404 (statue). Ids not printed above were not looked up (the grep showed names, not all numbers). The brief's rule (no palette-only recolours, no hats pasted onto the stock sprite) means every state needs new frames; the frame grid of each is the open fact to get from the ROM table.
