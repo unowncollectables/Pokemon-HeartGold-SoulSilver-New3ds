@@ -2,7 +2,7 @@
 
 Spec: the approved implementation brief (not in the repo). Branch `claude/project-thread-w50p9e`, based on main `299194b` (#657). **Nothing here is built or tested on a 3DS or in Azahar.** Status below is honest.
 
-## Done (host-tested, 181 checks, `tools/xmas_test.c`)
+## Done (host-tested, 180 checks, `tools/xmas_test.c`)
 `soulsilver3ds/platform/xmas.{h,c}`: the event state and its durable sidecar. Pure C, no 3DS calls, not yet linked into the Makefile (no caller yet, so nothing in the shipped build changes).
 - Date window Dec 24 2026 to Jan 1 2027 inclusive; only a NEW claim is window-gated.
 - Milestone math with integer thresholds (`4c>=n`, `2c>=n`, `4c>=3n`, `c==n`), checked for N=61 and N=4; percent never shows 100 before the last one; count is derived from the bitset (up to 128 ornaments).
