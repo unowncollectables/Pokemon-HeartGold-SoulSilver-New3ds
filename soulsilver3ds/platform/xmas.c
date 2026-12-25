@@ -16,8 +16,18 @@ int Xmas_MilestoneCount(unsigned c, unsigned n) {
   return m;
 }
 int Xmas_Percent(unsigned c, unsigned n) { if (n == 0 || c > n) return 0; if (c == n) return 100; return (int)((c * 100u) / n); }
+/* Fixed ids: an ornament's id is its slot in the ORIGINAL 72-entry list and never changes. A removed map keeps its id, unused (inactive); the total is the
+ * number of active ids and counting, milestones and pickup only look at active ids. Without a mask (host tests) every id below n is active. */
+static unsigned char gAct[XMAS_MAX_ORN / 8]; static unsigned gSlots;
+void Xmas_SetActive(const unsigned char *mask, unsigned slots) {
+  memset(gAct, 0, sizeof gAct); gSlots = 0;
+  if (!mask || slots == 0 || slots > XMAS_MAX_ORN) return;
+  memcpy(gAct, mask, (slots + 7) / 8); gSlots = slots;
+}
+int Xmas_IsActive(unsigned id, unsigned n) { if (gSlots) return id < gSlots && (gAct[id >> 3] & (1u << (id & 7))); return id < n; }
 unsigned Xmas_Count(const XmasState *s, unsigned n) {
   unsigned i, c = 0;
+  if (gSlots) { for (i = 0; i < gSlots; i++) if ((gAct[i >> 3] & (1u << (i & 7))) && (s->orn[i >> 3] & (1u << (i & 7)))) c++; return c; }
   if (n > XMAS_MAX_ORN) n = XMAS_MAX_ORN;
   for (i = 0; i < n; i++) if (s->orn[i >> 3] & (1u << (i & 7))) c++;
   return c;
@@ -61,7 +71,7 @@ static void earn(XmasState *s, unsigned n) {
   if (m & 8) s->outfitsUnlocked |= 1u << XMAS_OUT_SNOWMAN;
 }
 int Xmas_Collect(XmasState *s, unsigned id, unsigned n) {
-  if (n == 0 || n > XMAS_MAX_ORN || id >= n || !s->enrolled) return 0;
+  if (n == 0 || n > XMAS_MAX_ORN || !Xmas_IsActive(id, n) || !s->enrolled) return 0;
   if (s->orn[id >> 3] & (1u << (id & 7))) return 0;
   s->orn[id >> 3] |= (unsigned char)(1u << (id & 7)); s->manifestN = n; earn(s, n); s->seq++;
   return 1;

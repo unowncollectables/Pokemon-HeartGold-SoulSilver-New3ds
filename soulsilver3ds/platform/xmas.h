@@ -33,6 +33,8 @@ int P3DS_XmasViewGet(XmasView *v);                      /* 1 = this save joined 
 int Xmas_InWindow(int y, int m, int d);                 /* Dec 24 2026 .. Jan 1 2027 inclusive */
 int Xmas_MilestoneCount(unsigned c, unsigned n);        /* bitmask of milestones reached by c of n (integer math, n==0 -> 0) */
 int Xmas_Percent(unsigned c, unsigned n);               /* rounded down, 100 only when c == n */
+void Xmas_SetActive(const unsigned char *mask, unsigned slots); /* fixed ids: slots = original list size, mask bit = id is in the manifest; slots 0 = every id below n */
+int Xmas_IsActive(unsigned id, unsigned n);
 unsigned Xmas_Count(const XmasState *s, unsigned n);    /* unique collected IDs below n, derived from the bitset */
 unsigned Xmas_Crc32(const void *p, unsigned n);
 /* ---- state transitions (each returns 1 if it changed state; 0 = refused/no-op) ---- */

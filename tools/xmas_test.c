@@ -79,6 +79,18 @@ int main(void) {
   /* crash with a RAM-granted reward and no save: owed again, once */
   { unsigned N = 4, k; Xmas_Init(&s, 5); s.enrolled = 1; for (k = 0; k < 1; k++) Xmas_Collect(&s, k, N);
     CK(Xmas_RewardGranted(&s, 0)); ram.ppmax = 1; ncrash(); Xmas_Save(&s, d2); Xmas_Load(&t, d2, 5); CK(Xmas_NextReward(&t, &m) && m == 0); CK(ram.ppmax == 0); }
-  printf("%d checks, %d failed\n", checks, fails);
+    /* fixed ids (save safety): ids are the slots of the original 72-entry list; retired maps keep their id, unused */
+  { XmasState f; unsigned char mask[16]; unsigned k, slots = 72, total = 0; Xmas_Init(&f, 77); f.enrolled = 1; memset(mask, 0xFF, sizeof mask);
+    mask[29 >> 3] &= (unsigned char)~(1u << (29 & 7)); mask[20 >> 3] &= (unsigned char)~(1u << (20 & 7)); mask[71 >> 3] &= (unsigned char)~(1u << (71 & 7));
+    for (k = 0; k < slots; k++) if (mask[k >> 3] >> (k & 7) & 1) total++;
+    CK(total == 69); Xmas_SetActive(mask, slots);
+    f.orn[0] = 0x07; f.orn[7] = 0x80;                        /* an old sidecar (72-id era): ids 0,1,2 and 63 collected */
+    CK(Xmas_Count(&f, total) == 4); CK(!Xmas_Collect(&f, 29, total)); CK(!Xmas_Collect(&f, 20, total)); CK(!Xmas_Collect(&f, 71, total)); CK(!Xmas_Collect(&f, 72, total));
+    CK(Xmas_Collect(&f, 30, total)); CK(f.orn[3] == 0x40); CK(Xmas_Count(&f, total) == 5); CK(!Xmas_Collect(&f, 30, total));
+    f.orn[3] |= 0x20; f.orn[2] |= 0x10;                       /* bits of retired ids 29 and 20 never count */
+    CK(Xmas_Count(&f, total) == 5); CK(Xmas_Percent(Xmas_Count(&f, total), total) == 7);
+    for (k = 0; k < slots; k++) if (mask[k >> 3] >> (k & 7) & 1) f.orn[k >> 3] |= (unsigned char)(1u << (k & 7));
+    CK(Xmas_Count(&f, total) == 69); CK(Xmas_MilestoneCount(69, total) == 15); Xmas_SetActive(0, 0); }
+printf("%d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

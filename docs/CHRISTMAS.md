@@ -59,19 +59,19 @@ Labels: HOST = compiled / checked on the build PC, NOT RUN = never executed in a
 | Native 2D list menu for the choice, native Yes/No to confirm, 2-line reveal pages with ability | HOST build links, NOT RUN. No Pokemon sprite in the reveal yet |
 | Attendant stays after the claim and shows ornament progress | HOST, NOT RUN |
 | Settings row CHRISTMAS (key xmas, PLAY tab). Appended last; every MENU_N-k in render3ds.cpp moved up by one | HOST build links, NOT RUN |
-| Ornament hook 0349: 66 outdoor locations (tools/xmas_manifest.py, from the real map headers + zone event data), pickup, sidecar bit, PP Max 25% / Rare Candy x5 75% | HOST, NOT RUN. Placeholder sprite (SPRITE_MONSTARBALL) |
+| Ornament hook 0349: 68 active outdoor locations (72 fixed ids) (tools/xmas_manifest.py, from the real map headers + zone event data), pickup, sidecar bit, PP Max 25% / Rare Candy x5 75% | HOST, NOT RUN. Placeholder sprite (SPRITE_MONSTARBALL) |
 | Review point 1 (previous map's ornament object credited to the new map): REAL, fixed by removing any 0xF2 object when the map id changes | HOST, NOT RUN |
 | Review point 2 (save serializes map objects): REAL. `FieldSystem_SyncMapObjectsToSaveEx` copies every active object into the 64 save slots. Hook 0350 skips 0xF1/0xF2 | HOST, NOT RUN. Not yet checked against a real .sav |
 | Review point 3 (3-line messages): REAL, split into pages | HOST |
 | Review points 4, 5, 7 (sprite in the reveal, flood-fill reachability with height/surf, original ornament sprite) | NOT DONE |
-| Review point 6 (manifest scope): current rule = every route and town whose map header is MAP_TYPE_ROUTE/CITY_TOWN, one canonical map per location, minus Battle Frontier, Safari, Pal Park, Sinjoh, Pokeathlon Dome, Bellchime, ports, secondary copies. Route 23 has no map header in this ROM (the road to the League is MAP_ROUTE_22/INDIGO_PLATEAU). N is FROZEN at 66 by the full Azahar sweep (table below); the 6 maps without a tile were removed | done |
+| Review point 6 (manifest scope): current rule = every route and town whose map header is MAP_TYPE_ROUTE/CITY_TOWN, one canonical map per location, minus Battle Frontier, Safari, Pal Park, Sinjoh, Pokeathlon Dome, Bellchime, ports, secondary copies. Route 23 has no map header in this ROM (the road to the League is MAP_ROUTE_22/INDIGO_PLATEAU). N is FROZEN at 68 active ids (of 72 fixed ids) by the Azahar sweeps (table below); 4 maps without a walkable tile are retired | done |
 | Azahar run, PKHeX on real test saves, Pokegear tree page, summary background/badge, Santa/Elf/Snowman sprites, Goldenrod decorations | NOT DONE |
 
 Azahar: a portable copy is staged in `E:\tmp\xmas-az` (own `user` dir, ROM and a COPY of an old save; the owner's live files untouched). Computer-use approval to drive it timed out, so no gift was run.
 
 ## Pokegear tree page and ornament art (2026-12-25, cloud)
 - `platform/ss3ds_xmas_ui.h`: a page of the MAP panel, like PROGRESS and the overview. A small tree chip sits left of the achievements folder, only once the save joined the event. The tab row is unchanged from main (a seventh tab would have lost its labels). Same green band, cards, card titles, bar and Sharp text as the rest of the panel. Count, percent, next or waiting reward, outfits; tree fills with 24 baubles by count, small lights at 25%, garland at 50%, presents at 75%, gold star only at 100%. No places are ever named. `P3DS_XmasViewGet` never waits for the SD card.
-- Checked: `tools/xmas_ui_preview.cpp` (host) at 0, 1, 16, 17, 32, 33, 49, 50, 65, 66 (N=66, the steps of the milestones); every string on the page is taken by the sharp text layer. Stand-in font unless the game font file is passed. **NOT compiled for ARM, NOT run in Azahar or on a 3DS.** Opening the page is by touch; not checked against the brief's button requirement.
+- Checked: `tools/xmas_ui_preview.cpp` (host) at 0, 1, 16, 17, 33, 34, 50, 51, 67, 68 (N=68; 17, 34, 51, 68 are the milestone steps); every string on the page is taken by the sharp text layer. Stand-in font unless the game font file is passed. **NOT compiled for ARM, NOT run in Azahar or on a 3DS.** Opening the page is by touch; not checked against the brief's button requirement.
 - Tree picture: `tools/xmas_art/make_tree.py`. Field ornament: `tools/xmas_art/make_ornament.py` -> `xmas_ornament.inc` (32x32, 4bpp, 3 palettes). **Not wired into hook 0349 yet**: it still shows the item ball.
 
 ## Status 2026-12-25 evening (what was really run; supersedes the two older status tables above)
@@ -86,7 +86,7 @@ Labels: EMU = headless Azahar 2126.2 on a COPY of an old save (test VM clock set
 | Friend Ball | PKHeX: Friend Ball x1 in the Balls pocket after the gift, none before |
 | First PKHeX pass found a real bug: IVs drawn from the PID's generator ("PID+ correlation", illegal). Fixed in hook 0348 (IVs from the other generator) | fixed, re-verified by the passes above |
 | Saved object block (64 slots) has no ids 0xF1/0xF2 (hook 0350) | checked in the `.sav` of every run above (gifts 1-3, kill, full party) |
-| Ornament hunt: Route 29 ornament visible, A picks it up ("You found a Christmas ornament! 1 / 66"), object gone; save; relaunch: 1 / 66 holds, ornament does not return | EMU passed |
+| Ornament hunt: Route 29 ornament visible, A picks it up ("You found a Christmas ornament! 1 / 68"), object gone; save; relaunch: 1 / 68 holds, ornament does not return | EMU passed |
 | Cherrygrove ornament placed and drawn at its tile | EMU: placed/drawn only; pick-up not run there; Route 29 -> Cherrygrove walk NOT run |
 | Tree page (MAP panel chip), closed again, achievements folder and "..." (Progress) chips | EMU: bottom-screen captures. Sharp-text check with the ROM font over every state NOT run |
 | Reward milestones (PP Max 25%, Rare Candy x5 75%) | NOT run (needs 18 / 54 ornaments) |
@@ -162,16 +162,18 @@ Outfit states the event needs at minimum: walk/run, cycling, surfing, and the HM
 Where the port can swap the texture: `ReadMModelFromNarcInternal(manager, memberIdx, atHead)` in `src/field/overlay_01_021F8D80.c` reads the whole member into a heap buffer with `NARC_ReadWholeMember`. A hook right after that call can, when `memberIdx` is one of the avatar mmodel ids above and an outfit is worn, overwrite the texel bytes and the palette **in place** (same size, same TEX0 layout, so nothing else changes). Offsets inside the file, walk set: texel data starts at file offset 1032 (Ethan and Lyra walk, 12288 bytes) and the palette is the last 32 bytes (offset 13320); cycling Ethan texel data at 808, palette 12072; cycling Lyra texel data at 808, palette 11048. Per-frame texel offsets come from the TEX0 texture dictionary (offset field x 8). Not yet implemented; the outfit pictures are still to be drawn.
 
 ## Ornament count decided by the game (full sweep, EMU = headless Azahar on a save copy, 2026-12-25)
-Config `xmas_sweep=1` (default 0) makes the game itself walk through every manifest map: it warps to a real entrance (the destination tile of a door, gate or cave warp elsewhere in the game), lets the runtime flood fill place the ornament, logs the result and goes on to the next map. When no tile is found from an entrance it tries the next entrance of that map (up to 4). A tile is only ever land by construction (behaviour 0, no collision), so none of them needs Surf. Run: **EMU**, 72 candidate maps. 6 of them had no tile from any entrance and were REMOVED from the manifest, so the 100% Snowman reward can never be blocked by an unreachable ornament:
+Config `xmas_sweep=1` (default 0) makes the game itself walk through every manifest map: it warps to a real entrance (the destination tile of a door, gate or cave warp elsewhere in the game; for Routes 17 and 27 hand-picked start tiles next to trainers), lets the runtime flood fill place the ornament, logs the result and goes on to the next map (up to 4 entrances per map). `xmas_sweep_a..d` limit a run to four ids. Ground that counts as walkable is plain ground (behaviour 0) and sand (33); never water, shallow water, ledges, slopes, warps or tiles with collision, so no ornament needs Surf. Result (**EMU**): 68 of the 72 candidate maps get a tile; 4 are RETIRED:
 
-| removed | why (from the game's own log: free tiles within 8 of each entrance by tile behaviour) |
+| retired | why (the game's own log: free tiles within 8 of each entrance by tile behaviour) |
 |---|---|
-| Cianwood | only beach/water-type tile behaviours (33, 21, 23) near all 4 entrances; no behaviour-0 tile passes the 3-open-sides test |
-| Route 41, Route 20, Route 21 | sea routes: water behaviours only |
-| Route 17 | Cycling Road: slope behaviour (113) only |
-| Route 27 | no tile from the west entrance, and none from a start 14 tiles from the seed (a second Azahar run) |
+| Route 41, Route 20, Route 21 | sea routes: water behaviours (21, 23) and sand strips that fail the 3-open-sides test; no walkable land without Surf |
+| Route 17 | Cycling Road: only behaviour 113 (cycling road) near all four start tiles (both ends and the middle); no flat tile |
 
-**N is frozen at 66 (32 Johto, 34 Kanto).** Milestones for N = 66 follow `Xmas_MilestoneCount`: 25% at 17, 50% at 33, 75% at 50, 100% at 66. Every "72" in docs and tools was changed to 66. Placements, all 72 candidates (the 6 removed ones are marked; maps are listed by map-header id; Route 29 was already collected in the test save and is shown by the 25% milestone run):
+Cianwood (sand) and Route 27 were retired in the first pass and are back: Cianwood places at its seed 189,357; Route 27 places from the 805,400 start (831,391, seed moved to the hidden item at 858,394).
+
+**Fixed ids (save safety).** An ornament's id is its slot in the ORIGINAL 72-entry list (`tools/xmas_ids_golden.txt`, the maps of the first test build) and never changes: the sidecar stores progress by id. A retired map keeps its id as an inactive entry; the total shown to the player is the number of ACTIVE ids (**68**: 33 Johto, 35 Kanto); counting, percentage, milestones and pickup only look at active ids (`Xmas_SetActive`, hook exports `SS3DS_XmasOrnSlots/Active`). `tools/xmas_manifest.py` asserts that the first 72 ids keep their maps, so it fails if anybody reorders. Checked: host test (201 checks, incl. an old 72-era sidecar and retired ids that never count) and **EMU**: a sidecar with ids 3, 20, 29 (retired) and 56 loads as "3 of 68". New maps may only be APPENDED.
+
+Milestones for N = 68 (`Xmas_MilestoneCount`): 25% at 17, 50% at 34, 75% at 51, 100% at 68. Placements (first full sweep, 72 candidates; the second sweep above changed ids 20, 29, 50, 56 only):
 
 | map id | entrance x,z | entrance kind | ornament tile | distance from entrance (|dx|+|dz|) | seed | entrances tried |
 |---|---|---|---|---|---|---|
@@ -195,7 +197,7 @@ Config `xmas_sweep=1` (default 0) makes the game itself walk through every manif
 | 67 | 564,391 | door/gate | 544,393 | 22 | 522,388 | 1 |
 | 73 | 511,269 | door/gate | 481,241 | 58 | 481,241 | 1 |
 | 74 | 392,462 | door/gate | 415,469 | 30 | 421,469 | 1 |
-| 75 | - | - | NO TILE (removed) | - | - | 4 |
+| 75 | - | - | NO TILE in the first pass (ids 20, 29, 50, 56: see the second sweep above) | - | - | 4 |
 | 76 | 358,325 | door/gate | 371,335 | 23 | 371,335 | 1 |
 | 77 | 269,238 | door/gate | 281,254 | 28 | 309,256 | 1 |
 | 78 | 376,149 | door/gate | 406,163 | 44 | 406,163 | 1 |
@@ -204,7 +206,7 @@ Config `xmas_sweep=1` (default 0) makes the game itself walk through every manif
 | 89 | 697,144 | door/gate | 694,159 | 18 | 696,159 | 1 |
 | 90 | 811,260 | door/gate | 813,261 | 3 | 827,263 | 1 |
 | 94 | 237,266 | door/gate | 239,274 | 10 | 239,307 | 1 |
-| 95 | - | - | NO TILE (removed) | - | - | 4 |
+| 95 | - | - | NO TILE in the first pass (ids 20, 29, 50, 56: see the second sweep above) | - | - | 4 |
 | 96 | 40,86 | door/gate | 48,65 | 29 | 1,19 | 1 |
 | 113 | 430,261 | door/gate | 424,278 | 23 | 424,278 | 1 |
 | 151 | 149,384 | door/gate | 129,389 | 25 | 112,395 | 1 |
@@ -225,13 +227,13 @@ Config `xmas_sweep=1` (default 0) makes the game itself walk through every manif
 | 22 | 1345,393 | seed used | 1346,393 | 1 | 1345,393 | 1 |
 | 23 | 1248,422 | door/gate | 1274,436 | 40 | 1303,439 | 1 |
 | 24 | 1151,276 | door/gate | 1150,278 | 3 | 1151,278 | 1 |
-| 25 | - | - | NO TILE (removed) | - | - | 1 |
+| 25 | - | - | NO TILE in the first pass (ids 20, 29, 50, 56: see the second sweep above) | - | - | 1 |
 | 26 | 1155,426 | door/gate | 1154,428 | 3 | 1162,437 | 1 |
 | 27 | 936,266 | door/gate | 944,268 | 10 | 944,272 | 1 |
 | 28 | 1325,83 | seed used | 1326,83 | 1 | 1325,83 | 1 |
 | 29 | 1407,38 | door/gate | 1376,46 | 39 | 1327,41 | 1 |
 | 30 | 923,345 | door/gate | 922,320 | 26 | 923,316 | 1 |
-| 31 | - | - | NO TILE (removed) | - | - | 3 |
+| 31 | - | - | NO TILE in the first pass (ids 20, 29, 50, 56: see the second sweep above) | - | - | 3 |
 | 32 | 887,266 | door/gate | 880,268 | 9 | 874,262 | 1 |
 | 49 | 1033,363 | door/gate | 1031,373 | 12 | 1031,373 | 1 |
 | 50 | 1045,239 | door/gate | 1053,247 | 16 | 1053,247 | 1 |
@@ -245,15 +247,15 @@ Config `xmas_sweep=1` (default 0) makes the game itself walk through every manif
 | 58 | 912,218 | door/gate | 910,209 | 11 | 910,209 | 1 |
 | 59 | 1300,253 | door/gate | 1301,226 | 28 | 1301,226 | 1 |
 | 91 | 1203,453 | door/gate | 1209,455 | 8 | 1210,456 | 1 |
-| 92 | - | - | NO TILE (removed) | - | - | 2 |
-| 93 | - | - | NO TILE (removed) | - | - | 1 |
+| 92 | - | - | NO TILE in the first pass (ids 20, 29, 50, 56: see the second sweep above) | - | - | 2 |
+| 93 | - | - | NO TILE in the first pass (ids 20, 29, 50, 56: see the second sweep above) | - | - | 1 |
 
-Milestone runs (**EMU**, save copies, test sidecar set one ornament below the step, then the real pickup in the game; repeated for N = 66 with the final build): 25% at 17/66: PP Max x1 in the bag (PKHeX); 50% at 33/66: Elf unlocked; 75% at 50/66: Rare Candy 1 -> 6 (PKHeX); 100% at 66/66: all counted, Snowman unlocked. Not run: handheld. (An earlier pass printed 17/72 because the hook marker had not been bumped and the build kept the old list; fixed with marker v14.)
+Milestone runs: see below. Not run: handheld.
 
-## Outfits status (2026-12-25; HOST = PC scripts, EMU = headless Azahar on save copies, NOT RUN = not done)
-- Generator `tools/xmas_art/make_outfits.py` (HOST): reads the stock avatar frames from the ROM only as a template on the PC, writes `ss3ds_xmas_outfits.h` with our own pixels (a full palette per frame, and "keep" where the stock pixel stays: face, hands). Santa, Elf and Snowman for Ethan and Lyra, 11 avatar states each: walk/run, cycle, surf, HM pose, water, fishing, Pokégear pose, save, heal, ladder, apricorn. Contact sheets (1x and 6x, stock row above) were written to F:\3ds\christmas\outfits_2026-12-25.
-- Swap in the game (hook 0352, `P3DS_XmasOutfitApply`): after the avatar model is read from the ROM the palette and texels are replaced when an outfit is worn (config `xmas_outfit` 1..3 for tests, or the one chosen on the tree page).
-- Picker: tap an unlocked name on the OUTFITS card of the tree page to wear it, tap it again for normal clothes; saved in the sidecar only. The model is reloaded at the next map load, so the change shows after the next warp or load. **EMU**: tap Elf -> worn 2, tap Elf again -> 0, tap Santa -> worn 1, sidecar read back as active 1.
-- Seen in the field in **EMU**: Santa (Lyra, 4 directions), Elf (Lyra), Snowman (Lyra). Ethan, cycling, surfing, fishing, HM pose and the other states are only checked on the HOST contact sheets. NOT RUN: handheld, every non-walk state in game.
-- Not drawn, stay stock clothes: Rocket disguise (95/96), Pokéathlon (99/100), HERO_2 (213/214), SAVER (248/249). Story clothes always win.
-- Known flaws, OPEN: Ethan's front frames show a dark streak across the forehead under the cap band; Lyra's Santa coat is not flared; the Snowman's side views are flat and the body is only a little wider than stock; the Elf boots read as dark blobs at 1x.
+## Outfits status (2026-12-25, second pass after review; HOST = PC scripts, EMU = headless Azahar on save copies, NOT RUN = not done)
+- Generator `tools/xmas_art/make_outfits.py` (HOST): the ROM frames are only a template on the PC (silhouette, head line, feet line, step motion). Each output sprite now starts EMPTY and holds only our own pixels plus KEEP for the face, fringe, pigtails and hands. Below the chin the WHOLE body is drawn: outline, three shades lit from the upper left, sleeves with seams and cuffs, one belt line with a 2 px buckle (front), one hem line, 2 px boots, a coat one pixel wider than stock at the hem (two for Lyra, flared). Santa: low cap that leans, fur band with a fluffy edge, tip that flops over with a bobble swinging beside the head. Elf: tall narrow cone with a bent, flicking tip and a zigzag red brim, pointed ear pixels, green tunic with zigzag hem, red collar and cuffs, gold belt, pointed toes in the side views. Snowman: black top hat with a red band raised well above the eyes, round cream body with a shaded right edge, three buttons (one on the visible edge in side views), scarf whose tail hangs behind and swings, a knot in the back view. Not a recolour: the stock coat is not used. Contact sheets (1x and 6x, stock row above): F:\3ds\christmas\outfits_2026-12-25-v2.
+- Swap in the game (hook 0352): after the avatar model is read the palette and texels are replaced when an outfit is worn (`xmas_outfit` 1..3 for tests, or the one chosen on the tree page, saved in the sidecar only). Picker: tap an unlocked name on the OUTFITS card to wear it, tap it again for normal clothes. **The model is reloaded by the game at the next map load; I found no safe live reload, so the card says "shows next map".**
+- EMU: walking in the four directions with `xmas_outfit` 1, 2 and 3 (Lyra) on Route 29. The earlier picker test (tap Elf, tap again, tap Santa; sidecar active 1) was done with the first art. HOST only: Ethan, running, and every other state.
+- Vehicle states (bike, surf board, water, fishing): the rider is redrawn but the vehicle pixels share the outfit palette, so the bike frame and wheels come out in the outfit colours (red for Santa). OPEN, not yet fixed: keep the vehicle colours.
+- Not drawn, stay stock: Rocket disguise (95/96), Pokéathlon (99/100), HERO_2 (213/214), SAVER (248/249). Story clothes always win.
+- Other OPEN items: Lyra's front face keeps little detail under the Santa cap; arms/sleeves in the front view are a flat band.

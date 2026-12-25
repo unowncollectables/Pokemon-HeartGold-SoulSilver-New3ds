@@ -99,16 +99,26 @@ void P3DS_XmasGranted(void) {
 void P3DS_XmasNoteSave(void) { txnCount++; }
 /* ---- ornaments (hook 0349): n = the manifest size the game side compiled in ---- */
 int P3DS_XmasEnrolled(void) { int r; LK(); r = bound && S.enrolled && P3DS_XmasCfg(); /* an unreadable record closes the gift, not the hunt */ UK(); return r; }
+extern int SS3DS_XmasOrnSlots(void) __attribute__((weak)); /* hook 0349: size of the original id list */
+extern int SS3DS_XmasOrnActive(unsigned id) __attribute__((weak));
+static void xmasActInit(void) { /* fixed ids: tell xmas.c which ids are in the manifest (once) */
+  static int done; unsigned char m[XMAS_MAX_ORN / 8]; int i, n;
+  if (done || !SS3DS_XmasOrnSlots || !SS3DS_XmasOrnActive) return;
+  n = SS3DS_XmasOrnSlots(); if (n <= 0 || n > XMAS_MAX_ORN) return;
+  for (i = 0; i < (int)sizeof m; i++) m[i] = 0;
+  for (i = 0; i < n; i++) if (SS3DS_XmasOrnActive((unsigned)i)) m[i >> 3] |= (unsigned char)(1u << (i & 7));
+  Xmas_SetActive(m, (unsigned)n); done = 1;
+}
 int P3DS_XmasCollected(unsigned id) { int r; LK(); r = bound && id < XMAS_MAX_ORN && (S.orn[id >> 3] & (1u << (id & 7))); UK(); return r; }
 /* 1 = newly collected (durable now: the bit is on the SD card before the object goes away) */
 int P3DS_XmasCollect(unsigned id, unsigned n) {
   int r = 0;
-  LK();
+  LK(); xmasActInit();
   if (bound && Xmas_Collect(&S, id, n)) { r = 1; persist("ornament"); PSPNativeMemLog("[XMAS] ornament %u/%u", Xmas_Count(&S, n), n); }
   UK();
   return r;
 }
-unsigned P3DS_XmasCount(unsigned n) { unsigned r; LK(); r = bound ? Xmas_Count(&S, n) : 0; UK(); return r; }
+unsigned P3DS_XmasCount(unsigned n) { unsigned r; LK(); xmasActInit(); r = bound ? Xmas_Count(&S, n) : 0; UK(); return r; }
 /* kind 0 = PP Max x1 (25%), 1 = Rare Candy x5 (75%); 1 = one is earned and unpaid */
 int P3DS_XmasRewardPending(int *kind) {
   int ms = 0, r;
@@ -129,6 +139,7 @@ int P3DS_XmasViewGet(XmasView *v) {
   static XmasView last;
   static int lastOn;
   if (lkInit && LightLock_TryLock(&lk) == 0) {
+    xmasActInit();
     last.total = SS3DS_XmasOrnTotal ? (unsigned)SS3DS_XmasOrnTotal() : 0;
     lastOn = bound && S.enrolled && last.total > 0;
     last.count = Xmas_Count(&S, last.total);
