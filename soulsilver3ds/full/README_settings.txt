@@ -590,8 +590,8 @@ battle_camera=1    L+R+Y > DEBUG > Battle camera (2026-12-19). How CAMERA
   under them. Live from the next battle.
   Reuses the retired MOBILE PC DEV row (mobile_pc_dev is ignored).
   With the place picture shown (CAMERA or LIVE) the grass platforms are
-  hidden and the Pokemon stand on the place with a soft shadow (Look A,
-  2026-12-24, hooks 0344 and 0345); the camera tips down when the ground
+  hidden and the Pokemon stand on the place with a light soft shadow (Look A,
+  2026-12-24, hooks 0344, 0345 and 0347); the camera tips down when the ground
   under the foe would be a wall.
 battle_boxes=0     L+R+Y > DEBUG > Battle layout (2026-12-24). 0 DS (default),
   1 NATIVE: with Native wide ALL, the battle laid out for the 400x240 screen.
