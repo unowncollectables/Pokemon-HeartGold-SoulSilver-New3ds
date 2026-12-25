@@ -60,7 +60,7 @@ void P3DS_Toast(const char *) {}
 static SPg gPg;
 extern "C" { /* link stubs for pieces this check does not draw */
 uint32_t GetMonIconNaixEx(uint32_t, int, uint32_t) { return 0; } uint8_t GetMonIconPaletteEx(uint32_t, uint32_t, uint32_t) { return 0; }
-static int hostWeather; int P3DS_AmbientWeatherCfg(void) { return hostWeather; } int P3DS_ContestOn(void) { return 0; } P3DS_ContestInfo P3DS_Ct;
+static int hostWeather; int P3DS_AmbientWeatherCfg(void) { return hostWeather; } int P3DS_ContestOn(void) { return 0; } P3DS_ContestInfo P3DS_Ct; volatile int P3DS_FlyN; volatile unsigned short P3DS_FlyList[32];
 int P3DS_TaskCount(int) { return 0; } int P3DS_TaskGet(int, int, P3DS_TaskView *) { return 0; } void P3DS_TaskResets(int, char *o, int n) { if (n) o[0] = 0; } int P3DS_TasksOn(void) { return 0; }
 P3DS_TrkDaycare P3DS_TrkDc; int P3DS_TrkOn(void) { return 0; } volatile int P3DS_TrkReady; P3DS_TrkRoamer P3DS_TrkRoam[4]; }
 static bool blPgDraw(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y1, bool blink) {
