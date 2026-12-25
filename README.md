@@ -637,6 +637,7 @@ Conduct, contributing, and security live in [`.github/`](.github/).
 - [pret/pokeheartgold](https://github.com/pret/pokeheartgold), [pret/pokeplatinum](https://github.com/pret/pokeplatinum), and [IbrahimIrfan/pspoke](https://github.com/IbrahimIrfan/pspoke) provide the decompilation and native build foundations.
 - [3ds-platinum](https://github.com/unowncollectables/3ds-platinum) and [GabeSud0/pokeplatinum-3ds](https://github.com/GabeSud0/pokeplatinum-3ds) contributed platform code, patches, and interface work.
 - [devkitPro](https://devkitpro.org/), libctru, citro3d, and [Azahar](https://azahar-emu.org/) provide tooling for development and testing, and the README screenshots were recorded in standard Azahar. Claude, Grok Bot, and Codex contributed code, tooling, and documentation.
+- The Christmas outfits build on the free [Gen 4 character customization pack](https://eeveeexpo.com/resources/317/) by Poltergeist (Coffee Cup).
 - New3DS FBI is this project's installer fork of [FBI by Steveice10](https://github.com/Steveice10/FBI).
 - Thanks to everyone who tests builds and shares logs. See [third-party notices](docs/THIRD_PARTY.md) for full attributions.
 

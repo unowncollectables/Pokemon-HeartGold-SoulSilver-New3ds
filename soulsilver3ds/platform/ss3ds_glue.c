@@ -381,6 +381,8 @@ unsigned int SS3DS_SummaryRelease(unsigned int mon, unsigned int locked)
                         P3DS_SumIV[3], P3DS_SumIV[4], P3DS_SumIV[5], P3DS_SumEV[0], P3DS_SumEV[1], P3DS_SumEV[2],
                         P3DS_SumEV[3], P3DS_SumEV[4], P3DS_SumEV[5]);
     }
+    { extern int P3DS_XmasIsGift(unsigned, unsigned); extern volatile int P3DS_SumGift;
+      P3DS_SumGift = P3DS_XmasIsGift(GetMonData(mon, 0 /* MON_DATA_PERSONALITY */, 0), GetMonData(mon, 7 /* MON_DATA_OT_ID */, 0)); } /* xmas: port-only summary dressing, nothing written to the Pokemon */
     if (P3DS_RibbonOn()) P3DS_RibbonCapture(mon, (unsigned (*)(unsigned, int, void *))GetMonData); /* ribbon_check: read-only, ribbons.c */
     return ReleaseMonLock(mon, locked);
 }

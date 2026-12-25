@@ -160,10 +160,11 @@ static void ssSaveBackup(const char *why) { ssLock(); ssSaveBackupLocked(why); L
 /* hook 0119: the game finished a save (CARD_UnlockBackup, after its fsync). Called on the game thread, so only note the time;
    P3DS_FrameHook makes the backup 2 s after the last save transaction (a save is several Lock/Unlock pairs). */
 static volatile u64 ssDoneAt;
-void P3DS_SaveDone(void) { ssDoneAt = svcGetSystemTick() | 1; }
+void P3DS_SaveDone(void) { extern void P3DS_XmasNoteSave(void); P3DS_XmasNoteSave(); ssDoneAt = svcGetSystemTick() | 1; } /* Christmas 2026: count native save transactions (xmas_bridge.c) */
 static void ssSaveTick(void) {
     if (ssBakFailed) { static int toasted; ssBakFailed = 0; if (!toasted++) { extern void P3DS_Toast(const char *); P3DS_Toast("SAVE BACKUP FAILED - SD FULL?"); } } /* one toast per run, the log has every failure */
     u64 t = ssDoneAt; if (!t || svcGetSystemTick() - t < 2000ull * CPU_TICKS_PER_MSEC) return;
+    { extern void P3DS_XmasSaveDone(void); P3DS_XmasSaveDone(); } /* Christmas 2026: the journaled gift is in the finished save (xmas_bridge.c) */
     extern int P3DS_CfgInt(const char *, int);
     if (!P3DS_CfgInt("save_backup_bg", 1)) { ssDoneAt = 0; ssSaveBackup("after save"); return; }
     if (ssBgBusy || quitting) return;                       /* try again next frame; ssDoneAt stays set */

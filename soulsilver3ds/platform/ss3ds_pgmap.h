@@ -76,6 +76,7 @@ struct SPg {
   int sel = -1; int viewX = -1; int lastLoc = -2;
   int zoom = 1; int viewY = -1; int panAcc = 0; float accX = 0, accY = 0, velX = 0, velY = 0; /* 2026-11-18: sub-pixel pen pan + fling (map px) */ /* zoom 1 = the normal map; viewY is the map row at the top when zoom is 2 */
   int zmX0 = 0, zmY0 = 0, zmX1 = 0, zmY1 = 0, zpX0 = 0, zpY0 = 0, zpX1 = 0, zpY1 = 0; /* minus / plus, DS px; x1==x0 means hidden */
+  bool xtOpen; int xtX0, xtY0, xtX1, xtY1; /* Christmas tree page (ss3ds_xmas_ui.h), its chip left of the achievements folder */
   bool weather; int wxX0, wxY0, wxX1;
   int markX, markY; bool markOk, gameMarker; /* run 11: marker position (DS px) for the native overlay, and whether the game's head is used */
   bool ov; int ovScroll; int ovRows[kPgN]; int ovN, ovListY0, ovListY1, ovTop; /* run 13: progress overview (menu-dots button) */
@@ -938,8 +939,10 @@ static bool pgWeatherHit(const SPg &p, int x, int y) {
 static inline uint32_t pgFade(uint32_t c) {
   const int r = c & 255, g = c >> 8 & 255, bl = c >> 16 & 255, l = (r * 77 + g * 150 + bl * 29) >> 8;
   return SUI_RGB((((r * 3 + l) >> 2) * 3 + 92) >> 2, (((g * 3 + l) >> 2) * 3 + 112) >> 2, (((bl * 3 + l) >> 2) * 3 + 120) >> 2); }
+#include "ss3ds_xmas_ui.h"
 static void pgDraw(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, int X1, int Y1, bool blink) {
-  const int aw = X1 - X0, ah = Y1 - Y0; p.nIco = 0; p.zmX1 = p.zpX1 = p.wxX1 = p.achX1 = p.dotsX1 = 0; p.zoom = pgMapZoom(); gPgPress = &p;
+  const int aw = X1 - X0, ah = Y1 - Y0; p.nIco = 0; p.xtX1 = p.zmX1 = p.zpX1 = p.wxX1 = p.achX1 = p.dotsX1 = 0; p.zoom = pgMapZoom(); gPgPress = &p;
+  if (p.xtOpen && gXtOn) { p.markOk = false; xtPage(b, T, X0, Y0, X1, Y1); pgDots(b, p, X1, Y0); xtChip(b, p); return; }
   if (p.achOpen) { p.markOk = false; pgAchPanel(b, T, p, X0, Y0, X1, Y1); pgDots(b, p, X1, Y0); return; }
   if (p.ov) { p.markOk = false; pgOverview(b, T, p, X0, Y0, X1, Y1); pgDots(b, p, X1, Y0); return; }
   const int z = p.zoom < 2 ? 1 : 2; int visW = aw / z; if (visW < 1) visW = 1;
@@ -1082,7 +1085,8 @@ static void pgDraw(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, int X1
     pgZoomChip(b, X0 + 2, ty + 2, false); pgZoomChip(b, X0 + 17, ty + 2, true);
     p.zmX0 = X0 + 2; p.zmY0 = ty + 2; p.zmX1 = X0 + 14; p.zmY1 = ty + 14; p.zpX0 = X0 + 17; p.zpY0 = ty + 2; p.zpX1 = X0 + 29; p.zpY1 = ty + 14;
     pgDots(b, p, X1, ty);
-    if (weatherEnabled) pgWeatherButton(b, T, p, p.achX0 - 26, ty + 2, weather);
+    if (gXtOn) xtChip(b, p);
+    if (weatherEnabled) pgWeatherButton(b, T, p, (gXtOn ? p.xtX0 : p.achX0) - 26, ty + 2, weather);
     /* radar key: one strip along the bottom of the map, above the card */
     if (weather) { const int by = (p.sel >= 0 ? Y1 - pgCardH(p) : Y1) - 13;
       if (by > ty + 16) { if (visibleWeather) pgWeatherLegend(b, T, X0, by, X1, visibleWeather, true); else pgWeatherStatusBar(b, T, X0, by, X1, visibleWeather); } } }

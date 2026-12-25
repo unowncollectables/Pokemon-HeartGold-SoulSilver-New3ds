@@ -1,0 +1,51 @@
+From 5b477998981f771483866beb9fe656f5ebc92934 Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 14:21:20 +0000
+Subject: [PATCH] ss3ds: hook 0348 v8: gift girl stands in the open, not under
+ a roof
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0348_xmas.py | 10 ++++++----
+ 1 file changed, 6 insertions(+), 4 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
+index 21ad306..45431ad 100755
+--- a/scripts/ss3ds_hooks.d/0348_xmas.py
++++ b/scripts/ss3ds_hooks.d/0348_xmas.py
+@@ -28,10 +28,10 @@ import re
+ HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
+ # an ornament block (hook 0349) that sits before this block would use its statics before they exist: drop it, 0349 puts it back after the END marker
+ oi, bi = s.find('/* SS3DS-XMAS-ORN-BEGIN'), s.find('/* SS3DS-XMAS-BEGIN')
+-if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v7 ' not in s):
++if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v8 ' not in s):
+     s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
+     open(p, 'w').write(s)
+-if 'SS3DS-XMAS-BEGIN v7 ' in s:
++if 'SS3DS-XMAS-BEGIN v8 ' in s:
+     sys.exit(0)
+ s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
+ if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
+@@ -467,7 +467,9 @@ static void SS3DS_XmasStartTalk(FieldSystem *fs, int kind) {
+ }
+ 
+ /* Goldenrod City, around the Department Store entrance (warp at 365,368): the first free walkable tile of this list */
+-static const s16 kXmasSpot[][2] = { { 365, 372 }, { 363, 371 }, { 367, 371 }, { 361, 372 }, { 369, 372 }, { 365, 375 } };
++/* The roof of the building south of the plaza hides everything from z 372 on for x 364..369 (the first version put her at 365,372: A worked, nobody saw her).
++   So she stands on the rows in front of the store, beside the path from its door, and clear of the stock woman at 363,372. */
++static const s16 kXmasSpot[][2] = { { 367, 370 }, { 367, 371 }, { 361, 370 }, { 361, 371 }, { 360, 371 } };
+ 
+ static void SS3DS_XmasSpawn(FieldSystem *fs) {
+     ObjectEvent ev;
+@@ -557,7 +559,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+ 
+ '''
+ 
+-BEGIN = '/* SS3DS-XMAS-BEGIN v7 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v8 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
+ END = '/* SS3DS-XMAS-END */\n'
+ s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
+          BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
+-- 
+2.43.0
+

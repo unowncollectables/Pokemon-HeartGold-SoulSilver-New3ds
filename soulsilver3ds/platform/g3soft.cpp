@@ -218,8 +218,8 @@ static int postVblCfg(){static int v=-1;if(v<0){v=1;FILE*f=fopen("sdmc:/3ds/soul
 extern "C" int P3DS_CfgInt(const char*,int);
 static Tex b2Tex[4]; /* ss3ds 0298 Black 2 battle sprites, see b2Lookup */
 static Tex shTex[2]; /* ss3ds 0345/0347 soft ground shadow, see shLookup */
-static Tex folTex[8*8]; /* run 73: slot 0 follower, slots 1..6 visible wild Pokemon (ss3ds 0110: 6 at once; 8 frames each), 7 = ambient flyer (0217) */
-static Tex*GetTexture(){u64 t=svcGetSystemTick();Tex*r=GetTextureImpl();if(r&&(r<folTex||r>=folTex+8*8)&&(r<b2Tex||r>=b2Tex+4)&&(r<shTex||r>=shTex+2)&&r->useF!=g3FrameNo+1){r->useF=g3FrameNo+1;if(usedN<96)usedTex[usedN++]=r;}u64 d=svcGetSystemTick()-t;prTex+=d;P3DS_SpkGetTexTicks+=d;return r;}
+static Tex folTex[9*8]; /* ss3ds xmas: slot 8 = the Christmas ornament */ /* run 73: slot 0 follower, slots 1..6 visible wild Pokemon (ss3ds 0110: 6 at once; 8 frames each), 7 = ambient flyer (0217) */
+static Tex*GetTexture(){u64 t=svcGetSystemTick();Tex*r=GetTextureImpl();if(r&&(r<folTex||r>=folTex+9*8)&&(r<b2Tex||r>=b2Tex+4)&&(r<shTex||r>=shTex+2)&&r->useF!=g3FrameNo+1){r->useF=g3FrameNo+1;if(usedN<96)usedTex[usedN++]=r;}u64 d=svcGetSystemTick()-t;prTex+=d;P3DS_SpkGetTexTicks+=d;return r;}
 /* Decode into an explicit pixel buffer. front_ov prep uses a side buffer so t->px is never rewritten while the
    worker may still CRC/sample the submit-time image (a61df82: 71 texCrc mismatches with in-place DecodeTex). */
 static bool DecodeTexTo(Tex*e,u32*o){if(!e||!o)return false;const unsigned fmt=e->fmt,w=e->w,h=e->h;
@@ -297,7 +297,18 @@ extern "C" void P3DS_WildFree(int sl){
  for(int k=0;k<8;k++){Tex&t=folTex[sl*8+k];texFree(t.gt);t.gt=nullptr;free(t.px);t.px=nullptr;}
  folCurS[sl]=-1;
 }
-static inline Tex*folLookup(const G3SIM_TexImageParam_t&p){if(p.textureOffset>0x7FFF8||p.textureOffset<0x7FFC0||p.textureFormat!=3||(s_texPlttBase&~0x70u)!=0x1FF00)return nullptr;Tex*t=&folTex[((0x7FFF8-p.textureOffset)/8)*8+((s_texPlttBase>>4)&7)];return t->px?t:nullptr;}
+
+/* ss3ds xmas: the Christmas ornament is drawn by the field hook as one textured quad (0x7FFB8 = frame slot 8), from the original art in tools/xmas_art */
+#include "../../tools/xmas_art/xmas_ornament.inc"
+extern "C" int P3DS_XmasOrnLoad(int pal){
+ static int cur=-1;if(pal<0||pal>2)pal=0;if(cur==pal&&folTex[64].px)return 1;
+ Tex&t=folTex[8*8];gtDrainIfBusy(3);if(!t.px)t.px=(u32*)malloc(32*32*4);if(!t.px)return 0;
+ for(unsigned i=0;i<32*32;i++){unsigned ix=(kXmasOrnPix[i>>1]>>((i&1)*4))&15;t.px[i]=ix?c555(kXmasOrnPal[pal][ix],255):0;}
+ texFree(t.gt);t.gt=nullptr;t.off=0x7FFF8-8*8;t.pal=0x1FF00;t.fmt=3;t.w=32;t.h=32;t.c0=1;t.gen=0;t.raw=nullptr;t.rawN=0;cur=pal;
+ PSPNativeMemLog("[XMAS] ornament texture loaded, palette %d",pal);return 1;}
+extern "C" int P3DS_XmasOrnPixel(int pal,int x,int y){ /* RGB555 of one art pixel, -1 = clear */
+ if(pal<0||pal>2||x<0||x>31||y<0||y>31)return -1;unsigned i=y*32+x,ix=(kXmasOrnPix[i>>1]>>((i&1)*4))&15;return ix?(int)kXmasOrnPal[pal][ix]:-1;}
+static inline Tex*folLookup(const G3SIM_TexImageParam_t&p){if(p.textureOffset>0x7FFF8||p.textureOffset<0x7FFB8||p.textureFormat!=3||(s_texPlttBase&~0x70u)!=0x1FF00)return nullptr;Tex*t=&folTex[((0x7FFF8-p.textureOffset)/8)*8+((s_texPlttBase>>4)&7)];return t->px?t:nullptr;}
 /* ss3ds 0298 Black 2 battle sprites (b2sprites.c): one port-side texture per battler slot. The game hook draws them with
    format 3, offset 0x7FF80 + 8 * slot and palette base 0x1FE80, a pair no real texture uses. */
 static inline Tex*b2Lookup(const G3SIM_TexImageParam_t&p){if(p.textureFormat!=3||s_texPlttBase!=0x1FE80u||p.textureOffset<0x7FF80||p.textureOffset>0x7FF98||(p.textureOffset&7))return nullptr;Tex*t=&b2Tex[(p.textureOffset-0x7FF80)/8];return t->px?t:nullptr;}
@@ -332,7 +343,7 @@ static Tex*GetTextureImpl(){
  /* 2026-11-07: only a live follower/wild/flyer slot (format 3, its palette base, pixels loaded) takes this branch. #357 widened it to 0x7FFC0 and
     returned folLookup's nullptr for any other texture there: a real texture at the very top of texture VRAM (the battle grass / shiny sparkle
     8x8 at 0x7FFC0) then drew untextured, a big flat box in the wild battle intro and no shiny effect. Everything else uses the normal cache. */
- if(p.textureOffset>=0x7FFC0&&p.textureOffset<=0x7FFF8){Tex*ft=folLookup(p);if(ft)return ft;}
+ if(p.textureOffset>=0x7FFB8&&p.textureOffset<=0x7FFF8){Tex*ft=folLookup(p);if(ft)return ft;}
  unsigned w=p.textureSSize,h=p.textureTSize;if(w<8||h<8||w>1024||h>1024)return nullptr;
  for(unsigned i=0;i<texN;i++){Tex&t=texCache[i];if(t.off==p.textureOffset&&t.pal==s_texPlttBase&&t.fmt==fmt&&t.w==w&&t.h==h&&t.c0==p.color0){
    if(t.gen==PSPNativeVramGen){t.lru=++texTick;return &t;}
@@ -1351,7 +1362,7 @@ void G3SIM_FlushDeferred(){
  gtDrain(1);gtFrameStats();
  /* Clear freeze after drain (pins may still be held until End under texsafe; GpuRawJ CRC is done). */
  for(unsigned i=0;i<texN;i++)texCache[i].freeze=0;
- for(unsigned i=0;i<64;i++)folTex[i].freeze=0;
+ for(unsigned i=0;i<72;i++)folTex[i].freeze=0;
  if(frontOv){static unsigned n;if(++n>=300){PSPNativeMemLog("[FRONT] 300f: prep during drain on %u frames, %u tex side-decoded, %u us (freeze+side; overlaps raw/expand)",frontOvFrames,frontOvPrepN,frontOvPrepUs);frontOvPrepN=frontOvPrepUs=frontOvFrames=n=0;}}
  /* Stereo share: expand on game thread if worker did not (GPU stereo leaves pending for End). */
  {u64 tExp0=svcGetSystemTick();

@@ -1,0 +1,496 @@
+From 13d6e6366d096c564849a51f84739af2c4066e09 Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 00:38:52 -0500
+Subject: [PATCH 349/350] ss3ds: hooks 0349 + 0350 Christmas in Johto 2026
+ ornament hunt (72 ornaments) and save filter for the temporary objects
+
+---
+ scripts/ss3ds_hooks.d/0348_xmas.py      |  43 ++++-
+ scripts/ss3ds_hooks.d/0349_xmas_orn.inc |  76 ++++++++
+ scripts/ss3ds_hooks.d/0349_xmas_orn.py  | 246 ++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0349_xmas_orn.sh  |   4 +
+ scripts/ss3ds_hooks.d/0350_xmas_save.py |  14 ++
+ scripts/ss3ds_hooks.d/0350_xmas_save.sh |   4 +
+ 6 files changed, 378 insertions(+), 9 deletions(-)
+ create mode 100644 scripts/ss3ds_hooks.d/0349_xmas_orn.inc
+ create mode 100755 scripts/ss3ds_hooks.d/0349_xmas_orn.py
+ create mode 100755 scripts/ss3ds_hooks.d/0349_xmas_orn.sh
+ create mode 100755 scripts/ss3ds_hooks.d/0350_xmas_save.py
+ create mode 100755 scripts/ss3ds_hooks.d/0350_xmas_save.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
+index e81f068..21ad306 100755
+--- a/scripts/ss3ds_hooks.d/0348_xmas.py
++++ b/scripts/ss3ds_hooks.d/0348_xmas.py
+@@ -26,7 +26,12 @@ p = 'src/field/field_control.c'
+ s = open(p).read()
+ import re
+ HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
+-if 'SS3DS-XMAS-BEGIN v3 ' in s:
++# an ornament block (hook 0349) that sits before this block would use its statics before they exist: drop it, 0349 puts it back after the END marker
++oi, bi = s.find('/* SS3DS-XMAS-ORN-BEGIN'), s.find('/* SS3DS-XMAS-BEGIN')
++if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v7 ' not in s):
++    s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
++    open(p, 'w').write(s)
++if 'SS3DS-XMAS-BEGIN v7 ' in s:
+     sys.exit(0)
+ s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
+ if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
+@@ -112,6 +117,12 @@ static void SS3DS_XmasBuild(Pokemon *mon, const SS3DSXmasGift *g, u32 pid, Playe
+     int i;
+     u32 friendship = (u32)GetMonBaseStat(g->species, BASE_EGG_CYCLES);
+     CreateMon(mon, g->species, 1, 32, TRUE, pid, OT_ID_PLAYER_ID, 0);
++    /* CreateMon drew the IVs from the LCRNG right after the PID: that is a wild-style (Method 1) correlation, which PKHeX rejects for a hatched egg.
++       Daycare eggs have IVs unrelated to the PID, so draw them from the other generator. */
++    for (i = 0; i < 6; i++) {
++        v = MTRandom() & 31;
++        SetMonData(mon, (int)(MON_DATA_HP_IV + i), &v);
++    }
+     SetMonData(mon, MON_DATA_POKEBALL, &ball);
+     SetMonData(mon, MON_DATA_FRIENDSHIP, &friendship);
+     SetMonData(mon, MON_DATA_MET_LEVEL, &metLevel);
+@@ -209,13 +220,18 @@ typedef struct SS3DSXmasTalk {
+     struct ListMenu2D *menu;
+ } SS3DSXmasTalk;
+ 
+-enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_END };
++enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEALB, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_END };
+ 
+ static const char *const kXmasPick[4] = { "Collector's Gift", "Trainer's Gift", "Companion's Gift", "Not yet" };
+ static const char *const kXmasReveal[3] = {
+-    "The Collector's Gift!\nDelibird, Jolly nature, level 36,\nholding a Master Ball.",
+-    "The Trainer's Gift!\nStantler, Adamant nature, level 36,\nholding a Lucky Egg.",
+-    "The Companion's Gift!\nA shiny Eevee, Timid nature, level 36,\nholding an Everstone.",
++    "The Collector's Gift!\nDelibird, holding a Master Ball.",
++    "The Trainer's Gift!\nStantler, holding a Lucky Egg.",
++    "The Companion's Gift!\nA shiny Eevee, holding an Everstone.",
++};
++static const char *const kXmasRevealB[3] = {
++    "Level 36, Jolly nature,\nability Vital Spirit.",
++    "Level 36, Adamant nature,\nability Intimidate.",
++    "Level 36, Timid nature,\nability Adaptability.",
+ };
+ static const char *const kXmasReveal2[3] = {
+     "It knows Fake Out, Ice Punch,\nIce Shard and Aerial Ace.",
+@@ -371,7 +387,10 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+         break;
+     }
+     case XT_REVEAL:
+-        SS3DS_XmasSay(e, kXmasReveal[e->choice - 1], XT_REVEAL2);
++        SS3DS_XmasSay(e, kXmasReveal[e->choice - 1], XT_REVEALB);
++        break;
++    case XT_REVEALB:
++        SS3DS_XmasSay(e, kXmasRevealB[e->choice - 1], XT_REVEAL2);
+         break;
+     case XT_REVEAL2:
+         SS3DS_XmasSay(e, kXmasReveal2[e->choice - 1], XT_CONFIRM_OPEN);
+@@ -464,8 +483,10 @@ static void SS3DS_XmasSpawn(FieldSystem *fs) {
+         ev.movement = MOVEMENT_FACE_DOWN;
+         ev.x = (u16)x;
+         ev.z = (u16)z;
+-        if (MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_OBJ_ID, 1, MAP_GOLDENROD, &ev) != NULL) {
+-            PSPNativeMemLog("[XMAS] gift NPC placed (spot %d)", (int)i);
++        LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_OBJ_ID, 1, MAP_GOLDENROD, &ev);
++        if (made != NULL) {
++            MapObject_SetVisible(made, TRUE); /* objects made after the map loaded are not shown until this bit is set */
++            PSPNativeMemLog("[XMAS] gift NPC placed (spot %d) at %d,%d; player at %d,%d", (int)i, x, z, (int)PlayerAvatar_GetXCoord(fs->playerAvatar), (int)PlayerAvatar_GetZCoord(fs->playerAvatar));
+         }
+         return;
+     }
+@@ -506,6 +527,10 @@ void SS3DS_XmasStep(FieldSystem *fs) {
+     }
+     if (SS3DS_XmasNpc(fs) == NULL) {
+         if (++sSpawnWait > 20 && SS3DS_XmasSafe(fs)) SS3DS_XmasSpawn(fs); /* let the map settle first */
++    } else {
++        static int sDbg;
++        LocalMapObject *n = SS3DS_XmasNpc(fs);
++        if (++sDbg == 90) PSPNativeMemLog("[XMAS] npc obj: sprite %d flags %08x pos %d,%d", (int)MapObject_GetSpriteID(n), (unsigned)MapObject_GetFlags(n), (int)MapObject_GetXCoord(n), (int)MapObject_GetZCoord(n));
+     }
+ }
+ 
+@@ -532,7 +557,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+ 
+ '''
+ 
+-BEGIN = '/* SS3DS-XMAS-BEGIN v3 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v7 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
+ END = '/* SS3DS-XMAS-END */\n'
+ s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
+          BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.inc b/scripts/ss3ds_hooks.d/0349_xmas_orn.inc
+new file mode 100644
+index 0000000..0a93245
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.inc
+@@ -0,0 +1,76 @@
++/* generated by tools/xmas_manifest.py: 72 ornaments. The index is the bit in the sidecar: only ever APPEND, never reorder or delete. */
++#define SS3DS_XMAS_N 72
++static const struct { u16 map; u16 x; u16 z; } kXmasOrn[SS3DS_XMAS_N] = {
++    { MAP_ROUTE_29, 619, 407 }, /* route_29 */
++    { MAP_ROUTE_30, 555, 319 }, /* route_30 */
++    { MAP_ROUTE_31, 528, 270 }, /* route_31 */
++    { MAP_ROUTE_32, 460, 432 }, /* route_32 */
++    { MAP_ROUTE_33, 472, 476 }, /* route_33 */
++    { MAP_ROUTE_34, 381, 417 }, /* route_34 */
++    { MAP_ROUTE_35, 357, 278 }, /* route_35 */
++    { MAP_ROUTE_36, 391, 243 }, /* route_36 */
++    { MAP_ROUTE_37, 401, 204 }, /* route_37 */
++    { MAP_ROUTE_38, 291, 175 }, /* route_38 */
++    { MAP_ROUTE_39, 259, 176 }, /* route_39 */
++    { MAP_ROUTE_42, 480, 182 }, /* route_42 */
++    { MAP_ROUTE_43, 530, 106 }, /* route_43 */
++    { MAP_ROUTE_44, 613, 171 }, /* route_44 */
++    { MAP_ROUTE_45, 649, 289 }, /* route_45 */
++    { MAP_ROUTE_46, 617, 333 }, /* route_46 */
++    { MAP_NEW_BARK, 703, 386 }, /* new_bark */
++    { MAP_CHERRYGROVE, 522, 388 }, /* cherrygrove */
++    { MAP_VIOLET, 481, 241 }, /* violet */
++    { MAP_AZALEA, 421, 469 }, /* azalea */
++    { MAP_CIANWOOD, 189, 357 }, /* cianwood */
++    { MAP_GOLDENROD, 371, 335 }, /* goldenrod */
++    { MAP_OLIVINE, 309, 256 }, /* olivine */
++    { MAP_ECRUTEAK, 406, 163 }, /* ecruteak */
++    { MAP_MAHOGANY, 523, 186 }, /* mahogany */
++    { MAP_LAKE_OF_RAGE, 547, 79 }, /* lake_of_rage */
++    { MAP_BLACKTHORN, 696, 159 }, /* blackthorn */
++    { MAP_MOUNT_SILVER, 827, 263 }, /* mount_silver */
++    { MAP_ROUTE_40, 239, 307 }, /* route_40 */
++    { MAP_ROUTE_41, 212, 373 }, /* route_41 */
++    { MAP_NATIONAL_PARK, 1, 19 }, /* national_park */
++    { MAP_RUINS_OF_ALPH, 424, 278 }, /* ruins_of_alph */
++    { MAP_ROUTE_47, 112, 395 }, /* route_47 */
++    { MAP_ROUTE_48, 101, 345 }, /* route_48 */
++    { MAP_ROUTE_1, 1039, 309 }, /* route_1 */
++    { MAP_ROUTE_2, 1041, 212 }, /* route_2 */
++    { MAP_ROUTE_3, 1100, 116 }, /* route_3 */
++    { MAP_ROUTE_4, 1251, 123 }, /* route_4 */
++    { MAP_ROUTE_5, 1306, 188 }, /* route_5 */
++    { MAP_ROUTE_6, 1304, 276 }, /* route_6 */
++    { MAP_ROUTE_7, 1263, 228 }, /* route_7 */
++    { MAP_ROUTE_8, 1380, 235 }, /* route_8 */
++    { MAP_ROUTE_9, 1422, 140 }, /* route_9 */
++    { MAP_ROUTE_10, 1418, 183 }, /* route_10 */
++    { MAP_ROUTE_11, 1371, 292 }, /* route_11 */
++    { MAP_ROUTE_12, 1415, 302 }, /* route_12 */
++    { MAP_ROUTE_13, 1386, 377 }, /* route_13 */
++    { MAP_ROUTE_14, 1345, 393 }, /* route_14 */
++    { MAP_ROUTE_15, 1303, 439 }, /* route_15 */
++    { MAP_ROUTE_16, 1151, 278 }, /* route_16 */
++    { MAP_ROUTE_17, 1129, 390 }, /* route_17 */
++    { MAP_ROUTE_18, 1162, 437 }, /* route_18 */
++    { MAP_ROUTE_22, 944, 272 }, /* route_22 */
++    { MAP_ROUTE_24, 1325, 83 }, /* route_24 */
++    { MAP_ROUTE_25, 1327, 41 }, /* route_25 */
++    { MAP_ROUTE_26, 923, 316 }, /* route_26 */
++    { MAP_ROUTE_27, 882, 396 }, /* route_27 */
++    { MAP_ROUTE_28, 874, 262 }, /* route_28 */
++    { MAP_PALLET, 1031, 373 }, /* pallet */
++    { MAP_VIRIDIAN, 1053, 247 }, /* viridian */
++    { MAP_PEWTER, 1068, 108 }, /* pewter */
++    { MAP_CERULEAN, 1298, 110 }, /* cerulean */
++    { MAP_LAVENDER, 1434, 251 }, /* lavender */
++    { MAP_VERMILION, 1312, 336 }, /* vermilion */
++    { MAP_CELADON, 1230, 272 }, /* celadon */
++    { MAP_FUCHSIA, 1232, 413 }, /* fuchsia */
++    { MAP_CINNABAR_ISLAND, 1044, 506 }, /* cinnabar_island */
++    { MAP_INDIGO_PLATEAU, 910, 209 }, /* indigo_plateau */
++    { MAP_SAFFRON, 1301, 226 }, /* saffron */
++    { MAP_ROUTE_19, 1210, 456 }, /* route_19 */
++    { MAP_ROUTE_20, 1107, 485 }, /* route_20 */
++    { MAP_ROUTE_21, 1042, 439 }, /* route_21 */
++};
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+new file mode 100755
+index 0000000..2ef149a
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+@@ -0,0 +1,246 @@
++#!/usr/bin/env python3
++"""ss3ds 0349: Christmas in Johto 2026 ornament hunt, game-thread half (src/field/field_control.c, after hook 0348). Idempotent via a replaceable block.
++
++One visible ornament per canonical route and town of Johto and Kanto (72, generated from the real map headers and zone event data by
++tools/xmas_manifest.py: the table is 0349_xmas_orn.inc). Only for a save that claimed its gift (enrolled). On entering a map that has an
++uncollected ornament, a temporary native object (id 0xF2, placeholder item-ball sprite until the ornament art exists) is put on the free walkable tile
++nearest the seed tile; A on it plays a message, sets the ornament's bit in the port sidecar (durable BEFORE the object goes away) and
++removes it. Milestone items (PP Max at 25%, Rare Candy x5 at 75%) are handed over with Bag_AddItem and become PAID only after a later native save.
++No markers, no hints. Never touches the save except the Bag."""
++import sys, re, os
++
++def sub1(s, old, new):
++    if s.count(old) != 1:
++        sys.exit('0349_xmas_orn: anchor not found exactly once (skipped): ' + old[:80].replace('\n', ' / '))
++    return s.replace(old, new)
++
++here = os.path.dirname(os.path.abspath(__file__))
++inc = open(os.path.join(here, '0349_xmas_orn.inc')).read()
++p = 'src/field/field_control.c'
++s = open(p).read()
++if 'SS3DS-XMAS-ORN-BEGIN v2 ' in s:
++    sys.exit(0)
++if 'SS3DS-XMAS-BEGIN' not in s:
++    sys.exit('0349_xmas_orn: hook 0348 is not in field_control.c (skipped)')
++s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
++
++BLOCK = r'''
++#include "map_events.h"
++#define SS3DS_XMAS_ORN_ID 0xF2
++extern int P3DS_XmasEnrolled(void);
++extern int P3DS_XmasCollected(unsigned id);
++extern int P3DS_XmasCollect(unsigned id, unsigned n);
++extern unsigned P3DS_XmasCount(unsigned n);
++extern int P3DS_XmasRewardPending(int *kind);
++extern void P3DS_XmasRewardGranted(int kind);
++''' + inc + r'''
++int SS3DS_XmasOrnTotal(void) { return SS3DS_XMAS_N; }
++static int sXmasOrnIdx = -1;        /* manifest index of the ornament standing on this map, -1 none */
++static u32 sXmasOrnMap;
++static int sXmasOrnWait, sXmasRewardWait;
++static char sXmasOrnMsg[2][96];
++
++static LocalMapObject *SS3DS_XmasOrnObj(FieldSystem *fs) {
++    return fs->mapObjectManager ? MapObjectManager_GetFirstActiveObjectByID(fs->mapObjectManager, SS3DS_XMAS_ORN_ID) : NULL;
++}
++
++/* nearest free walkable tile to the seed, scanning rings outward (deterministic order) */
++static BOOL SS3DS_XmasOrnTile(FieldSystem *fs, int sx, int sz, int *ox, int *oz) {
++    int r, dx, dz;
++    for (r = 0; r <= 6; r++) {
++        for (dz = -r; dz <= r; dz++) {
++            for (dx = -r; dx <= r; dx++) {
++                int x = sx + dx, z = sz + dz;
++                if ((dx < 0 ? -dx : dx) != r && (dz < 0 ? -dz : dz) != r) continue;
++                if (GetMetatileBehavior(fs, x, z) != 0 || sub_020548C0(fs, x, z)) continue;
++                if (MapObjectManager_GetFirstObjectWithXAndZ(fs->mapObjectManager, x, z, TRUE) != NULL) continue;
++                if (Field_GetWarpEventAtXYPos(fs, x, z) >= 0) continue;
++                if (x == (int)PlayerAvatar_GetXCoord(fs->playerAvatar) && z == (int)PlayerAvatar_GetZCoord(fs->playerAvatar)) continue;
++                *ox = x;
++                *oz = z;
++                return TRUE;
++            }
++        }
++    }
++    return FALSE;
++}
++
++typedef struct SS3DSXmasOrnTask {
++    int state, n;
++    u8 printerId, paused;
++    Window window;
++    String *strbuf;
++} SS3DSXmasOrnTask;
++
++static BOOL Task_SS3DS_XmasOrn(TaskManager *tm) {
++    FieldSystem *fs = TaskManager_GetFieldSystem(tm);
++    SS3DSXmasOrnTask *e = TaskManager_GetEnvironment(tm);
++    switch (e->state) {
++    case 0:
++        fs->textbox_open = TRUE;
++        MapObjectManager_PauseAllMovement(fs->mapObjectManager);
++        {
++            Options *options = Save_PlayerData_GetOptionsAddr(fs->saveData);
++            InitWindow(&e->window);
++            DialogBox_AddWindowToLayer3(fs->bgConfig, &e->window, GF_BG_LYR_MAIN_3);
++            DialogBox_LoadFrame(&e->window, options);
++            e->strbuf = String_New(160, HEAP_ID_FIELD2);
++            SS3DS_XmasAddAscii(e->strbuf, sXmasOrnMsg[e->n]);
++            e->printerId = DialogBox_PrintMessage(&e->window, e->strbuf, options, TRUE);
++        }
++        e->state = 1;
++        break;
++    case 1:
++        if (DialogBox_IsPrintFinished(e->printerId) == TRUE && ((gSystem.newKeys & (PAD_BUTTON_A | PAD_BUTTON_B)) || (gSystem.simulatedInputs & PAD_BUTTON_A))) {
++            ClearFrameAndWindow2(&e->window, 0);
++            e->state = 2;
++        }
++        break;
++    case 2:
++        RemoveWindow(&e->window);
++        String_Delete(e->strbuf);
++        e->strbuf = NULL;
++        if (e->n == 0 && sXmasOrnMsg[1][0]) {
++            e->n = 1;
++            e->state = 0;
++            break;
++        }
++        fs->textbox_open = FALSE;
++        MapObjectManager_UnpauseAllMovement(fs->mapObjectManager);
++        sXmasBusy = 0;
++        Heap_Free(e);
++        return TRUE;
++    }
++    return FALSE;
++}
++
++static void SS3DS_XmasOrnStart(FieldSystem *fs) {
++    SS3DSXmasOrnTask *e = Heap_Alloc(HEAP_ID_FIELD2, sizeof(SS3DSXmasOrnTask));
++    MI_CpuClear8(e, sizeof(SS3DSXmasOrnTask));
++    sXmasBusy = 1;
++    FieldSystem_CreateTask(fs, Task_SS3DS_XmasOrn, e);
++}
++
++static void SS3DS_XmasUtoa(char *d, unsigned v) {
++    char t[12];
++    int n = 0, i = 0;
++    do { t[n++] = (char)('0' + v % 10); v /= 10; } while (v);
++    while (n) d[i++] = t[--n];
++    d[i] = 0;
++}
++
++/* a milestone item, if one is earned and the Bag has room; fills sXmasOrnMsg[1] */
++static void SS3DS_XmasReward(FieldSystem *fs) {
++    int kind;
++    Bag *bag = Save_Bag_Get(fs->saveData);
++    sXmasOrnMsg[1][0] = 0;
++    if (!P3DS_XmasRewardPending(&kind)) return;
++    if (kind == 0 && Bag_HasSpaceForItem(bag, ITEM_PP_MAX, 1, HEAP_ID_FIELD1)) {
++        Bag_AddItem(bag, ITEM_PP_MAX, 1, HEAP_ID_FIELD1);
++        P3DS_XmasRewardGranted(0);
++        { const char *m = "A quarter of the ornaments!\nYou got a PP Max."; int i; for (i = 0; m[i]; i++) sXmasOrnMsg[1][i] = m[i]; sXmasOrnMsg[1][i] = 0; }
++    } else if (kind == 1 && Bag_HasSpaceForItem(bag, ITEM_RARE_CANDY, 5, HEAP_ID_FIELD1)) {
++        Bag_AddItem(bag, ITEM_RARE_CANDY, 5, HEAP_ID_FIELD1);
++        P3DS_XmasRewardGranted(1);
++        { const char *m = "Three quarters of them!\nYou got 5 Rare Candy."; int i; for (i = 0; m[i]; i++) sXmasOrnMsg[1][i] = m[i]; sXmasOrnMsg[1][i] = 0; }
++    }
++}
++
++void SS3DS_XmasOrnStep(FieldSystem *fs) {
++    int i, x, z;
++    if (fs == NULL || fs->location == NULL || fs->mapObjectManager == NULL || sXmasBusy) return;
++    if (!P3DS_XmasEnrolled()) return;
++    if ((++sXmasRewardWait & 63) == 0 && SS3DS_XmasSafe(fs)) { /* an earned milestone that had no Bag room: pay it when there is */
++        SS3DS_XmasReward(fs);
++        if (sXmasOrnMsg[1][0]) {
++            for (i = 0; (sXmasOrnMsg[0][i] = sXmasOrnMsg[1][i]) != 0; i++) {}
++            sXmasOrnMsg[1][0] = 0;
++            PlayFanfare(SEQ_ME_ITEM);
++            SS3DS_XmasOrnStart(fs);
++            return;
++        }
++    }
++    if (sXmasOrnMap != (u32)fs->location->mapId || sXmasOrnMap == 0) {
++        { LocalMapObject *stale = SS3DS_XmasOrnObj(fs); if (stale != NULL) MapObject_Remove(stale); } /* the previous map's ornament must never be taken for this map's */
++        sXmasOrnIdx = -1;
++        sXmasOrnMap = (u32)fs->location->mapId;
++        for (i = 0; i < SS3DS_XMAS_N; i++) {
++            if (kXmasOrn[i].map == fs->location->mapId && !P3DS_XmasCollected((unsigned)i)) { sXmasOrnIdx = i; break; }
++        }
++        sXmasOrnWait = 0;
++        if (sXmasOrnIdx < 0) sXmasOrnIdx = -2; /* nothing on this map: stop looking until the map changes */
++    }
++    if (sXmasOrnIdx < 0 || SS3DS_XmasOrnObj(fs) != NULL) return;
++    if (++sXmasOrnWait > 30 && SS3DS_XmasSafe(fs)) {
++        sXmasOrnWait = 0;
++        if (SS3DS_XmasOrnTile(fs, kXmasOrn[sXmasOrnIdx].x, kXmasOrn[sXmasOrnIdx].z, &x, &z)) {
++            ObjectEvent ev;
++            MI_CpuClear8(&ev, sizeof(ev));
++            ev.id = SS3DS_XMAS_ORN_ID;
++            ev.spriteId = SPRITE_MONSTARBALL; /* placeholder until the ornament art exists */
++            ev.movement = MOVEMENT_FACE_DOWN;
++            ev.x = (u16)x;
++            ev.z = (u16)z;
++            { LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_ORN_ID, 1, fs->location->mapId, &ev); if (made != NULL) MapObject_SetVisible(made, TRUE); }
++        } else {
++            PSPNativeMemLog("[XMAS] ornament %d: no free tile near the seed", sXmasOrnIdx);
++            sXmasOrnIdx = -2;
++        }
++    }
++}
++
++/* A on the ornament: 1 = handled */
++BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
++    LocalMapObject *o;
++    int px, pz, dir;
++    unsigned n;
++    if (!(newKeys & PAD_BUTTON_A) || fs == NULL || fs->mapObjectManager == NULL || sXmasBusy || sXmasOrnIdx < 0 || !SS3DS_XmasSafe(fs)) return FALSE;
++    o = SS3DS_XmasOrnObj(fs);
++    if (o == NULL) return FALSE;
++    px = (int)PlayerAvatar_GetXCoord(fs->playerAvatar);
++    pz = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
++    dir = (int)PlayerAvatar_GetFacingDirection(fs->playerAvatar);
++    px += dir == 3 ? 1 : dir == 2 ? -1 : 0;
++    pz += dir == 1 ? 1 : dir == 0 ? -1 : 0;
++    if (px != (int)MapObject_GetXCoord(o) || pz != (int)MapObject_GetZCoord(o)) return FALSE;
++    if (!P3DS_XmasCollect((unsigned)sXmasOrnIdx, SS3DS_XMAS_N)) return FALSE; /* the bit is durable before the object goes */
++    MapObject_Remove(o);
++    n = P3DS_XmasCount(SS3DS_XMAS_N);
++    {
++        const char *a = "You found a Christmas ornament!\n";
++        int i = 0, j;
++        char num[12];
++        for (j = 0; a[j]; j++) sXmasOrnMsg[0][i++] = a[j];
++        SS3DS_XmasUtoa(num, n);
++        for (j = 0; num[j]; j++) sXmasOrnMsg[0][i++] = num[j];
++        sXmasOrnMsg[0][i++] = ' ';
++        sXmasOrnMsg[0][i++] = '/';
++        sXmasOrnMsg[0][i++] = ' ';
++        SS3DS_XmasUtoa(num, SS3DS_XMAS_N);
++        for (j = 0; num[j]; j++) sXmasOrnMsg[0][i++] = num[j];
++        sXmasOrnMsg[0][i] = 0;
++    }
++    PlayFanfare(SEQ_ME_ITEM);
++    SS3DS_XmasReward(fs);
++    sXmasOrnIdx = -2;
++    SS3DS_XmasOrnStart(fs);
++    return TRUE;
++}
++'''
++s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v2 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
++if 'SS3DS 0349' not in s:
++    s = sub1(s, 'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\n',
++             'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\nBOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0349 */\n')
++    s = sub1(s, '    if (SS3DS_XmasTalk(fieldSystem, newKeys)) return; /* SS3DS 0348 */\n',
++             '    if (SS3DS_XmasTalk(fieldSystem, newKeys)) return; /* SS3DS 0348 */\n    if (SS3DS_XmasOrnTalk(fieldSystem, newKeys)) return; /* SS3DS 0349 */\n')
++open(p, 'w').write(s)
++
++p = 'src/field_system.c'
++s = open(p).read()
++if 'SS3DS 0349' not in s:
++    s = sub1(s, 'void SS3DS_XmasStep(FieldSystem *fieldSystem); /* SS3DS 0348 */\n',
++             'void SS3DS_XmasStep(FieldSystem *fieldSystem); /* SS3DS 0348 */\nvoid SS3DS_XmasOrnStep(FieldSystem *fieldSystem); /* SS3DS 0349 */\n')
++    s = sub1(s, '        SS3DS_XmasStep(fieldSystem); /* SS3DS 0348 */\n',
++             '        SS3DS_XmasStep(fieldSystem); /* SS3DS 0348 */\n        SS3DS_XmasOrnStep(fieldSystem); /* SS3DS 0349 */\n')
++    open(p, 'w').write(s)
++print('0349_xmas_orn: ornament hunt hooked (%d ornaments)' % int(re.search(r'SS3DS_XMAS_N (\d+)', inc).group(1)))
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.sh b/scripts/ss3ds_hooks.d/0349_xmas_orn.sh
+new file mode 100755
+index 0000000..759e6ea
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0349: Christmas in Johto ornament hunt (field_control.c, field_system.c; after 0348). Optional: without it no ornaments appear.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0349_xmas_orn.py" && bash rebuild_game_object.sh src/field/field_control.c field__field_control.o 1 && bash rebuild_game_object.sh src/field_system.c field_system.o none); then
++  log "ss3ds 0349 Christmas ornament hook NOT applied (see message above); no ornaments will appear"
++fi
+diff --git a/scripts/ss3ds_hooks.d/0350_xmas_save.py b/scripts/ss3ds_hooks.d/0350_xmas_save.py
+new file mode 100755
+index 0000000..ec9cac6
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0350_xmas_save.py
+@@ -0,0 +1,14 @@
++#!/usr/bin/env python3
++"""ss3ds 0350: Christmas in Johto: the temporary objects (attendant 0xF1, ornament 0xF2) are never written into the save.
++FieldSystem_SyncMapObjectsToSaveEx copies every active map object into the .sav (64 slots); skip ours so a real DS cart save holds nothing of ours."""
++import sys
++p = 'src/map_object.c'
++s = open(p).read()
++if 'SS3DS 0350' in s:
++    sys.exit(0)
++old = "        SavedMapObject_InitFromLocalMapObject(fieldSystem, object, savedObjects);\n\n        count--;\n        savedObjects++;\n"
++if s.count(old) != 1:
++    sys.exit('0350_xmas_save: anchor not found exactly once (skipped)')
++s = s.replace(old, "        if (MapObject_GetID(object) == 0xF1 || MapObject_GetID(object) == 0xF2) continue; /* SS3DS 0350: Christmas temporary objects are not saved */\n" + old)
++open(p, 'w').write(s)
++print('0350_xmas_save: map_object.c skips the Christmas objects when saving')
+diff --git a/scripts/ss3ds_hooks.d/0350_xmas_save.sh b/scripts/ss3ds_hooks.d/0350_xmas_save.sh
+new file mode 100755
+index 0000000..5760526
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0350_xmas_save.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0350: Christmas temporary objects are never written to the save (map_object.c). Optional.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0350_xmas_save.py" && bash rebuild_game_object.sh src/map_object.c map_object.o none); then
++  log "ss3ds 0350 Christmas save filter NOT applied (see message above)"
++fi
+-- 
+2.53.0
+

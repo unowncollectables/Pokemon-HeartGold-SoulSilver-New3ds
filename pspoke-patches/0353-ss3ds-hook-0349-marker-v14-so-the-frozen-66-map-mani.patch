@@ -1,0 +1,36 @@
+From f39f9731a3b87d5c0a6e750b9446c2b4569e594d Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:32:51 -0500
+Subject: [PATCH] ss3ds: hook 0349 marker v14 so the frozen 66-map manifest is
+ picked up
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0349_xmas_orn.py | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+index 165ffc6..9624102 100755
+--- a/scripts/ss3ds_hooks.d/0349_xmas_orn.py
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+@@ -19,7 +19,7 @@ inc = open(os.path.join(here, '0349_xmas_orn.inc')).read()
+ swp = open(os.path.join(here, '0349_xmas_sweep.inc')).read()
+ p = 'src/field/field_control.c'
+ s = open(p).read()
+-if 'SS3DS-XMAS-ORN-BEGIN v13 ' in s:
++if 'SS3DS-XMAS-ORN-BEGIN v14 ' in s:
+     sys.exit(0)
+ if 'SS3DS-XMAS-BEGIN' not in s:
+     sys.exit('0349_xmas_orn: hook 0348 is not in field_control.c (skipped)')
+@@ -331,7 +331,7 @@ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+     return TRUE;
+ }
+ '''
+-s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v13 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
++s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v14 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
+ if 'SS3DS 0349' not in s:
+     s = sub1(s, 'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\n',
+              'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\nBOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0349 */\n')
+-- 
+2.53.0
+

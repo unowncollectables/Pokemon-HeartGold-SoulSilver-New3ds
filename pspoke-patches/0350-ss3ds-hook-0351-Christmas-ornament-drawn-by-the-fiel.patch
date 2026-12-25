@@ -1,0 +1,221 @@
+From a0f0425048a13e952b269c3b5ccb32f563eb85e1 Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:43:50 -0500
+Subject: [PATCH 350/350] ss3ds: hook 0351 Christmas ornament drawn by the
+ field hook (original art), 0349 flood-fill placement and level height
+
+---
+ scripts/ss3ds_hooks.d/0349_xmas_orn.py      | 78 +++++++++++++++------
+ scripts/ss3ds_hooks.d/0351_xmas_orn_draw.py | 67 ++++++++++++++++++
+ scripts/ss3ds_hooks.d/0351_xmas_orn_draw.sh |  5 ++
+ 3 files changed, 128 insertions(+), 22 deletions(-)
+ create mode 100644 scripts/ss3ds_hooks.d/0351_xmas_orn_draw.py
+ create mode 100644 scripts/ss3ds_hooks.d/0351_xmas_orn_draw.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+index 2ef149a..f6e191b 100755
+--- a/scripts/ss3ds_hooks.d/0349_xmas_orn.py
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+@@ -18,7 +18,7 @@ here = os.path.dirname(os.path.abspath(__file__))
+ inc = open(os.path.join(here, '0349_xmas_orn.inc')).read()
+ p = 'src/field/field_control.c'
+ s = open(p).read()
+-if 'SS3DS-XMAS-ORN-BEGIN v2 ' in s:
++if 'SS3DS-XMAS-ORN-BEGIN v8 ' in s:
+     sys.exit(0)
+ if 'SS3DS-XMAS-BEGIN' not in s:
+     sys.exit('0349_xmas_orn: hook 0348 is not in field_control.c (skipped)')
+@@ -44,25 +44,56 @@ static LocalMapObject *SS3DS_XmasOrnObj(FieldSystem *fs) {
+     return fs->mapObjectManager ? MapObjectManager_GetFirstActiveObjectByID(fs->mapObjectManager, SS3DS_XMAS_ORN_ID) : NULL;
+ }
+ 
+-/* nearest free walkable tile to the seed, scanning rings outward (deterministic order) */
++/* where hook 0351 draws the ornament: the live object's own tile, palette = manifest index % 3 */
++int SS3DS_XmasOrnPos(FieldSystem *fs, int *x, int *z, int *pal) {
++    LocalMapObject *o = SS3DS_XmasOrnObj(fs);
++    if (o == NULL || sXmasOrnIdx < 0 || sXmasOrnMap != (u32)fs->location->mapId) return 0;
++    *x = (int)MapObject_GetXCoord(o);
++    *z = (int)MapObject_GetZCoord(o);
++    *pal = sXmasOrnIdx % 3;
++    return 1;
++}
++
++/* A tile the player can really walk to: flood fill (4-neighbour) over the engine's own collision and tile behaviour, from the tile the player stands on.
++   Ledges, water, stairs and fences are not walkable here, so a tile only reachable by hopping a ledge or surfing is never chosen. */
++#define SS3DS_ORN_R 40
++#define SS3DS_ORN_W (2 * SS3DS_ORN_R + 1)
++static u8 sOrnVis[SS3DS_ORN_W * SS3DS_ORN_W];
++static u16 sOrnQ[SS3DS_ORN_W * SS3DS_ORN_W];
++
++static BOOL SS3DS_XmasWalk(FieldSystem *fs, int x, int z) {
++    return x >= 0 && z >= 0 && GetMetatileBehavior(fs, x, z) == 0 && !sub_020548C0(fs, x, z);
++}
++
+ static BOOL SS3DS_XmasOrnTile(FieldSystem *fs, int sx, int sz, int *ox, int *oz) {
+-    int r, dx, dz;
+-    for (r = 0; r <= 6; r++) {
+-        for (dz = -r; dz <= r; dz++) {
+-            for (dx = -r; dx <= r; dx++) {
+-                int x = sx + dx, z = sz + dz;
+-                if ((dx < 0 ? -dx : dx) != r && (dz < 0 ? -dz : dz) != r) continue;
+-                if (GetMetatileBehavior(fs, x, z) != 0 || sub_020548C0(fs, x, z)) continue;
+-                if (MapObjectManager_GetFirstObjectWithXAndZ(fs->mapObjectManager, x, z, TRUE) != NULL) continue;
+-                if (Field_GetWarpEventAtXYPos(fs, x, z) >= 0) continue;
+-                if (x == (int)PlayerAvatar_GetXCoord(fs->playerAvatar) && z == (int)PlayerAvatar_GetZCoord(fs->playerAvatar)) continue;
+-                *ox = x;
+-                *oz = z;
+-                return TRUE;
+-            }
++    int px = (int)PlayerAvatar_GetXCoord(fs->playerAvatar), pz = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
++    int head = 0, tail = 0, best = 0x7fffffff, bx = 0, bz = 0, i;
++    static const s8 d[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
++    if ((sx - px) * (sx - px) + (sz - pz) * (sz - pz) > 30 * 30) return FALSE; /* too far: try again when the player is closer */
++    MI_CpuClear8(sOrnVis, sizeof(sOrnVis));
++    sOrnQ[tail++] = (u16)(SS3DS_ORN_R * SS3DS_ORN_W + SS3DS_ORN_R);
++    sOrnVis[SS3DS_ORN_R * SS3DS_ORN_W + SS3DS_ORN_R] = 1;
++    while (head < tail) {
++        int cx = sOrnQ[head] % SS3DS_ORN_W - SS3DS_ORN_R + px, cz = sOrnQ[head] / SS3DS_ORN_W - SS3DS_ORN_R + pz, open = 0, dx2, dz2;
++        head++;
++        for (i = 0; i < 4; i++) {
++            int nx = cx + d[i][0], nz = cz + d[i][1], rx = nx - px + SS3DS_ORN_R, rz = nz - pz + SS3DS_ORN_R;
++            if (rx < 0 || rz < 0 || rx >= SS3DS_ORN_W || rz >= SS3DS_ORN_W) continue;
++            if (!SS3DS_XmasWalk(fs, nx, nz)) continue;
++            open++;
++            if (!sOrnVis[rz * SS3DS_ORN_W + rx]) { sOrnVis[rz * SS3DS_ORN_W + rx] = 1; sOrnQ[tail++] = (u16)(rz * SS3DS_ORN_W + rx); }
+         }
++        /* a candidate: not a dead end or a one-tile corridor (3+ open sides), no object, no warp, not the player's tile, within 10 tiles of the seed */
++        if (open < 3 || (cx == px && cz == pz)) continue;
++        dx2 = cx - sx; dz2 = cz - sz;
++        if (dx2 * dx2 + dz2 * dz2 >= best || dx2 * dx2 + dz2 * dz2 > 100) continue;
++        if (MapObjectManager_GetFirstObjectWithXAndZ(fs->mapObjectManager, cx, cz, TRUE) != NULL) continue;
++        if (Field_GetWarpEventAtXYPos(fs, cx, cz) >= 0) continue;
++        best = dx2 * dx2 + dz2 * dz2; bx = cx; bz = cz;
+     }
+-    return FALSE;
++    if (best == 0x7fffffff) return FALSE;
++    *ox = bx; *oz = bz;
++    return TRUE;
+ }
+ 
+ typedef struct SS3DSXmasOrnTask {
+@@ -170,6 +201,11 @@ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+         sXmasOrnWait = 0;
+         if (sXmasOrnIdx < 0) sXmasOrnIdx = -2; /* nothing on this map: stop looking until the map changes */
+     }
++    if (sXmasOrnIdx >= 0 && SS3DS_XmasOrnObj(fs) != NULL) {
++        static int sDbg;
++        LocalMapObject *o = SS3DS_XmasOrnObj(fs);
++        if (++sDbg == 90) PSPNativeMemLog("[XMAS] orn obj later: sprite %d flags %08x", (int)MapObject_GetSpriteID(o), (unsigned)MapObject_GetFlags(o));
++    }
+     if (sXmasOrnIdx < 0 || SS3DS_XmasOrnObj(fs) != NULL) return;
+     if (++sXmasOrnWait > 30 && SS3DS_XmasSafe(fs)) {
+         sXmasOrnWait = 0;
+@@ -181,10 +217,8 @@ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+             ev.movement = MOVEMENT_FACE_DOWN;
+             ev.x = (u16)x;
+             ev.z = (u16)z;
+-            { LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_ORN_ID, 1, fs->location->mapId, &ev); if (made != NULL) MapObject_SetVisible(made, TRUE); }
+-        } else {
+-            PSPNativeMemLog("[XMAS] ornament %d: no free tile near the seed", sXmasOrnIdx);
+-            sXmasOrnIdx = -2;
++            ev.y = MapObject_GetYCoord(PlayerAvatar_GetMapObject(fs->playerAvatar));
++            { LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_ORN_ID, 1, fs->location->mapId, &ev); if (made != NULL) { MapObject_SetVisible(made, FALSE); /* drawn by hook 0351 instead */ PSPNativeMemLog("[XMAS] ornament %d placed at %d,%d (player %d,%d, map %d)", sXmasOrnIdx, x, z, (int)PlayerAvatar_GetXCoord(fs->playerAvatar), (int)PlayerAvatar_GetZCoord(fs->playerAvatar), (int)fs->location->mapId); PSPNativeMemLog("[XMAS] orn obj: sprite %d flags %08x pos %d,%d y %d (player y %d)", (int)MapObject_GetSpriteID(made), (unsigned)MapObject_GetFlags(made), (int)MapObject_GetXCoord(made), (int)MapObject_GetZCoord(made), (int)MapObject_GetYCoord(made), (int)MapObject_GetYCoord(PlayerAvatar_GetMapObject(fs->playerAvatar))); } }
+         }
+     }
+ }
+@@ -227,7 +261,7 @@ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+     return TRUE;
+ }
+ '''
+-s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v2 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
++s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v8 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
+ if 'SS3DS 0349' not in s:
+     s = sub1(s, 'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\n',
+              'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\nBOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0349 */\n')
+diff --git a/scripts/ss3ds_hooks.d/0351_xmas_orn_draw.py b/scripts/ss3ds_hooks.d/0351_xmas_orn_draw.py
+new file mode 100644
+index 0000000..34c38bc
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0351_xmas_orn_draw.py
+@@ -0,0 +1,67 @@
++#!/usr/bin/env python3
++"""ss3ds 0351: Christmas in Johto: draw the ornament ourselves (like the visible wild Pokemon), as one textured quad after the game's own objects.
++Map objects only draw sprites the map preloaded, so the ornament object (kept for position, collision and the A press) is hidden and this quad is what the player sees.
++Art: tools/xmas_art/xmas_ornament.inc read through P3DS_XmasOrnPixel (g3soft.cpp), drawn as flat colour runs. Height comes from the engine's ground lookup at the ornament's own tile."""
++import os, sys
++p = os.environ['SS3DS_FIELDMAP_NATIVE']
++s = open(p).read()
++if 'SS3DS 0351 BEGIN' in s:
++    sys.exit(0)
++a1 = "static void SS3DS_WildDraw(FieldSystem *fieldSystem) {\n"
++a2 = "    SS3DS_WildDraw(fieldSystem); // SS3DS 0110\n"
++if s.count(a1) != 1 or s.count(a2) != 1:
++    sys.exit('0351_xmas_orn_draw: anchors not found exactly once (skipped)')
++func = """/* SS3DS 0351 BEGIN */
++extern int P3DS_XmasOrnPixel(int pal, int x, int y);
++extern int SS3DS_XmasOrnPos(FieldSystem *fieldSystem, int *x, int *z, int *pal) __attribute__((weak));
++static void SS3DS_XmasOrnDraw(FieldSystem *fieldSystem) {
++    int tx, tz, pal;
++    VecFx32 c, v;
++    const MtxFx43 *cm = &NNS_G3dGlb.cameraMtx;
++    if (SS3DS_XmasOrnPos == NULL || fieldSystem->playerAvatar == NULL || fieldSystem->location == NULL) {
++        return;
++    }
++    if (!SS3DS_XmasOrnPos(fieldSystem, &tx, &tz, &pal)) {
++        return;
++    }
++    NNS_G3dGeFlushBuffer();
++    c.x = (tx * 16 + 8) * FX32_ONE;
++    c.z = (tz * 16 + 8) * FX32_ONE;
++    c.y = SS3DS_WildGroundY(fieldSystem, c.x, c.z, PlayerAvatar_GetPositionVector(fieldSystem->playerAvatar)->y) + 8 * FX32_ONE;
++    v = SS3DS_WildCam(cm, &c);
++    v.y += 3 * FX32_ONE;
++    G3_MtxMode(GX_MTXMODE_POSITION_VECTOR);
++    G3_PushMtx();
++    G3_Identity();
++    G3_Translate(v.x, v.y, v.z);
++    G3_Scale(16 * FX32_ONE, 16 * FX32_ONE, 16 * FX32_ONE);
++    G3_PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 0, 31, GX_POLYGON_ATTR_MISC_FOG);
++    G3_TexImageParam(GX_TEXFMT_NONE, GX_TEXGEN_NONE, GX_TEXSIZE_S8, GX_TEXSIZE_T8, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0);
++    /* the art, pixel for pixel, as flat quads (horizontal runs of one colour): the textured path drew nothing here */
++    G3_Begin(GX_BEGIN_QUADS);
++    {
++        int y, x;
++        for (y = 0; y < 32; y++) {
++            for (x = 0; x < 32;) {
++                int col = P3DS_XmasOrnPixel(pal, x, y), x2 = x + 1;
++                if (col < 0) { x++; continue; }
++                while (x2 < 32 && P3DS_XmasOrnPixel(pal, x2, y) == col) x2++;
++                G3_Color((GXRgb)col);
++                G3_Vtx((fx16)((x - 16) * (FX16_ONE / 32)), (fx16)((16 - y) * (FX16_ONE / 32)), 0);
++                G3_Vtx((fx16)((x - 16) * (FX16_ONE / 32)), (fx16)((15 - y) * (FX16_ONE / 32)), 0);
++                G3_Vtx((fx16)((x2 - 16) * (FX16_ONE / 32)), (fx16)((15 - y) * (FX16_ONE / 32)), 0);
++                G3_Vtx((fx16)((x2 - 16) * (FX16_ONE / 32)), (fx16)((16 - y) * (FX16_ONE / 32)), 0);
++                x = x2;
++            }
++        }
++    }
++    G3_End();
++    G3_PopMtx(1);
++}
++/* SS3DS 0351 END */
++
++"""
++s = s.replace(a1, func + a1)
++s = s.replace(a2, "    SS3DS_XmasOrnDraw(fieldSystem); // SS3DS 0351\n" + a2)
++open(p, 'w').write(s)
++print('0351_xmas_orn_draw: ornament quad draw added to fieldmap_native.c')
+diff --git a/scripts/ss3ds_hooks.d/0351_xmas_orn_draw.sh b/scripts/ss3ds_hooks.d/0351_xmas_orn_draw.sh
+new file mode 100644
+index 0000000..53e759c
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0351_xmas_orn_draw.sh
+@@ -0,0 +1,5 @@
++# ss3ds 0351: Christmas ornament drawn by the field hook (pspoke's fieldmap_native.c, the file the link uses). Optional.
++export SS3DS_FIELDMAP_NATIVE="$P/fieldmap_native.c"
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0351_xmas_orn_draw.py" && make -C "$P" fieldmap_native.o); then
++  log "ss3ds 0351 Christmas ornament draw NOT applied (see message above)"
++fi
+-- 
+2.53.0
+

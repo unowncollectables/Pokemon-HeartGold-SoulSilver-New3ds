@@ -716,6 +716,7 @@ volatile unsigned P3DS_StartMenuTick, P3DS_StartAvail = 0xFFFF;
 volatile int P3DS_MmMap = -1, P3DS_MmX, P3DS_MmZ, P3DS_MmCx = -1, P3DS_MmCy = -1, P3DS_MmType, P3DS_MmMain, P3DS_MmSec = -1;
 volatile unsigned P3DS_MmTick; char P3DS_MmName[24];
 volatile int P3DS_SumIV[6], P3DS_SumEV[6], P3DS_SumAlive;
+volatile int P3DS_SumGift;
 /* run 64 repel_prompt: port Yes/No (0 closed, 1 asking, 2 answered; result 1 yes 0 no). Keys handled here on the game
    thread; while asking the game sees no buttons. */
 volatile int P3DS_RepelAsk, P3DS_RepelLast, P3DS_PromptOpen, P3DS_PromptResult = -1, P3DS_PromptSel; char P3DS_PromptText[64];

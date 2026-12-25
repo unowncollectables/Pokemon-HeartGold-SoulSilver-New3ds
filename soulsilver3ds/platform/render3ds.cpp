@@ -728,6 +728,20 @@ static int sumIvCfg(void);static void drawSumIV(u32*img,int eye=0){int cfg=sumIv
  char a[64],b[64];snprintf(a,sizeof a,"IV %d/%d/%d/%d/%d/%d",P3DS_SumIV[0],P3DS_SumIV[1],P3DS_SumIV[2],P3DS_SumIV[3],P3DS_SumIV[4],P3DS_SumIV[5]);
  snprintf(b,sizeof b,"EV %d/%d/%d/%d/%d/%d",P3DS_SumEV[0],P3DS_SumEV[1],P3DS_SumEV[2],P3DS_SumEV[3],P3DS_SumEV[4],P3DS_SumEV[5]);
  P3DS_GameBoxDraw(img,256,256,192,16,152,216,32);P3DS_GameFontDraw(img,256,256,192,18,152,a,kMsgFg,kMsgSh,1,1);P3DS_GameFontDraw(img,256,256,192,18,168,b,kMsgFg,kMsgSh,1,1);}
+/* Christmas in Johto: on the summary screen of the recorded gift Pokemon only, the plain light panel behind the 3D Pokemon gets the event picture (tools/xmas_art/make_summary.py)
+   and a small tree badge. Only pixels that are exactly the panel's own colour are replaced, so the name, level, item, ball, shiny mark, every text and the 3D Pokemon stay
+   in front. Port-side only: nothing is written to the Pokemon. */
+#include "ss3ds_xmas_sum.h"
+extern "C" volatile int P3DS_SumGift;
+static u32 xsConv(u16 c){unsigned r=c&31,g=(c>>5)&31,b=(c>>10)&31;return 0xFF000000u|((b<<3|b>>2)<<16)|((g<<3|g>>2)<<8)|(r<<3|r>>2);}
+static void drawSumXmas(u32*img,int eye=0){(void)eye;if(!img||!P3DS_SumOpen||!P3DS_SumGift)return;
+ const int xx=184,yy=48,bx=236,by=50;
+ const u32 panel=img[(yy+kXsH/2)*256+xx+2]; /* the panel's own colour, taken from the screen */
+ static int lg;if(!lg){lg=1;PSPNativeMemLog("[XMAS] summary panel colour %08x",(unsigned)panel);}
+ u32 pal[kXsColours];for(int i=0;i<kXsColours;i++)pal[i]=xsConv(kXsPal[i]);
+ const uint8_t*r=kXsRle;
+ for(int y=0;y<kXsH;y++){int x=0;while(*r){int n=*r++,c=*r++;for(int k=0;k<n;k++,x++){int X=xx+x,Y=yy+y;if(X<0||X>=256||Y<0||Y>=192)continue;if(img[Y*256+X]==panel)img[Y*256+X]=pal[c];}}r++;}
+ for(int y=0;y<kXbH;y++)for(int x=0;x<kXbW;x++){u16 c=kXbPix[y*kXbW+x];if(c&0x8000)continue;int X=bx+x,Y=by+y;if(X<0||X>=256||Y<0||Y>=192)continue;img[Y*256+X]=xsConv(c);}} /* the badge sits on the picture, which is already drawn */
 extern "C" volatile int P3DS_PromptOpen,P3DS_PromptSel;extern "C" char P3DS_PromptText[64];
 static void drawPrompt(u32*img){if(P3DS_PromptOpen!=1||!P3DS_GameBoxReady())return;topTouch(); /* run 64 repel_prompt box */
  P3DS_GameBoxDraw(img,256,256,192,16,152,216,32);P3DS_GameFontDraw(img,256,256,192,18,152,P3DS_PromptText,kMsgFg,kMsgSh,1,1);
@@ -1771,19 +1785,21 @@ static const MItem mItems[]={
  {"DAILY TASKS","daily_tasks",4,{"OFF","ON","TEST","SYNC"}},
  {"BOTTOM SIZE","bottom_1x",2,{"FULL","1:1"}},
  {"TOWN SHOWERS","long_showers",2,{"SHORT","LONG"}},
+ /* 2026-12-25 Christmas in Johto 2026 (hooks 0348/0349, xmas_bridge.c): the Goldenrod gift attendant, ornaments and the Pokegear tree. Default ON; date-gated (Dec 24 - Jan 1) for new gifts. Appended last: every MENU_N-k above moved up by one. */
+ {"CHRISTMAS","xmas",2,{"OFF","ON"}},
 };
 #define MENU_N ((int)(sizeof mItems/sizeof mItems[0]))
 extern "C" {int P3DS_B2Cfg(void);void P3DS_B2SetCfg(int);}
 extern "C" {void P3DS_PresentDeferSettle(void);int G3G_GpuTimeCfg(void);void G3G_SetGpuTime(int);void G3G_AbComposeWait(unsigned);}
 extern "C" {int P3DS_GpuBlendCfg(void);void P3DS_SetGpuBlendCfg(int);}
-enum{kGtsPickerItem=MENU_N-33,kWideLayItem=MENU_N-32,kG3ThrItem=MENU_N-31,kFps60Item=MENU_N-30,kFps60PipeItem=MENU_N-29,kFps60HoldItem=MENU_N-28,kFps60StripsItem=MENU_N-27,kFps60VramItem=MENU_N-26,kFps60AreaItem=MENU_N-25,kG3XfItem=MENU_N-24,kG3ProfItem=MENU_N-23,kG3WakeItem=MENU_N-22,kG3FastXfItem=MENU_N-21,kG3TexFenceItem=MENU_N-20,kG3TexSafeItem=MENU_N-19,kG3StereoShareItem=MENU_N-18,kPresentPaceItem=MENU_N-17,kG3FrontOvItem=MENU_N-16,kG3StereoGpuItem=MENU_N-15,kG3FrontBgItem=MENU_N-14,kGpuTimeItem=MENU_N-13,kFastTabsItem=MENU_N-12,kSharpGameItem=MENU_N-11,kMobilePcItem=MENU_N-10,kMobilePcDevItem=MENU_N-9,kMobilePcPreviewItem=MENU_N-8,kSlot2Item=MENU_N-7,kB2Item=MENU_N-6,kHandlesItem=MENU_N-5,kTownLifeItem=MENU_N-4,kTasksItem=MENU_N-3,kBottomSizeItem=MENU_N-2,kTownShowerItem=MENU_N-1};
+enum{kXmasItem=MENU_N-1};enum{kGtsPickerItem=MENU_N-34,kWideLayItem=MENU_N-33,kG3ThrItem=MENU_N-32,kFps60Item=MENU_N-31,kFps60PipeItem=MENU_N-30,kFps60HoldItem=MENU_N-29,kFps60StripsItem=MENU_N-28,kFps60VramItem=MENU_N-27,kFps60AreaItem=MENU_N-26,kG3XfItem=MENU_N-25,kG3ProfItem=MENU_N-24,kG3WakeItem=MENU_N-23,kG3FastXfItem=MENU_N-22,kG3TexFenceItem=MENU_N-21,kG3TexSafeItem=MENU_N-20,kG3StereoShareItem=MENU_N-19,kPresentPaceItem=MENU_N-18,kG3FrontOvItem=MENU_N-17,kG3StereoGpuItem=MENU_N-16,kG3FrontBgItem=MENU_N-15,kGpuTimeItem=MENU_N-14,kFastTabsItem=MENU_N-13,kSharpGameItem=MENU_N-12,kMobilePcItem=MENU_N-11,kMobilePcDevItem=MENU_N-10,kMobilePcPreviewItem=MENU_N-9,kSlot2Item=MENU_N-8,kB2Item=MENU_N-7,kHandlesItem=MENU_N-6,kTownLifeItem=MENU_N-5,kTasksItem=MENU_N-4,kBottomSizeItem=MENU_N-3,kTownShowerItem=MENU_N-2};
 extern "C" {int P3DS_G3ThreadCfg(void);void P3DS_SetG3Thread(int);int P3DS_G3XfCacheCfg(void);void P3DS_SetG3XfCache(int);int P3DS_G3ProfCfg(void);void P3DS_SetG3Prof(int);int P3DS_G3WakeCfg(void);void P3DS_SetG3Wake(int);int P3DS_G3ThrCheckCfg(void);void P3DS_SetG3ThrCheck(int);int P3DS_G3FastXformCfg(void);void P3DS_SetG3FastXform(int);int P3DS_G3TexFenceCfg(void);void P3DS_SetG3TexFence(int);int P3DS_G3TexSafeCfg(void);void P3DS_SetG3TexSafe(int);int P3DS_G3StereoShareCfg(void);void P3DS_SetG3StereoShare(int);int P3DS_PresentPaceCfg(void);void P3DS_SetPresentPace(int);int P3DS_G3FrontOvCfg(void);void P3DS_SetG3FrontOv(int);int P3DS_G3StereoGpuCfg(void);void P3DS_SetG3StereoGpu(int);int P3DS_G3FrontBgCfg(void);void P3DS_SetG3FrontBg(int);}
 /* fps60 (g3gpu.c, gpucomp.c, gpuscale.c): in-between pictures for the overworld */
 extern "C"{int P3DS_Fps60Scene(void);int P3DS_Fps60FieldCfg(void);int P3DS_Fps60BattleCfg(void);void P3DS_SetFps60Battle(int);int P3DS_Fps60Cfg(void);void P3DS_SetFps60(int);int P3DS_Fps60Active(void);void P3DS_Fps60Tick(unsigned,unsigned,unsigned,int,int,unsigned,unsigned);int G3G_MidReady(void);void*G3G_MidTex(int);int G3G_MidStrip(int,u32*);void G3G_SetFps60Pipe(int);void G3G_SetFps60Hold(int);void G3G_SetFps60Strips(int);void P3DS_SetFps60Vram(int);void P3DS_SetFps60Area(int);void P3DS_Fps60Area(unsigned,int);int G3G_FpsHold(void);
  u32*P3DS_GpuMidStripBuffer(int);int P3DS_GpuPresentMid(void*,void*,const u32*,const u32*,int,int);}
 static int gWlDone; /* this frame's top picture and strips came from the wide layout compose (fades already in them) */
 extern "C" {extern const char*P3DS_WideScreenName;extern int P3DS_WideShow[2];int P3DS_WideLayoutsOn(void);void P3DS_SetWideLayouts(int);int P3DS_WideGetParts(int,short*);}
-enum{kGpuBlendItem=72};enum{kSharpItem=117};enum{kAchToastItem=118};enum{kMenuGreyItem=119};enum{kPanelPartyItem=120};enum{kPanelLiveItem=121};enum{kBreedItem=125};enum{kEventAnyItem=129};enum{kContestItem=133};enum{kSteadyItem=130};enum{kEvenItem=131};enum{kBatchCullItem=126};enum{kGcDirectItem=127};enum{kMenuBtnItem=73,kWideBattleItem=74,kWDepthItem=75,kBottomMenuItem=76,kWCpuItem=77,kSelectResetItem=78,kSkipIntroItem=79,kWideScreensItem=80,kSmoothItem=81,kBottomMapItem=82,kBottomLayoutItem=83,kPgKantoItem=84,kVolumeItem=85,kLimiterItem=86,kStallFadeItem=87,kGcNfItem=88,kDirectItem=89,kBottomHdItem=90,kWideDexItem=91,kWidePcItem=92,kWirelessItem=93,kFpsTweakItem=94,kWideBoxItem=95,kDcSkipItem=96,kWildVisItem=97,kWildLastItem=101,kFogHoleItem=102,kHuntItem=103,kRateItem=104,kBattItem=105,kRibbonItem=106,kCelebItem=107,kUnionGuardItem=108,kSaveExportItem=109,kTrackerItem=110,kHintItem=111,kPgExtrasItem=112,kPmItem=113,kAutoRunItem=114,kSprDepthItem=115,kBumpItem=116};enum{kHuntStatsItem=123};enum{kWildAliveItem=128};enum{kPgFindItem=124};enum{kFlyTapItem=132};enum{kMapZoomItem=140};enum{kRoamSprItem=141};static_assert(kBumpItem==116&&kSharpItem==117&&kAchToastItem==118&&kMenuGreyItem==119&&kPanelPartyItem==120&&kPanelLiveItem==121&&kMapZoomItem==140&&kRoamSprItem==141&&kHuntStatsItem==MENU_N-55&&kPgFindItem==MENU_N-54&&kBreedItem==MENU_N-53&&kBatchCullItem==MENU_N-52&&kGcDirectItem==MENU_N-51&&kWildAliveItem==MENU_N-50&&kEventAnyItem==MENU_N-49&&kSteadyItem==MENU_N-48&&kEvenItem==MENU_N-47&&kFlyTapItem==MENU_N-46&&kContestItem==MENU_N-45,"rows moved");static int pmV=-1;extern "C" int P3DS_PmShortcutsCfg(void){if(pmV<0){pmV=P3DS_CfgInt("pm_shortcuts",0)!=0;PSPNativeMemLog("[PMENU] pm_shortcuts=%d",pmV);}return pmV;}extern "C" {int P3DS_FogHoleCfg(void);void P3DS_SetFogHole(int);}
+enum{kGpuBlendItem=72};enum{kSharpItem=117};enum{kAchToastItem=118};enum{kMenuGreyItem=119};enum{kPanelPartyItem=120};enum{kPanelLiveItem=121};enum{kBreedItem=125};enum{kEventAnyItem=129};enum{kContestItem=133};enum{kSteadyItem=130};enum{kEvenItem=131};enum{kBatchCullItem=126};enum{kGcDirectItem=127};enum{kMenuBtnItem=73,kWideBattleItem=74,kWDepthItem=75,kBottomMenuItem=76,kWCpuItem=77,kSelectResetItem=78,kSkipIntroItem=79,kWideScreensItem=80,kSmoothItem=81,kBottomMapItem=82,kBottomLayoutItem=83,kPgKantoItem=84,kVolumeItem=85,kLimiterItem=86,kStallFadeItem=87,kGcNfItem=88,kDirectItem=89,kBottomHdItem=90,kWideDexItem=91,kWidePcItem=92,kWirelessItem=93,kFpsTweakItem=94,kWideBoxItem=95,kDcSkipItem=96,kWildVisItem=97,kWildLastItem=101,kFogHoleItem=102,kHuntItem=103,kRateItem=104,kBattItem=105,kRibbonItem=106,kCelebItem=107,kUnionGuardItem=108,kSaveExportItem=109,kTrackerItem=110,kHintItem=111,kPgExtrasItem=112,kPmItem=113,kAutoRunItem=114,kSprDepthItem=115,kBumpItem=116};enum{kHuntStatsItem=123};enum{kWildAliveItem=128};enum{kPgFindItem=124};enum{kFlyTapItem=132};enum{kMapZoomItem=140};enum{kRoamSprItem=141};static_assert(kBumpItem==116&&kSharpItem==117&&kAchToastItem==118&&kMenuGreyItem==119&&kPanelPartyItem==120&&kPanelLiveItem==121&&kMapZoomItem==140&&kRoamSprItem==141&&kHuntStatsItem==MENU_N-56&&kPgFindItem==MENU_N-55&&kBreedItem==MENU_N-54&&kBatchCullItem==MENU_N-53&&kGcDirectItem==MENU_N-52&&kWildAliveItem==MENU_N-51&&kEventAnyItem==MENU_N-50&&kSteadyItem==MENU_N-49&&kEvenItem==MENU_N-48&&kFlyTapItem==MENU_N-47&&kContestItem==MENU_N-46,"rows moved");static int pmV=-1;extern "C" int P3DS_PmShortcutsCfg(void){if(pmV<0){pmV=P3DS_CfgInt("pm_shortcuts",0)!=0;PSPNativeMemLog("[PMENU] pm_shortcuts=%d",pmV);}return pmV;}extern "C" {int P3DS_FogHoleCfg(void);void P3DS_SetFogHole(int);}
 enum{kDexNavItem=82};static_assert(kDexNavItem==kBottomMapItem,"DexNav reuses the retired BOTTOM MAP row");
 /* ss3ds 0320 wild_mix (default OFF): a few rare grass, cave, surf and Good/Super Rod slots get a Gen 3/4 Pokemon that fits the place
    (encounter_check.c SS3DS_WildMix). Read on the game thread each encounter table fill; the menu changes it live. Never the save. */
@@ -1795,7 +1811,7 @@ static int weatherFxV=-1;extern "C" int P3DS_WeatherFxCfg(void){if(weatherFxV<0)
 enum{kStereoLookItem=93};static_assert(kStereoLookItem==kWirelessItem,"3D look reuses the retired WIRELESS row");
 /* stereo_look 0 CLASSIC (default) / 1 DEEP / 2 POP: read by g3soft.cpp once per 3D frame (P3DS_G3BeginFrame); live from the menu */
 static int stereoLookV=-1;extern "C" int P3DS_StereoLookCfg(void){if(stereoLookV<0){int v=P3DS_CfgInt("stereo_look",0);stereoLookV=v<0||v>2?0:v;PSPNativeMemLog("[STEREO] stereo_look=%d (0 CLASSIC, 1 DEEP, 2 POP)",stereoLookV);}return stereoLookV;}
-enum{kBattleAreaItem=MENU_N-8};static_assert(kBattleAreaItem==kMobilePcPreviewItem,"Battle area reuses the retired PREVIEW MOBILE PC row");
+enum{kBattleAreaItem=MENU_N-9};static_assert(kBattleAreaItem==kMobilePcPreviewItem,"Battle area reuses the retired PREVIEW MOBILE PC row");
 /* battle_area 0 OFF (default) / 1 CAMERA: read by gpucomp.c every compose (field picture, battle background); live from the menu.
    2026-12-19: ART is gone, so a saved 2 (ART) reads as CAMERA. */
 /* 2026-12-22: LIVE is saved as 3 (2 stays the old ART value, read as CAMERA); P3DS_BattleAreaCfg is 1 for CAMERA and LIVE alike */
@@ -1899,6 +1915,7 @@ extern "C" int P3DS_AmbientWeatherCfg(void) {
     return ambientWeatherV;
 }
 static int menuGet(int i){
+ if(i==kXmasItem)return P3DS_CfgInt("xmas",1)!=0;
  if(i==kTownShowerItem)return P3DS_CfgInt(mItems[i].key,0)!=0;
  if(i==kBottomSizeItem)return bottom1xCfg();
  if(i==kDexNavItem)return P3DS_DexNavCfg();
@@ -1945,6 +1962,7 @@ static int menuGet(int i){
  case 16:return P3DS_FollowerSlotCfg();case 17:return P3DS_FollowerTalkCfg();case 18:return menuAudioCfg();case 19:return gcStereoCfg();case 20:return stereo2dCfg();case 21:return P3DS_WideHazeCfg();case 22:return fastTextIdx(P3DS_FastTextCfg());case 23:return P3DS_ReusableTMsCfg();case 24:return P3DS_CheatNoEncCfg();case 25:return repelPrompt();case 26:return sumIvCfg();}return 0;}
 extern "C" int P3DS_SaveExport(void);
 static void menuSet(int i,int v){
+ if(i==kXmasItem){P3DS_CfgWrite("xmas",v);return;}
  if(i==kTownShowerItem){P3DS_CfgWrite(mItems[i].key,v);return;}
  if(i==kBottomSizeItem){
   bottom1xV=v==1;
@@ -2216,6 +2234,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {22,"Fast text","Speeds up text boxes: 2X, 4X, or instant. Never skips a prompt."},
      {69,"Hold B skips text","Holding B prints text instantly and moves on. Never picks a choice."},
      {70,"Auto-advance text","Text boxes move on by themselves after a moment."},
+     {kXmasItem,"Christmas","Christmas in Johto 2026: the gift attendant in Goldenrod, hidden ornaments and the tree in the Pokegear. OFF hides all of it; your progress is kept."},
      {kTasksItem,"Daily tasks","Daily and weekly goals pay bag items. ON saves steps in the background. TEST gives tiny goals. SYNC writes every step and can cause stutter."},
      {kTownLifeItem,"Town life","Poke Marts close 10 PM to 4 AM, your partner reacts to weather and places and finds items, festival days bring guests and fireworks. Pick one part or ALL."},
      {kWildMixItem,"Wild mix","Hoenn and Sinnoh Pokemon join the wild in grass, caves and water, picked to fit each place. A few rare ones come after the Hall of Fame. Never the Safari Zone or Bug Contest. Default OFF."}}},
@@ -3059,7 +3078,7 @@ static int PresentFrame(bool){
       Say so once in log.txt and on screen, so a menu toggle is not mistaken for a renderer bug. */
    static bool warned;if(us>8000&&!warned){warned=true;PSPNativeMemLog("[WIDE] wide_fx costs %u ms per frame: the overworld drops to ~15 fps. Turn Settings > Display > Wide FX (slow) OFF (config.txt wide_fx=0).",us/1000);P3DS_Toast("WIDE FX IS SLOW");}}}}
  wideFxReal=P3DS_WideFxOn;const u64 tOv0=svcGetSystemTick();pfT[PF_WPREP]+=tOv0-tComp;
- {u64 nowT=svcGetSystemTick();u32*tt=(u32*)(stereo?eyeL:top);drawSaveBox(tt,nowT);if(stereo)drawSaveBox((u32*)eyeR,nowT);drawToast(tt,nowT);if(stereo)drawToast((u32*)eyeR,nowT);drawAchToast(tt,0);if(stereo)drawAchToast((u32*)eyeR,1);drawListCursor(tt);drawShinyFlash(tt,nowT);if(stereo)drawShinyFlash((u32*)eyeR,nowT);if(wnReady&&!wlDone)shinySides(nowT);drawTodTint(tt);if(stereo)drawTodTint((u32*)eyeR);drawDwRoll(tt);if(stereo)drawDwRoll((u32*)eyeR);drawFolTalk(tt,nowT);drawFolEmote(tt,nowT);drawDwDebris(tt,0);if(stereo)drawDwDebris((u32*)eyeR,1);if(stereo)drawFolEmote((u32*)eyeR,nowT);drawSumIV(tt);P3DS_RibbonFrame(hidKeysHeld());P3DS_RibbonDraw(tt);P3DS_CelebDraw(tt,0);if(stereo)P3DS_CelebDraw((u32*)eyeR,1);drawPrompt(tt);if(stereo)drawPrompt((u32*)eyeR);if(stereo&&sumShow)drawSumIV((u32*)eyeR,1);if(stereo)P3DS_RibbonDraw((u32*)eyeR);if(stereo)drawFolTalk((u32*)eyeR,nowT);}
+ {u64 nowT=svcGetSystemTick();u32*tt=(u32*)(stereo?eyeL:top);drawSaveBox(tt,nowT);if(stereo)drawSaveBox((u32*)eyeR,nowT);drawToast(tt,nowT);if(stereo)drawToast((u32*)eyeR,nowT);drawAchToast(tt,0);if(stereo)drawAchToast((u32*)eyeR,1);drawListCursor(tt);drawShinyFlash(tt,nowT);if(stereo)drawShinyFlash((u32*)eyeR,nowT);if(wnReady&&!wlDone)shinySides(nowT);drawTodTint(tt);if(stereo)drawTodTint((u32*)eyeR);drawDwRoll(tt);if(stereo)drawDwRoll((u32*)eyeR);drawFolTalk(tt,nowT);drawFolEmote(tt,nowT);drawDwDebris(tt,0);if(stereo)drawDwDebris((u32*)eyeR,1);if(stereo)drawFolEmote((u32*)eyeR,nowT);drawSumIV(tt);drawSumXmas(tt);P3DS_RibbonFrame(hidKeysHeld());P3DS_RibbonDraw(tt);P3DS_CelebDraw(tt,0);if(stereo)P3DS_CelebDraw((u32*)eyeR,1);drawPrompt(tt);if(stereo)drawPrompt((u32*)eyeR);if(stereo&&sumShow)drawSumIV((u32*)eyeR,1);drawSumXmas((u32*)eyeR,1);if(stereo)P3DS_RibbonDraw((u32*)eyeR);if(stereo)drawFolTalk((u32*)eyeR,nowT);}
  {static int fi;if(!fi){fi=1;fpsOn=P3DS_CfgInt("fps_counter",0)!=0;/* run 64: default 0 (clean launch) */}}/* run 55: fps_counter (menu-saved) */
  P3DS_GpTextOn=0;
  if(fpsOn){char b[24];snprintf(b,sizeof b,"%u %u.%u",fpsShown,msShown/10,msShown%10);u32*tt=(u32*)(stereo?eyeL:top);
@@ -3219,7 +3238,7 @@ static int PresentFrame(bool){
     if(gPg.find<=0||!P3DS_DexNavCfg()||!pgFindCfg())gPg.dnOpen=0;
     const float want=gPg.dnOpen?1.f:0.f;if(dnT<want){dnT+=dt/0.22f;if(dnT>want)dnT=want;}else if(dnT>want){dnT-=dt/0.22f;if(dnT<want)dnT=want;}
     const int n=(int)(dnT*dnT*(3.f-2.f*dnT)*((kBlPanX1-2)-(kBlPanX0+2))+0.5f);if(n!=gPg.dnN){gPg.dnN=n;BLINV;}}
-  P3DS_PgWeatherOn=show&&gPg.decoded&&blMode<0&&!pxPane()&&!gPg.ov&&!gPg.achOpen&&gPg.weather&&P3DS_AmbientWeatherCfg();
+  P3DS_PgWeatherOn=show&&gPg.decoded&&blMode<0&&!pxPane()&&!gPg.ov&&!gPg.achOpen&&!gPg.xtOpen&&gPg.weather&&P3DS_AmbientWeatherCfg();
   if(P3DS_PgWeatherOn){
    static uint32_t weatherSeen;
    const uint32_t tick=P3DS_PgWeatherTick;
@@ -3250,8 +3269,9 @@ static int PresentFrame(bool){
     if(bmDown==25){blGrabTap(tYl);bmDown=-1;} /* 2026-11-25 handle strip: works the moment the pen lands */
     else if(bmDown==23&&fastTabsCfg()){pxChipTap(kSuiText,kBlPanX1,kBlPanY0,tXl);bmDown=-1;}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()){/* only a press on a chip repaints (a plain map press or drag costs nothing extra) */
-     const bool onChip=pgZoomHit(gPg,tXl,tYl)||pgWeatherHit(gPg,tXl,tYl)||pgAchBtnHit(gPg,tXl,tYl)||pgIn(tXl,tYl,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1)||pgIn(tXl,tYl,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1)||(gPg.sel>=0&&!gPg.page&&pgIn(tXl,tYl,gPg.flyX0,gPg.flyY0,gPg.flyX1,gPg.flyY1,3,3));
+     const bool onChip=pgZoomHit(gPg,tXl,tYl)||pgWeatherHit(gPg,tXl,tYl)||pgAchBtnHit(gPg,tXl,tYl)||pgIn(tXl,tYl,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1)||pgIn(tXl,tYl,gPg.xtX0,gPg.xtY0,gPg.xtX1,gPg.xtY1)||pgIn(tXl,tYl,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1)||(gPg.sel>=0&&!gPg.page&&pgIn(tXl,tYl,gPg.flyX0,gPg.flyY0,gPg.flyX1,gPg.flyY1,3,3));
      if(onChip){gPg.pressX=tXl;gPg.pressY=tYl;BLINV;}}}
+   xtFrame(gPg); /* Christmas 2026: repaint when the ornament count changes */
    if(gPg.pressX>=0&&(!tNow||tDrag||bmDown!=21)){gPg.pressX=gPg.pressY=-1;BLINV;}
    if(tNow)hLast=hit; /* run 148: where the finger is NOW; a button tap only counts if it lifts on the button it landed on */
    {/* run 128 panel_party: tapping the PARTY tab itself opens the real party in the panel (no row tap needed); leaving the party returns the panel to MAP so the next PARTY tap is a fresh tap */
@@ -3300,10 +3320,10 @@ static int PresentFrame(bool){
       2026-11-18 (pen felt sticky): 10 px with fast_tabs on, and the stroke made before the gate is kept (pxDrag holds lastY until then) */
    const int dragGate=fastTabsCfg()?10:16;
    if(tNow&&bmDown==21&&pxPane()){const int dist=abs(tXl-tX0)+abs(tYl-tY0);if(dist>dragGate){if(!tDrag){tDrag=true;PSPNativeMemLog("[BMENU] panel drag (dist %d): row tap suppressed until release without drag",dist);} }pxDrag(tXl,tYl,!bmPrev,tDrag);}
-   if(!tNow&&blMode<0&&gPg.decoded&&!pxPane()&&!gPg.achOpen&&!gPg.ov&&pgPanTick(gPg))BLINV;
+   if(!tNow&&blMode<0&&gPg.decoded&&!pxPane()&&!gPg.achOpen&&!gPg.xtOpen&&!gPg.ov&&pgPanTick(gPg))BLINV;
    if(tNow&&bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()){const int dist=abs(tXl-tX0)+abs(tYl-tY0);static int tYp,aPrev,aDrag;if(tNow&&!bmPrev){tYp=tYl;aPrev=tYl;aDrag=0;gPg.velX=gPg.velY=0;gPg.accX=gPg.accY=0;}
     if(gPg.achOpen){const int d=pgAchDragDelta(&aDrag,&aPrev,tYl,dist);if(aDrag)tDrag=true;if(d){int n=gPg.achScroll+d;if(n<0)n=0;if(gPg.achMax>0&&n>gPg.achMax)n=gPg.achMax;if(n!=gPg.achScroll){gPg.achScroll=n;BLINV;}}}
-    else{/* 2026-11-18: overview list scrolls after 8 px up/down, the map pans after 10; tXp/tYp stay at the press point until then so the first moving frame applies the whole stroke */
+    else if(!gPg.xtOpen){/* 2026-11-18: overview list scrolls after 8 px up/down, the map pans after 10; tXp/tYp stay at the press point until then so the first moving frame applies the whole stroke */
      if(!tDrag&&(gPg.ov?abs(tYl-tY0)>(fastTabsCfg()?8:16):dist>dragGate))tDrag=true;
      if(tDrag&&gPg.ov){if(tYl!=tYp){gPg.ovScroll-=tYl-tYp;BLINV;}}else if(tDrag){const float zf=gPg.zoom<2?1.f:2.f,dx=-(float)(tXl-tXp)/zf,dy=gPg.zoom<2?0.f:-(float)(tYl-tYp)/zf;if(dx!=0.f||dy!=0.f){gPg.glide=false;pgPanBy(gPg,dx,dy);BLINV;}gPg.velX=gPg.velX*0.5f+dx*0.5f;gPg.velY=gPg.velY*0.5f+dy*0.5f;}
      if(tDrag||!fastTabsCfg()){tYp=tYl;tXp=tXl;}}}
@@ -3368,8 +3388,11 @@ static int PresentFrame(bool){
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&tDrag){static int nlog;if(gPg.achScroll!=achScr0&&nlog<8){nlog++;PSPNativeMemLog("[ACH] drag scroll %d -> %d",achScr0,gPg.achScroll);}}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&!tDrag&&pgAchBtnHit(gPg,tX0,tY0)){const int h=pgAchBtnHit(gPg,tX0,tY0);const int was=gPg.achScroll,step=gPg.achPage>16?gPg.achPage:48;int n=was+(h==2?step:-step);if(n<0)n=0;if(gPg.achMax>0&&n>gPg.achMax)n=gPg.achMax;gPg.achScroll=n;BLINV;PSPNativeMemLog("[ACH] %s scroll %d -> %d",h==2?"DN":"UP",was,n);}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&!tDrag&&pgTaskHit(gPg,tX0,tY0)>=0){const int th=pgTaskHit(gPg,tX0,tY0),sc=th/8,ix=th%8;gPg.taskOpen[sc]^=(uint8_t)(1u<<ix);BLINV;static int nlog;if(nlog<8){nlog++;PSPNativeMemLog("[ACH] %s task %d name %s",sc?"weekly":"daily",ix,gPg.taskOpen[sc]>>ix&1?"opened":"closed");}}
-    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1,2,4)){gPg.achOpen=!gPg.achOpen;gPg.ov=false;gPg.sel=-1;gPg.achScroll=0;gPg.taskOpen[0]=gPg.taskOpen[1]=0;if(gPg.achOpen)P3DS_AchViewed();BLINV;PSPNativeMemLog("[ACH] list %s",gPg.achOpen?"open":"closed");}
-    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1,2,4)){gPg.achOpen=false;gPg.ov=!gPg.ov;gPg.sel=-1;gPg.ovScroll=0;BLINV;PSPNativeMemLog("[PGSTAT] overview %s",gPg.ov?"open":"closed");}
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&gPg.xtOpen&&gXtOn&&(pgIn(tX0,tY0,gXtRow[0][0],gXtRow[0][1],gXtRow[0][2],gXtRow[0][3],0,0)||pgIn(tX0,tY0,gXtRow[1][0],gXtRow[1][1],gXtRow[1][2],gXtRow[1][3],0,0)||pgIn(tX0,tY0,gXtRow[2][0],gXtRow[2][1],gXtRow[2][2],gXtRow[2][3],0,0))){const int k=pgIn(tX0,tY0,gXtRow[0][0],gXtRow[0][1],gXtRow[0][2],gXtRow[0][3],0,0)?1:pgIn(tX0,tY0,gXtRow[1][0],gXtRow[1][1],gXtRow[1][2],gXtRow[1][3],0,0)?2:3;const int was=gXt.outfitActive,now=P3DS_XmasToggleOutfit(k);if(now!=was)gXtTap=true;PSPNativeMemLog("[XMAS] outfit tap %d -> worn %d",k,now);BLINV;} /* Christmas 2026: wear / take off an outfit */
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.xtX0,gPg.xtY0,gPg.xtX1,gPg.xtY1,2,4)){gPg.xtOpen=!gPg.xtOpen;gXtTap=false;gPg.achOpen=gPg.ov=false;gPg.sel=-1;BLINV;PSPNativeMemLog("[XMAS] tree page %s",gPg.xtOpen?"open":"closed");} /* Christmas 2026 */
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1,2,4)){gPg.achOpen=!gPg.achOpen;gPg.xtOpen=false;gPg.ov=false;gPg.sel=-1;gPg.achScroll=0;gPg.taskOpen[0]=gPg.taskOpen[1]=0;if(gPg.achOpen)P3DS_AchViewed();BLINV;PSPNativeMemLog("[ACH] list %s",gPg.achOpen?"open":"closed");}
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1,2,4)){gPg.achOpen=gPg.xtOpen=false;gPg.ov=!gPg.ov;gPg.sel=-1;gPg.ovScroll=0;BLINV;PSPNativeMemLog("[PGSTAT] overview %s",gPg.ov?"open":"closed");}
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.xtOpen){} /* the tree page has nothing else to tap */
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.ov){if(!tDrag){const int l=pgOvHit(gPg,tY0);if(l>=0){gPg.ov=false;gPg.sel=l;int x,y,w,h;pgSpecRect(l,&x,&y,&w,&h);int ix0,iy0,ix1,iy1;pgInner(&ix0,&iy0,&ix1,&iy1);pgCenterOn(gPg,x*8+w*4,y*8+h*4,ix1-ix0,iy1-iy0);BLINV;
       PSPNativeMemLog("[PGSTAT] overview -> location %d '%s'",l,P3DS_PgName[l]);}}}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()){if(!tDrag){int mx,my;pgTouchMap(gPg,tX0,tY0,&mx,&my);int ix0,iy0,ix1,iy1;pgInner(&ix0,&iy0,&ix1,&iy1);
@@ -3392,7 +3415,7 @@ static int PresentFrame(bool){
       else{/* 2026-11-18 pen: a tap just beside a small town still picks it */const int lx=pgHitLoc(mx,my);int l=fastTabsCfg()?pgHitLocNear(mx,my,gPg.zoom<2?4:2):lx;if(l>=0){int sx,sy,sw,sh;pgSpecRect(l,&sx,&sy,&sw,&sh);if(l==lx?pgHiddenAt(gPg,mx,my):pgHiddenAt(gPg,sx*8+sw*4,sy*8+sh*4))l=-1;}gPg.sel=(l==gPg.sel)?-1:l;gPg.page=0;BLINV;
       PSPNativeMemLog("[PGMAP] tap map %d,%d -> location %d '%s' (%s)",mx,my,l,l>=0?P3DS_PgName[l]:"",l>=0&&pgVis(gPg,l)?"visited":"not visited");}}
      else PSPNativeMemLog("[PGMAP] map panned to x %d",gPg.viewX);}
-    else if(bmDown==7){pxSetPane(0,"MAP button");gPg.sel=-1;gPg.ov=false;gPg.glide=true;BLINV;PSPNativeMemLog("[PGMAP] MAP button: back to the player's location (INFO/WORLD/LOCAL views removed 2026-10-27)");}
+    else if(bmDown==7){pxSetPane(0,"MAP button");gPg.sel=-1;gPg.ov=gPg.xtOpen=false;gPg.glide=true;BLINV;PSPNativeMemLog("[PGMAP] MAP button: back to the player's location (INFO/WORLD/LOCAL views removed 2026-10-27)");}
     else if(bmDown==22){extern volatile int P3DS_RunToggle;
      if(P3DS_PgShoes!=1){P3DS_Toast(P3DS_PgShoes<0?"TAKE A STEP FIRST":"NO RUNNING SHOES YET");PSPNativeMemLog("[RUN] RUN button: running shoes %s",P3DS_PgShoes<0?"not known yet (no step since boot)":"not given by the game yet");}
      else{P3DS_RunToggle=!P3DS_RunToggle;P3DS_Toast(P3DS_RunToggle?"RUN ON":"RUN OFF");PSPNativeMemLog("[RUN] RUN button -> run toggle %d (shoes %d)",P3DS_RunToggle,P3DS_PgShoes);}BLINV;}

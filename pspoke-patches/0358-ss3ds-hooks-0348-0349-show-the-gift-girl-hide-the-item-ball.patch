@@ -1,0 +1,81 @@
+From 3e2e51cbf149af606611be17d75b238858184d1d Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 14:26:37 +0000
+Subject: [PATCH] ss3ds: hooks 0348 v9 / 0349 v19: gift girl was hidden, item
+ ball was drawn (MapObject_SetVisible works backwards)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0348_xmas.py     | 8 ++++----
+ scripts/ss3ds_hooks.d/0349_xmas_orn.py | 6 +++---
+ 2 files changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
+index 45431ad..88391b5 100755
+--- a/scripts/ss3ds_hooks.d/0348_xmas.py
++++ b/scripts/ss3ds_hooks.d/0348_xmas.py
+@@ -28,10 +28,10 @@ import re
+ HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
+ # an ornament block (hook 0349) that sits before this block would use its statics before they exist: drop it, 0349 puts it back after the END marker
+ oi, bi = s.find('/* SS3DS-XMAS-ORN-BEGIN'), s.find('/* SS3DS-XMAS-BEGIN')
+-if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v8 ' not in s):
++if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v9 ' not in s):
+     s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
+     open(p, 'w').write(s)
+-if 'SS3DS-XMAS-BEGIN v8 ' in s:
++if 'SS3DS-XMAS-BEGIN v9 ' in s:
+     sys.exit(0)
+ s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
+ if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
+@@ -487,7 +487,7 @@ static void SS3DS_XmasSpawn(FieldSystem *fs) {
+         ev.z = (u16)z;
+         LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_OBJ_ID, 1, MAP_GOLDENROD, &ev);
+         if (made != NULL) {
+-            MapObject_SetVisible(made, TRUE); /* objects made after the map loaded are not shown until this bit is set */
++            MapObject_SetVisible(made, FALSE); /* the decomp has the name backwards: bit 9 set = HIDDEN (the game sets it when the player steps into a door) */
+             PSPNativeMemLog("[XMAS] gift NPC placed (spot %d) at %d,%d; player at %d,%d", (int)i, x, z, (int)PlayerAvatar_GetXCoord(fs->playerAvatar), (int)PlayerAvatar_GetZCoord(fs->playerAvatar));
+         }
+         return;
+@@ -559,7 +559,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+ 
+ '''
+ 
+-BEGIN = '/* SS3DS-XMAS-BEGIN v8 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v9 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
+ END = '/* SS3DS-XMAS-END */\n'
+ s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
+          BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+index 2e2dc1f..d3371b0 100755
+--- a/scripts/ss3ds_hooks.d/0349_xmas_orn.py
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+@@ -18,7 +18,7 @@ here = os.path.dirname(os.path.abspath(__file__))
+ inc = open(os.path.join(here, '0349_xmas_orn.inc')).read()
+ p = 'src/field/field_control.c'
+ s = open(p).read()
+-if 'SS3DS-XMAS-ORN-BEGIN v18 ' in s:
++if 'SS3DS-XMAS-ORN-BEGIN v19 ' in s:
+     sys.exit(0)
+ if 'SS3DS-XMAS-BEGIN' not in s:
+     sys.exit('0349_xmas_orn: hook 0348 is not in field_control.c (skipped)')
+@@ -229,7 +229,7 @@ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+             ev.x = (u16)x;
+             ev.z = (u16)z;
+             ev.y = MapObject_GetYCoord(PlayerAvatar_GetMapObject(fs->playerAvatar));
+-            { LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_ORN_ID, 1, fs->location->mapId, &ev); if (made != NULL) { MapObject_SetVisible(made, FALSE); /* drawn by hook 0351 instead */ PSPNativeMemLog("[XMAS] ornament %d placed at %d,%d (player %d,%d, map %d)", sXmasOrnIdx, x, z, (int)PlayerAvatar_GetXCoord(fs->playerAvatar), (int)PlayerAvatar_GetZCoord(fs->playerAvatar), (int)fs->location->mapId); PSPNativeMemLog("[XMAS] orn obj: sprite %d flags %08x pos %d,%d y %d (player y %d)", (int)MapObject_GetSpriteID(made), (unsigned)MapObject_GetFlags(made), (int)MapObject_GetXCoord(made), (int)MapObject_GetZCoord(made), (int)MapObject_GetYCoord(made), (int)MapObject_GetYCoord(PlayerAvatar_GetMapObject(fs->playerAvatar))); } }
++            { LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_ORN_ID, 1, fs->location->mapId, &ev); if (made != NULL) { MapObject_SetVisible(made, TRUE); /* TRUE = hidden (backwards name): only the ornament of hook 0351 is drawn, not the item ball */ PSPNativeMemLog("[XMAS] ornament %d placed at %d,%d (player %d,%d, map %d)", sXmasOrnIdx, x, z, (int)PlayerAvatar_GetXCoord(fs->playerAvatar), (int)PlayerAvatar_GetZCoord(fs->playerAvatar), (int)fs->location->mapId); PSPNativeMemLog("[XMAS] orn obj: sprite %d flags %08x pos %d,%d y %d (player y %d)", (int)MapObject_GetSpriteID(made), (unsigned)MapObject_GetFlags(made), (int)MapObject_GetXCoord(made), (int)MapObject_GetZCoord(made), (int)MapObject_GetYCoord(made), (int)MapObject_GetYCoord(PlayerAvatar_GetMapObject(fs->playerAvatar))); } }
+         }
+     }
+ }
+@@ -272,7 +272,7 @@ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+     return TRUE;
+ }
+ '''
+-s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v18 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
++s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v19 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
+ if 'SS3DS 0349' not in s:
+     s = sub1(s, 'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\n',
+              'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\nBOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0349 */\n')
+-- 
+2.43.0
+
