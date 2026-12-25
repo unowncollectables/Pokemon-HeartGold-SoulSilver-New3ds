@@ -6,6 +6,16 @@
 using PKHeX.Core;
 
 int bad = 0;
+if (args.Length == 3 && args[0] == "fill-party")
+{   // test helper: copy a save and fill the party to 6 with copies of slot 1 (never the live save)
+    var raw = File.ReadAllBytes(args[1]);
+    if (!SaveUtil.TryGetSaveFile(raw, out var sv)) { Console.WriteLine("not a save"); return 2; }
+    var first = sv.GetPartySlotAtIndex(0);
+    for (int i = sv.PartyCount; i < 6; i++) sv.SetPartySlotAtIndex(first.Clone(), i);
+    File.WriteAllBytes(args[2], sv.Write().ToArray());
+    Console.WriteLine($"party now {sv.PartyCount}");
+    return 0;
+}
 if (args.Length == 0)
 {
     bad += Check("Delibird", Model(225, 36, Nature.Jolly, 0, false, 1, [252, 8, 420, 332]));
@@ -20,8 +30,10 @@ foreach (var path in args)
     if (data.Length is 136 or 236) { bad += Check(Path.GetFileName(path), new PK4(data)); continue; }
     if (!SaveUtil.TryGetSaveFile(data, out var sav)) { Console.WriteLine("not a save or pk4: " + path); bad++; continue; }
     int n = 0;
-    foreach (var pk in sav.PartyData.Concat(sav.BoxData))
-        if (pk.Species is 225 or 234 or 133 && !pk.IsEgg) { n++; bad += Check($"{Path.GetFileName(path)} #{n} species {pk.Species}", pk); }
+    var partyPks = sav.PartyData.ToList();
+    Console.WriteLine($"party size {partyPks.Count}");
+    foreach (var (pk, where) in partyPks.Select(p => (p, "party")).Concat(sav.BoxData.Select(p => (p, "box"))))
+        if (pk.Species is 225 or 234 or 133 && !pk.IsEgg) { n++; bad += Check($"{Path.GetFileName(path)} #{n} in {where} species {pk.Species}", pk); }
     Console.WriteLine($"{n} candidate(s) in save");
 }
 return bad == 0 ? 0 : 1;
