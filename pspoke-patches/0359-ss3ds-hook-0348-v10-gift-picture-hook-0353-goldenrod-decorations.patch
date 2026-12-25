@@ -1,0 +1,214 @@
+From e7f7ca2b9d447fc6054abf7942bd2b450f4deb68 Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 14:54:50 +0000
+Subject: [PATCH] ss3ds: hook 0348 v10 gift picture in the preview, new hook
+ 0353 Goldenrod trees and lights
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0348_xmas.py      | 32 ++++++++-
+ scripts/ss3ds_hooks.d/0353_xmas_deco.py | 92 +++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0353_xmas_deco.sh |  5 ++
+ 3 files changed, 126 insertions(+), 3 deletions(-)
+ create mode 100644 scripts/ss3ds_hooks.d/0353_xmas_deco.py
+ create mode 100644 scripts/ss3ds_hooks.d/0353_xmas_deco.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
+index 88391b5..253b981 100755
+--- a/scripts/ss3ds_hooks.d/0348_xmas.py
++++ b/scripts/ss3ds_hooks.d/0348_xmas.py
+@@ -28,10 +28,10 @@ import re
+ HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
+ # an ornament block (hook 0349) that sits before this block would use its statics before they exist: drop it, 0349 puts it back after the END marker
+ oi, bi = s.find('/* SS3DS-XMAS-ORN-BEGIN'), s.find('/* SS3DS-XMAS-BEGIN')
+-if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v9 ' not in s):
++if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v10 ' not in s):
+     s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
+     open(p, 'w').write(s)
+-if 'SS3DS-XMAS-BEGIN v9 ' in s:
++if 'SS3DS-XMAS-BEGIN v10 ' in s:
+     sys.exit(0)
+ s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
+ if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
+@@ -214,6 +214,7 @@ static int SS3DS_XmasFind(SaveData *save, u32 pid, u32 ot) {
+ typedef struct SS3DSXmasTalk {
+     int state, next, after, sel, choice, kind; /* kind 1 fresh offer, 2 regrant of the journaled gift */
+     u8 printerId, paused;
++    u8 *pic; /* the flag byte of the stock picture window: 1 = it removes itself */
+     Window window;
+     String *strbuf;
+     const char *text;
+@@ -308,6 +309,28 @@ static void SS3DS_XmasPause(FieldSystem *fs, SS3DSXmasTalk *e) {
+     }
+ }
+ 
++/* The picture window the stock scripts show for a gift Pokemon (ScrCmd_547), above the text box. The Pokemon here is a throwaway: it is only drawn, never
++   given. Its PID is made up so that it is shiny exactly when the gift is (Gen IV: TID ^ SID ^ PID halves < 8); the real one is searched on the final Yes. */
++static void SS3DS_XmasPicShow(FieldSystem *fs, SS3DSXmasTalk *e) {
++    const SS3DSXmasGift *g = &kXmasGift[e->choice - 1];
++    u32 ot, lo = 0x1234, hi;
++    Pokemon *mon;
++    if (e->pic != NULL) return;
++    ot = PlayerProfile_GetTrainerID(Save_PlayerData_GetProfile(fs->saveData));
++    hi = (lo ^ (ot & 0xFFFF) ^ (ot >> 16)) & 0xFFFF;
++    if (!g->shiny) hi ^= 0x8000;
++    mon = AllocMonZeroed(HEAP_ID_FIELD1);
++    CreateMon(mon, g->species, g->level, 0, TRUE, lo | (hi << 16), OT_ID_PLAYER_ID, 0);
++    SetMonData(mon, MON_DATA_OT_ID, &ot);
++    LoadUserFrameGfx1(fs->bgConfig, GF_BG_LYR_MAIN_3, 0x3D9, 11, 0, HEAP_ID_FIELD1);
++    e->pic = (u8 *)DrawPokemonPicFromMon(fs->bgConfig, GF_BG_LYR_MAIN_3, 10, 5, 11, 0x3D9, mon, HEAP_ID_FIELD1);
++    Heap_Free(mon); /* the picture is already copied to video memory */
++}
++static void SS3DS_XmasPicHide(SS3DSXmasTalk *e) {
++    if (e->pic != NULL) *e->pic = 1;
++    e->pic = NULL;
++}
++
+ static LocalMapObject *SS3DS_XmasNpc(FieldSystem *fs) {
+     if (fs->mapObjectManager == NULL) return NULL;
+     return MapObjectManager_GetFirstActiveObjectByID(fs->mapObjectManager, SS3DS_XMAS_OBJ_ID);
+@@ -387,6 +410,7 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+         break;
+     }
+     case XT_REVEAL:
++        SS3DS_XmasPicShow(fs, e);
+         SS3DS_XmasSay(e, kXmasReveal[e->choice - 1], XT_REVEALB);
+         break;
+     case XT_REVEALB:
+@@ -411,6 +435,7 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+             if (r != LIST_NOTHING_CHOSEN) {
+                 e->menu = NULL;
+                 ClearFrameAndWindow2(&e->window, 0);
++                SS3DS_XmasPicHide(e);
+                 e->next = (r == 0) ? XT_GRANT : XT_CHOOSE_OPEN;
+                 e->state = XT_CLOSE;
+             }
+@@ -440,6 +465,7 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+         }
+         break;
+     case XT_END:
++        SS3DS_XmasPicHide(e);
+         sXmasBusy = 0;
+         fs->textbox_open = FALSE;
+         MapObjectManager_UnpauseAllMovement(fs->mapObjectManager);
+@@ -559,7 +585,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+ 
+ '''
+ 
+-BEGIN = '/* SS3DS-XMAS-BEGIN v9 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v10 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
+ END = '/* SS3DS-XMAS-END */\n'
+ s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
+          BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
+diff --git a/scripts/ss3ds_hooks.d/0353_xmas_deco.py b/scripts/ss3ds_hooks.d/0353_xmas_deco.py
+new file mode 100644
+index 0000000..d3fba1b
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0353_xmas_deco.py
+@@ -0,0 +1,92 @@
++#!/usr/bin/env python3
++"""ss3ds 0353: Christmas in Johto: a decorated tree with presents on each side of the Goldenrod Department Store door and string lights above it.
++Drawn by the field like the ornament (hook 0351), only in Goldenrod, only from Dec 24 to Jan 1 with the CHRISTMAS switch on. Picture only: no map object, no
++collision change, nothing saved. The trees stand on tiles the map already blocks, so nobody can walk through them. Art: tools/xmas_art/make_deco.py."""
++import os, re, sys
++p = os.environ['SS3DS_FIELDMAP_NATIVE']
++s = o = open(p).read()
++MARK = '/* SS3DS 0353 BEGIN v1 */\n'
++CALL = "    SS3DS_XmasDecoDraw(fieldSystem); // SS3DS 0353\n"
++a1 = "static void SS3DS_WildDraw(FieldSystem *fieldSystem) {\n"
++a2 = "    SS3DS_WildDraw(fieldSystem); // SS3DS 0110\n"
++if MARK in s and CALL in s:
++    sys.exit(0)
++s = re.sub(r'/\* SS3DS 0353 BEGIN v\d+ \*/\n.*?/\* SS3DS 0353 END \*/\n\n', '', s, flags=re.S).replace(CALL, '')
++if s.count(a1) != 1 or s.count(a2) != 1:
++    sys.exit('0353_xmas_deco: anchors not found exactly once (skipped)')
++func = MARK + """extern int P3DS_XmasDecoOn(void) __attribute__((weak));
++extern const unsigned short *P3DS_XmasDecoRects(int piece, int *n, int *h) __attribute__((weak));
++extern BOOL sub_020548C0(FieldSystem *fieldSystem, int x, int z);
++/* the store door is the warp at 365,368; piece 0 = tree with presents, 1 = one tile of lights; lift = height above the ground */
++static const struct { s16 x, z; u8 piece, lift; } kSS3DSXmasDeco[] = {
++    { 363, 368, 0, 0 }, { 367, 368, 0, 0 },
++    { 363, 368, 1, 52 }, { 364, 368, 1, 52 }, { 365, 368, 1, 52 }, { 366, 368, 1, 52 }, { 367, 368, 1, 52 },
++};
++static void SS3DS_XmasDecoDraw(FieldSystem *fieldSystem) {
++    static u32 sTick;
++    const MtxFx43 *cm = &NNS_G3dGlb.cameraMtx;
++    const VecFx32 *pp;
++    VecFx32 c, v;
++    u32 i;
++    if (P3DS_XmasDecoOn == NULL || P3DS_XmasDecoRects == NULL || fieldSystem->playerAvatar == NULL || fieldSystem->location == NULL) {
++        return;
++    }
++    if (fieldSystem->location->mapId != MAP_GOLDENROD || !P3DS_XmasDecoOn()) {
++        return;
++    }
++    sTick++;
++    pp = PlayerAvatar_GetPositionVector(fieldSystem->playerAvatar);
++    for (i = 0; i < sizeof(kSS3DSXmasDeco) / sizeof(kSS3DSXmasDeco[0]); i++) {
++        int n = 0, h = 0, k, piece = kSS3DSXmasDeco[i].piece;
++        int dx = kSS3DSXmasDeco[i].x - (int)(pp->x / (16 * FX32_ONE)), dz = kSS3DSXmasDeco[i].z - (int)(pp->z / (16 * FX32_ONE));
++        const unsigned short *r;
++        if (dx < -14 || dx > 14 || dz < -11 || dz > 11) {
++            continue; /* off screen: costs nothing */
++        }
++        if (piece == 0 && !sub_020548C0(fieldSystem, kSS3DSXmasDeco[i].x, kSS3DSXmasDeco[i].z)) {
++            continue;
++        }
++        r = P3DS_XmasDecoRects(piece, &n, &h);
++        if (r == NULL) {
++            continue;
++        }
++        NNS_G3dGeFlushBuffer();
++        c.x = (kSS3DSXmasDeco[i].x * 16 + 8) * FX32_ONE;
++        c.z = (kSS3DSXmasDeco[i].z * 16 + 14) * FX32_ONE; /* the front of the tile, clear of the store wall and still behind anyone on the next row */
++        c.y = SS3DS_WildGroundY(fieldSystem, c.x, c.z, pp->y) + (8 + kSS3DSXmasDeco[i].lift) * FX32_ONE;
++        v = SS3DS_WildCam(cm, &c);
++        v.y += 3 * FX32_ONE;
++        G3_MtxMode(GX_MTXMODE_POSITION_VECTOR);
++        G3_PushMtx();
++        G3_Identity();
++        G3_Translate(v.x, v.y, v.z);
++        G3_Scale(16 * FX32_ONE, 16 * FX32_ONE, 16 * FX32_ONE);
++        G3_PolygonAttr(GX_LIGHTMASK_NONE, GX_POLYGONMODE_MODULATE, GX_CULL_NONE, 0, 31, GX_POLYGON_ATTR_MISC_FOG);
++        G3_TexImageParam(GX_TEXFMT_NONE, GX_TEXGEN_NONE, GX_TEXSIZE_S8, GX_TEXSIZE_T8, GX_TEXREPEAT_NONE, GX_TEXFLIP_NONE, GX_TEXPLTTCOLOR0_USE, 0);
++        G3_Begin(GX_BEGIN_QUADS);
++        for (k = 0; k < n; k++, r += 6) {
++            fx16 x0 = (fx16)((r[0] - 16) * (FX16_ONE / 32)), x1 = (fx16)((r[0] + r[2] - 16) * (FX16_ONE / 32));
++            fx16 y0 = (fx16)((h - 16 - r[1]) * (FX16_ONE / 32)), y1 = (fx16)((h - 16 - r[1] - r[3]) * (FX16_ONE / 32));
++            fx16 z = (fx16)(r[5] * (FX16_ONE / 16)); /* later layers sit a little in front of earlier ones */
++            u32 col = r[4];
++            if (piece == 1 && r[5] != 0 && (((sTick >> 5) + r[0] / 8) & 1)) {
++                col = (col >> 1) & 0x3DEF; /* every other bulb glows softly in turn */
++            }
++            G3_Color((GXRgb)col);
++            G3_Vtx(x0, y0, z);
++            G3_Vtx(x0, y1, z);
++            G3_Vtx(x1, y1, z);
++            G3_Vtx(x1, y0, z);
++        }
++        G3_End();
++        G3_PopMtx(1);
++    }
++    G3_Color(GX_RGB(31, 31, 31));
++}
++/* SS3DS 0353 END */
++
++"""
++s = s.replace(a1, func + a1)
++s = s.replace(a2, CALL + a2)
++open(p, 'w').write(s)
++print('0353_xmas_deco: Goldenrod trees and lights added to fieldmap_native.c')
+diff --git a/scripts/ss3ds_hooks.d/0353_xmas_deco.sh b/scripts/ss3ds_hooks.d/0353_xmas_deco.sh
+new file mode 100644
+index 0000000..2d4c767
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0353_xmas_deco.sh
+@@ -0,0 +1,5 @@
++# ss3ds 0353: Christmas in Johto: the decorated trees and string lights at the Goldenrod Department Store (pspoke's fieldmap_native.c). Optional.
++export SS3DS_FIELDMAP_NATIVE="$P/fieldmap_native.c"
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0353_xmas_deco.py" && make -C "$P" fieldmap_native.o); then
++  log "ss3ds 0353 Christmas decorations NOT applied (see message above)"
++fi
+-- 
+2.43.0
+

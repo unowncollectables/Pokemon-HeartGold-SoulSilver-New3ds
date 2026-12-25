@@ -5,12 +5,13 @@ Spec: the approved implementation brief (not in the repo). Branch `claude/projec
 
 ## Release point, 2026-12-25 morning
 In: gift, save safety, 68 ornaments, rewards, tree page, summary picture and badge, three outfits, CHRISTMAS switch (L+R+Y > PLAY, on by default).
-Not in, for a follow-up: Pokemon picture in the gift preview, Goldenrod decorations, instant outfit change (it shows after the next map load).
+Added after the merge of PR 658 (patch 0359): the Pokemon's picture in the gift preview (the stock scripts' own picture window, shiny for Eevee) and the Goldenrod decorations (hook 0353: a tree with presents on each side of the Department Store door, string lights above it, only Dec 24 to Jan 1; art `tools/xmas_art/make_deco.py`, 287 rectangles in all, drawn only near the store). Neither has been seen in the game yet.
+Not in, for a follow-up: instant outfit change (it shows after the next map load).
 Never run on a real 3DS. Removed before release: the map sweep test code (patch 0356), the `xmas_outfit` and `xs_x`/`xs_y`/`xb_x`/`xb_y` test settings.
 
 ### Test card (use a copy of the save)
 1. Copy `soulsilver.sav` off the SD card. 3DS date between Dec 24 2026 and Jan 1 2027.
-2. Goldenrod, Department Store plaza: the holiday girl stands right of the store door (367,370); talk to her, look at the three gifts, say No once, then take one. Save in the game.
+2. Goldenrod, Department Store plaza: the holiday girl stands right of the store door (367,370); talk to her, look at the three gifts (the picture shows above the text and goes away after Yes or No), say No once, then take one. A decorated tree stands on each side of the store door, with lights above it. Save in the game.
 3. Party (or a box if the party is full): the gift, its held item, the Friend Ball in the Balls pocket. Summary: tree picture and badge for the gift only.
 4. Close and start the game again: no second offer, the gift is there once.
 5. Route 29: find the ornament, press A. JOHTO map, tree button: 1 / 68. Save, restart: still 1 / 68, ornament gone.
