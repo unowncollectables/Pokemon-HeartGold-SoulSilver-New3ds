@@ -10,7 +10,7 @@ Never run on a real 3DS. Removed before release: the map sweep test code (patch 
 
 ### Test card (use a copy of the save)
 1. Copy `soulsilver.sav` off the SD card. 3DS date between Dec 24 2026 and Jan 1 2027.
-2. Goldenrod, Department Store plaza: talk to the holiday girl, look at the three gifts, say No once, then take one. Save in the game.
+2. Goldenrod, Department Store plaza: the holiday girl stands right of the store door (367,370); talk to her, look at the three gifts, say No once, then take one. Save in the game.
 3. Party (or a box if the party is full): the gift, its held item, the Friend Ball in the Balls pocket. Summary: tree picture and badge for the gift only.
 4. Close and start the game again: no second offer, the gift is there once.
 5. Route 29: find the ornament, press A. JOHTO map, tree button: 1 / 68. Save, restart: still 1 / 68, ornament gone.
