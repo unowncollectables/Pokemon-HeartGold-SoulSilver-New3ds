@@ -29,5 +29,6 @@ int main(int argc, char **argv) {
     xtFrame(gPg); const int n = xtSlots(c, N); expect(n >= prev && (n == kXtSlots) == (c == N) && (n == 0) == (c == 0), "baubles grow with the count and fill the tree only at the end"); prev = n;
     snprintf(p, sizeof p, "%s_%u.ppm", argv[1], c); compose(p, T, m, 0, 0, 0, 0);
     printf("info %u: %d strings drawn, %d of them sharp\n", c, gRec.n, gList.n); }
+  host.outfits = 14; gXtTap = true; for (int w = 1; w <= 3; w++) { host.outfitActive = w; xtFrame(gPg); snprintf(p, sizeof p, "%s_worn%d.ppm", argv[1], w); compose(p, T, m, 0, 0, 0, 0); }
   hostOn = 0; xtFrame(gPg); expect(!gPg.xtOpen, "turned off in Settings: the page closes");
   return fails ? 1 : 0; }

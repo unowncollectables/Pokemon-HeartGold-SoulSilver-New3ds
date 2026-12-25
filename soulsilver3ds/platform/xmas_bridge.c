@@ -181,11 +181,10 @@ int P3DS_XmasToggleOutfit(int out) {
 #include "ss3ds_xmas_outfits.h"
 static unsigned u16le(const unsigned char *p) { return p[0] | (p[1] << 8); }
 static unsigned u32le(const unsigned char *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned)p[3] << 24); }
-static int outfitWorn(void) { int c = P3DS_CfgInt("xmas_outfit", 0); return c ? c : P3DS_XmasOutfitActive(); }
 void P3DS_XmasOutfitApply(unsigned mid, unsigned char *buf, unsigned size) {
   unsigned char *t = 0, *dict, *names, *ent; unsigned texoff, tdo, palinfo, pdo, cnt, p, dsz; int worn, e, n, i;
   if (mid != 69 && mid != 70 && (mid < 71 || mid > 90) && mid != 207 && mid != 208) return;
-  worn = outfitWorn(); if (worn < 1 || worn > 3) return;
+  worn = P3DS_XmasOutfitActive(); if (worn < 1 || worn > 3) return;
   for (e = 0; e < (int)(sizeof kXoTab / sizeof kXoTab[0]); e++) if (kXoTab[e].mid == mid && kXoTab[e].outfit == worn) break;
   if (e == (int)(sizeof kXoTab / sizeof kXoTab[0])) return;
   for (i = 0; i + 4 < (int)size; i++) if (buf[i] == 'T' && buf[i + 1] == 'E' && buf[i + 2] == 'X' && buf[i + 3] == '0') { t = buf + i; break; }
@@ -207,4 +206,3 @@ void P3DS_XmasOutfitApply(unsigned mid, unsigned char *buf, unsigned size) {
           for (; len > 0; len--, px++) if (v != kXoKeep) { unsigned char *b = tex + (px >> 5) * 16 + ((px & 31) >> 1); if (px & 1) *b = (*b & 0x0F) | (v << 4); else *b = (*b & 0xF0) | v; } } } } }
   PSPNativeMemLog("[XMAS] outfit %d applied to mmodel %u", worn, mid);
 }
-volatile int P3DS_SweepS[8];

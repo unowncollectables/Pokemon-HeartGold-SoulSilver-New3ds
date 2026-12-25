@@ -1,0 +1,231 @@
+From 6710a75c13b5479c78e05bf223ac91d86a9967ff Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:58:02 +0000
+Subject: [PATCH] ss3ds: hook 0349 v18: test-only map sweep removed for release
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0349_xmas_orn.py    | 73 ++--------------------
+ scripts/ss3ds_hooks.d/0349_xmas_sweep.inc | 75 -----------------------
+ 2 files changed, 5 insertions(+), 143 deletions(-)
+ delete mode 100644 scripts/ss3ds_hooks.d/0349_xmas_sweep.inc
+
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+index 3407fbe..2e2dc1f 100755
+--- a/scripts/ss3ds_hooks.d/0349_xmas_orn.py
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+@@ -3,7 +3,7 @@
+ 
+ One visible ornament per canonical route and town of Johto and Kanto (68 active of 72 ids, generated from the real map headers and zone event data by
+ tools/xmas_manifest.py: the table is 0349_xmas_orn.inc). Only for a save that claimed its gift (enrolled). On entering a map that has an
+-uncollected ornament, a temporary native object (id 0xF2, placeholder item-ball sprite until the ornament art exists) is put on the free walkable tile
++uncollected ornament, a temporary native object (id 0xF2, hidden; hook 0351 draws the ornament there) is put on the free walkable tile
+ nearest the seed tile; A on it plays a message, sets the ornament's bit in the port sidecar (durable BEFORE the object goes away) and
+ removes it. Milestone items (PP Max at 25%, Rare Candy x5 at 75%) are handed over with Bag_AddItem and become PAID only after a later native save.
+ No markers, no hints. Never touches the save except the Bag."""
+@@ -16,10 +16,9 @@ def sub1(s, old, new):
+ 
+ here = os.path.dirname(os.path.abspath(__file__))
+ inc = open(os.path.join(here, '0349_xmas_orn.inc')).read()
+-swp = open(os.path.join(here, '0349_xmas_sweep.inc')).read()
+ p = 'src/field/field_control.c'
+ s = open(p).read()
+-if 'SS3DS-XMAS-ORN-BEGIN v17 ' in s:
++if 'SS3DS-XMAS-ORN-BEGIN v18 ' in s:
+     sys.exit(0)
+ if 'SS3DS-XMAS-BEGIN' not in s:
+     sys.exit('0349_xmas_orn: hook 0348 is not in field_control.c (skipped)')
+@@ -27,7 +26,6 @@ s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n',
+ 
+ BLOCK = r'''
+ #include "map_events.h"
+-#include "field_warp_tasks.h"
+ #define SS3DS_XMAS_ORN_ID 0xF2
+ extern int P3DS_XmasEnrolled(void);
+ extern int P3DS_XmasCollected(unsigned id);
+@@ -35,7 +33,7 @@ extern int P3DS_XmasCollect(unsigned id, unsigned n);
+ extern unsigned P3DS_XmasCount(unsigned n);
+ extern int P3DS_XmasRewardPending(int *kind);
+ extern void P3DS_XmasRewardGranted(int kind);
+-''' + inc + swp + r'''
++''' + inc + r'''
+ int SS3DS_XmasOrnTotal(void) { return SS3DS_XMAS_N; }   /* active ids only */
+ int SS3DS_XmasOrnSlots(void) { return SS3DS_XMAS_SLOTS; } /* size of the fixed id list (ids never change; retired maps keep theirs) */
+ int SS3DS_XmasOrnActive(unsigned id) { return id < SS3DS_XMAS_SLOTS && kXmasOrn[id].active; }
+@@ -69,12 +67,11 @@ static BOOL SS3DS_XmasWalk(FieldSystem *fs, int x, int z) {
+     return x >= 0 && z >= 0 && (GetMetatileBehavior(fs, x, z) == 0 || GetMetatileBehavior(fs, x, z) == 33 /* sand/beach */) && !sub_020548C0(fs, x, z);
+ }
+ 
+-static int sXmasSweepOn;
+ static BOOL SS3DS_XmasOrnTile(FieldSystem *fs, int sx, int sz, int *ox, int *oz) {
+     int px = (int)PlayerAvatar_GetXCoord(fs->playerAvatar), pz = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
+     int head = 0, tail = 0, best = 0x7fffffff, bx = 0, bz = 0, best2 = 0x7fffffff, bx2 = 0, bz2 = 0, i;
+     static const s8 d[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+-    if ((sx - px) * (sx - px) + (sz - pz) * (sz - pz) > (sXmasSweepOn ? 120 * 120 : 30 * 30)) return FALSE; /* too far: try again when the player is closer (the test sweep looks as far as the window reaches) */
++    if ((sx - px) * (sx - px) + (sz - pz) * (sz - pz) > 30 * 30) return FALSE; /* too far: try again when the player is closer */
+     MI_CpuClear8(sOrnVis, sizeof(sOrnVis));
+     sOrnQ[tail++] = (u16)(SS3DS_ORN_R * SS3DS_ORN_W + SS3DS_ORN_R);
+     sOrnVis[SS3DS_ORN_R * SS3DS_ORN_W + SS3DS_ORN_R] = 1;
+@@ -184,69 +181,9 @@ static void SS3DS_XmasReward(FieldSystem *fs) {
+     }
+ }
+ 
+-/* TEST SWEEP (config xmas_sweep=1, default off): warps through every manifest map at its real entrances and logs where the game's own
+-   flood fill put the ornament, or that it found no tile. Land only by construction (water is never walkable here), so no Surf is ever needed. */
+-extern int P3DS_CfgInt(const char *, int);
+-typedef struct { int state; u16 map, x, z; } SS3DSSweepWarp;
+-static BOOL Task_SS3DS_SweepWarp(TaskManager *tm) {
+-    SS3DSSweepWarp *w = TaskManager_GetEnvironment(tm);
+-    if (w->state == 0) { CallTask_ScriptWarp(tm, w->map, -1, w->x, w->z, 1); w->state = 1; return FALSE; }
+-    Heap_Free(w);
+-    return TRUE;
+-}
+-static void SS3DS_XmasSweep(FieldSystem *fs) {
+-    extern volatile int P3DS_SweepS[8]; /* kept by the port: the field overlay (and its statics) is reloaded by every warp */
+-#define st P3DS_SweepS[0]
+-#define i P3DS_SweepS[1]
+-#define e P3DS_SweepS[2]
+-#define t P3DS_SweepS[3]
+-#define tgt P3DS_SweepS[4]
+-#define sw P3DS_SweepS[5]
+-    if (!sXmasSweepOn) return;
+-    t++;
+-    if (st == 0) { if (t > 240) { st = 1; t = 0; i = P3DS_CfgInt("xmas_sweep_from", 0); } return; }
+-    if (st == 1) { /* issue the warp */
+-        { int a1 = P3DS_CfgInt("xmas_sweep_a", -1), a2 = P3DS_CfgInt("xmas_sweep_b", -1), a3 = P3DS_CfgInt("xmas_sweep_c", -1), a4 = P3DS_CfgInt("xmas_sweep_d", -1);
+-          if ((a1 >= 0 || a2 >= 0 || a3 >= 0 || a4 >= 0) && i != a1 && i != a2 && i != a3 && i != a4) { i++; e = 0; return; } } /* test: only these ids */
+-        if (i >= SS3DS_XMAS_SLOTS || i >= P3DS_CfgInt("xmas_sweep_to", SS3DS_XMAS_SLOTS)) { PSPNativeMemLog("[SWEEP] done"); st = 9; return; }
+-        tgt = (int)kXmasOrn[i].map;
+-        { SS3DSSweepWarp *w = Heap_Alloc(HEAP_ID_FIELD2, sizeof(SS3DSSweepWarp)); w->state = 0; w->map = (u16)tgt; w->x = kXmasSweep[i].x[e]; w->z = kXmasSweep[i].z[e]; FieldSystem_CreateTask(fs, Task_SS3DS_SweepWarp, w); }
+-        st = 2; t = 0; sw = 0; return;
+-    }
+-    if (st == 2) {
+-        if (t > 900) { PSPNativeMemLog("[SWEEP] %d %d entrance %d,%d: WARP FAILED (map now %d)", i, tgt, (int)kXmasSweep[i].x[e], (int)kXmasSweep[i].z[e], (int)fs->location->mapId); st = 3; return; }
+-        if ((int)fs->location->mapId != tgt) return;
+-        if (SS3DS_XmasOrnObj(fs) != NULL) {
+-            LocalMapObject *o = SS3DS_XmasOrnObj(fs);
+-            int ax = (int)PlayerAvatar_GetXCoord(fs->playerAvatar), az = (int)PlayerAvatar_GetZCoord(fs->playerAvatar), ox = (int)MapObject_GetXCoord(o), oz = (int)MapObject_GetZCoord(o);
+-            PSPNativeMemLog("[SWEEP] %d %d entrance %d,%d (kind %d, #%d) PLACED %d,%d seed %d,%d player %d,%d", i, tgt, (int)kXmasSweep[i].x[e], (int)kXmasSweep[i].z[e], (int)kXmasSweep[i].kind, e, ox, oz, (int)kXmasOrn[i].x, (int)kXmasOrn[i].z, ax, az);
+-            st = 3; return;
+-        }
+-        if (t > 400 && P3DS_XmasCollected((unsigned)i)) { PSPNativeMemLog("[SWEEP] %d %d already collected in this save (skipped)", i, tgt); st = 3; return; }
+-        if (t > 400) { PSPNativeMemLog("[SWEEP] %d %d entrance %d,%d (kind %d, #%d): NO TILE (player %d,%d seed %d,%d)", i, tgt, (int)kXmasSweep[i].x[e], (int)kXmasSweep[i].z[e], (int)kXmasSweep[i].kind, e, (int)PlayerAvatar_GetXCoord(fs->playerAvatar), (int)PlayerAvatar_GetZCoord(fs->playerAvatar), (int)kXmasOrn[i].x, (int)kXmasOrn[i].z); 
+-            { int dx, dz, cnt[8], vals[8], nv = 0, k, px = (int)PlayerAvatar_GetXCoord(fs->playerAvatar), pz = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
+-              for (k = 0; k < 8; k++) { cnt[k] = 0; vals[k] = -1; }
+-              for (dz = -8; dz <= 8; dz++) for (dx = -8; dx <= 8; dx++) { int b, q; if (sub_020548C0(fs, px + dx, pz + dz)) continue; b = (int)GetMetatileBehavior(fs, px + dx, pz + dz);
+-                  for (q = 0; q < nv && vals[q] != b; q++) {} if (q == nv && nv < 8) { vals[nv++] = b; } if (q < 8) cnt[q]++; }
+-              PSPNativeMemLog("[SWEEP]   free tiles within 8 by behaviour: %d:%d %d:%d %d:%d %d:%d %d:%d %d:%d", vals[0], cnt[0], vals[1], cnt[1], vals[2], cnt[2], vals[3], cnt[3], vals[4], cnt[4], vals[5], cnt[5]); }
+-            if (e + 1 < kXmasSweep[i].n) { e++; st = 1; t = 0; return; }
+-            st = 3; }
+-        return;
+-    }
+-    if (st == 3) { { LocalMapObject *o = SS3DS_XmasOrnObj(fs); if (o != NULL) MapObject_Remove(o); } i++; e = 0; st = 1; t = 0; }
+-#undef st
+-#undef i
+-#undef e
+-#undef t
+-#undef tgt
+-#undef sw
+-}
+-
+ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+     int i, x, z;
+     if (fs == NULL || fs->location == NULL || fs->mapObjectManager == NULL) return;
+-    { static int init; if (!init) { init = 1; sXmasSweepOn = P3DS_CfgInt("xmas_sweep", 0); if (sXmasSweepOn) PSPNativeMemLog("[SWEEP] test sweep ON"); } }
+-    if (sXmasSweepOn && P3DS_XmasEnrolled()) SS3DS_XmasSweep(fs);
+     if (sXmasBusy) return;
+     if (!P3DS_XmasEnrolled()) return;
+     if ((++sXmasRewardWait & 63) == 0 && SS3DS_XmasSafe(fs)) { /* an earned milestone that had no Bag room: pay it when there is */
+@@ -335,7 +272,7 @@ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+     return TRUE;
+ }
+ '''
+-s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v17 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
++s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v18 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
+ if 'SS3DS 0349' not in s:
+     s = sub1(s, 'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\n',
+              'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\nBOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0349 */\n')
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_sweep.inc b/scripts/ss3ds_hooks.d/0349_xmas_sweep.inc
+deleted file mode 100644
+index a9d2f0b..0000000
+--- a/scripts/ss3ds_hooks.d/0349_xmas_sweep.inc
++++ /dev/null
+@@ -1,75 +0,0 @@
+-/* generated by tools/xmas_sweep_gen.py: up to 4 real entrances per manifest map (kind 0 = warps elsewhere arrive here; kind 1 = none, the seed tile is used and labelled so) */
+-static const struct { u16 x[4]; u16 z[4]; u8 n; u8 kind; } kXmasSweep[SS3DS_XMAS_SLOTS] = {
+-    { { 626, 0, 0, 0 }, { 389, 0, 0, 0 }, 1, 0 }, /* route_29 */
+-    { { 568, 555, 0, 0 }, { 294, 355, 0, 0 }, 2, 0 }, /* route_30 */
+-    { { 518, 565, 0, 0 }, { 269, 269, 0, 0 }, 2, 0 }, /* route_31 */
+-    { { 454, 462, 468, 0 }, { 293, 430, 418, 0 }, 3, 0 }, /* route_32 */
+-    { { 467, 0, 0, 0 }, { 461, 0, 0, 0 }, 1, 0 }, /* route_33 */
+-    { { 372, 368, 0, 0 }, { 449, 410, 0, 0 }, 2, 0 }, /* route_34 */
+-    { { 358, 362, 0, 0 }, { 316, 266, 0, 0 }, 2, 0 }, /* route_35 */
+-    { { 374, 430, 447, 0 }, { 237, 252, 246, 0 }, 3, 0 }, /* route_36 */
+-    { { 401, 0, 0, 0 }, { 204, 0, 0, 0 }, 1, 1 }, /* route_37 */
+-    { { 351, 0, 0, 0 }, { 166, 0, 0, 0 }, 1, 0 }, /* route_38 */
+-    { { 265, 260, 0, 0 }, { 164, 164, 0, 0 }, 2, 0 }, /* route_39 */
+-    { { 422, 436, 464, 466 }, { 175, 171, 175, 164 }, 4, 0 }, /* route_42 */
+-    { { 524, 537, 537, 0 }, { 156, 143, 134, 0 }, 3, 0 }, /* route_43 */
+-    { { 633, 0, 0, 0 }, { 169, 0, 0, 0 }, 1, 0 }, /* route_44 */
+-    { { 650, 0, 0, 0 }, { 198, 0, 0, 0 }, 1, 0 }, /* route_45 */
+-    { { 626, 628, 0, 0 }, { 380, 329, 0, 0 }, 2, 0 }, /* route_46 */
+-    { { 684, 695, 679, 690 }, { 393, 396, 405, 407 }, 4, 0 }, /* new_bark */
+-    { { 564, 555, 547, 558 }, { 391, 391, 399, 401 }, 4, 0 }, /* cherrygrove */
+-    { { 511, 479, 454, 487 }, { 269, 257, 246, 228 }, 4, 0 }, /* violet */
+-    { { 392, 405, 410, 419 }, { 462, 471, 460, 468 }, 4, 0 }, /* azalea */
+-    { { 172, 187, 179, 170 }, { 357, 369, 370, 367 }, 4, 0 }, /* cianwood */
+-    { { 358, 366, 370, 371 }, { 325, 334, 374, 332 }, 4, 0 }, /* goldenrod */
+-    { { 269, 272, 285, 301 }, { 238, 257, 257, 263 }, 4, 0 }, /* olivine */
+-    { { 376, 375, 392, 386 }, { 149, 173, 153, 183 }, 4, 0 }, /* ecruteak */
+-    { { 524, 523, 534, 537 }, { 165, 183, 183, 174 }, 4, 0 }, /* mahogany */
+-    { { 497, 536, 0, 0 }, { 42, 89, 0, 0 }, 2, 0 }, /* lake_of_rage */
+-    { { 697, 668, 672, 660 }, { 144, 151, 132, 165 }, 4, 0 }, /* blackthorn */
+-    { { 811, 820, 0, 0 }, { 260, 265, 0, 0 }, 2, 0 }, /* mount_silver */
+-    { { 237, 0, 0, 0 }, { 266, 0, 0, 0 }, 1, 0 }, /* route_40 */
+-    { { 208, 211, 237, 241 }, { 341, 370, 340, 372 }, 4, 0 }, /* route_41 */
+-    { { 40, 75, 34, 0 }, { 86, 39, 15, 0 }, 3, 0 }, /* national_park */
+-    { { 430, 447, 436, 436 }, { 261, 293, 266, 309 }, 4, 0 }, /* ruins_of_alph */
+-    { { 149, 130, 131, 130 }, { 384, 385, 391, 381 }, 4, 0 }, /* route_47 */
+-    { { 101, 0, 0, 0 }, { 345, 0, 0, 0 }, 1, 1 }, /* route_48 */
+-    { { 1036, 0, 0, 0 }, { 288, 0, 0, 0 }, 1, 0 }, /* route_1 */
+-    { { 1034, 1050, 0, 0 }, { 192, 192, 0, 0 }, 2, 0 }, /* route_2 */
+-    { { 1172, 1167, 0, 0 }, { 102, 106, 0, 0 }, 2, 0 }, /* route_3 */
+-    { { 1195, 0, 0, 0 }, { 112, 0, 0, 0 }, 1, 0 }, /* route_4 */
+-    { { 1300, 1306, 1297, 0 }, { 189, 185, 171, 0 }, 3, 0 }, /* route_5 */
+-    { { 1300, 1309, 0, 0 }, { 261, 265, 0, 0 }, 2, 0 }, /* route_6 */
+-    { { 1273, 0, 0, 0 }, { 240, 0, 0, 0 }, 1, 0 }, /* route_7 */
+-    { { 1344, 0, 0, 0 }, { 240, 0, 0, 0 }, 1, 0 }, /* route_8 */
+-    { { 1422, 0, 0, 0 }, { 140, 0, 0, 0 }, 1, 1 }, /* route_9 */
+-    { { 1419, 1423, 1426, 0 }, { 163, 184, 163, 0 }, 3, 0 }, /* route_10 */
+-    { { 1401, 1354, 0, 0 }, { 305, 302, 0, 0 }, 2, 0 }, /* route_11 */
+-    { { 1408, 1429, 0, 0 }, { 305, 318, 0, 0 }, 2, 0 }, /* route_12 */
+-    { { 1386, 0, 0, 0 }, { 377, 0, 0, 0 }, 1, 1 }, /* route_13 */
+-    { { 1345, 0, 0, 0 }, { 393, 0, 0, 0 }, 1, 1 }, /* route_14 */
+-    { { 1248, 0, 0, 0 }, { 422, 0, 0, 0 }, 1, 0 }, /* route_15 */
+-    { { 1151, 0, 0, 0 }, { 276, 0, 0, 0 }, 1, 0 }, /* route_16 */
+-    { { 1127, 1133, 1136, 1128 }, { 406, 403, 319, 336 }, 4, 0 }, /* route_17 */
+-    { { 1155, 1162, 0, 0 }, { 426, 426, 0, 0 }, 2, 0 }, /* route_18 */
+-    { { 936, 0, 0, 0 }, { 266, 0, 0, 0 }, 1, 0 }, /* route_22 */
+-    { { 1325, 0, 0, 0 }, { 83, 0, 0, 0 }, 1, 1 }, /* route_24 */
+-    { { 1407, 0, 0, 0 }, { 38, 0, 0, 0 }, 1, 0 }, /* route_25 */
+-    { { 923, 907, 909, 0 }, { 345, 365, 296, 0 }, 3, 0 }, /* route_26 */
+-    { { 805, 843, 854, 874 }, { 400, 395, 401, 404 }, 4, 0 }, /* route_27 */
+-    { { 887, 851, 0, 0 }, { 266, 263, 0, 0 }, 2, 0 }, /* route_28 */
+-    { { 1033, 1044, 1045, 0 }, { 363, 363, 373, 0 }, 3, 0 }, /* pallet */
+-    { { 1045, 1034, 1036, 1042 }, { 239, 244, 253, 253 }, 4, 0 }, /* viridian */
+-    { { 1048, 1068, 1047, 1060 }, { 78, 87, 92, 97 }, 4, 0 }, /* pewter */
+-    { { 1305, 1319, 1304, 1309 }, { 116, 123, 131, 131 }, 4, 0 }, /* cerulean */
+-    { { 1418, 1419, 1414, 1419 }, { 234, 242, 249, 249 }, 4, 0 }, /* lavender */
+-    { { 1292, 1297, 1293, 1301 }, { 294, 294, 309, 309 }, 4, 0 }, /* vermilion */
+-    { { 1201, 1218, 1231, 1218 }, { 237, 237, 237, 249 }, 4, 0 }, /* celadon */
+-    { { 1241, 1203, 1197, 1214 }, { 422, 445, 416, 403 }, 4, 0 }, /* fuchsia */
+-    { { 1039, 0, 0, 0 }, { 502, 0, 0, 0 }, 1, 0 }, /* cinnabar_island */
+-    { { 912, 912, 0, 0 }, { 218, 200, 0, 0 }, 2, 0 }, /* indigo_plateau */
+-    { { 1300, 1337, 1300, 1290 }, { 253, 240, 197, 208 }, 4, 0 }, /* saffron */
+-    { { 1203, 0, 0, 0 }, { 453, 0, 0, 0 }, 1, 0 }, /* route_19 */
+-    { { 1127, 1113, 0, 0 }, { 501, 495, 0, 0 }, 2, 0 }, /* route_20 */
+-    { { 1042, 0, 0, 0 }, { 439, 0, 0, 0 }, 1, 1 }, /* route_21 */
+-};
+-- 
+2.43.0
+

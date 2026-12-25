@@ -730,13 +730,12 @@ static int sumIvCfg(void);static void drawSumIV(u32*img,int eye=0){int cfg=sumIv
  P3DS_GameBoxDraw(img,256,256,192,16,152,216,32);P3DS_GameFontDraw(img,256,256,192,18,152,a,kMsgFg,kMsgSh,1,1);P3DS_GameFontDraw(img,256,256,192,18,168,b,kMsgFg,kMsgSh,1,1);}
 /* Christmas in Johto: on the summary screen of the recorded gift Pokemon only, the plain light panel behind the 3D Pokemon gets the event picture (tools/xmas_art/make_summary.py)
    and a small tree badge. Only pixels that are exactly the panel's own colour are replaced, so the name, level, item, ball, shiny mark, every text and the 3D Pokemon stay
-   in front. Port-side only: nothing is written to the Pokemon. Position (xs_x, xs_y, xb_x, xb_y) can be tuned in config.txt. */
+   in front. Port-side only: nothing is written to the Pokemon. */
 #include "ss3ds_xmas_sum.h"
 extern "C" volatile int P3DS_SumGift;
 static u32 xsConv(u16 c){unsigned r=c&31,g=(c>>5)&31,b=(c>>10)&31;return 0xFF000000u|((b<<3|b>>2)<<16)|((g<<3|g>>2)<<8)|(r<<3|r>>2);}
 static void drawSumXmas(u32*img,int eye=0){(void)eye;if(!img||!P3DS_SumOpen||!P3DS_SumGift)return;
- static int cfgRead,xx=184,yy=48,bx=236,by=50,on=1;if(!cfgRead){cfgRead=1;on=P3DS_CfgInt("xmas_sum",1);xx=P3DS_CfgInt("xs_x",184);yy=P3DS_CfgInt("xs_y",48);bx=P3DS_CfgInt("xb_x",236);by=P3DS_CfgInt("xb_y",50);PSPNativeMemLog("[XMAS] summary picture on=%d at %d,%d badge %d,%d",on,xx,yy,bx,by);}
- if(!on)return;
+ const int xx=184,yy=48,bx=236,by=50;
  const u32 panel=img[(yy+kXsH/2)*256+xx+2]; /* the panel's own colour, taken from the screen */
  static int lg;if(!lg){lg=1;PSPNativeMemLog("[XMAS] summary panel colour %08x",(unsigned)panel);}
  u32 pal[kXsColours];for(int i=0;i<kXsColours;i++)pal[i]=xsConv(kXsPal[i]);
@@ -3389,8 +3388,8 @@ static int PresentFrame(bool){
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&tDrag){static int nlog;if(gPg.achScroll!=achScr0&&nlog<8){nlog++;PSPNativeMemLog("[ACH] drag scroll %d -> %d",achScr0,gPg.achScroll);}}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&!tDrag&&pgAchBtnHit(gPg,tX0,tY0)){const int h=pgAchBtnHit(gPg,tX0,tY0);const int was=gPg.achScroll,step=gPg.achPage>16?gPg.achPage:48;int n=was+(h==2?step:-step);if(n<0)n=0;if(gPg.achMax>0&&n>gPg.achMax)n=gPg.achMax;gPg.achScroll=n;BLINV;PSPNativeMemLog("[ACH] %s scroll %d -> %d",h==2?"DN":"UP",was,n);}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&!tDrag&&pgTaskHit(gPg,tX0,tY0)>=0){const int th=pgTaskHit(gPg,tX0,tY0),sc=th/8,ix=th%8;gPg.taskOpen[sc]^=(uint8_t)(1u<<ix);BLINV;static int nlog;if(nlog<8){nlog++;PSPNativeMemLog("[ACH] %s task %d name %s",sc?"weekly":"daily",ix,gPg.taskOpen[sc]>>ix&1?"opened":"closed");}}
-    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&gPg.xtOpen&&gXtOn&&(pgIn(tX0,tY0,gXtRow[0][0],gXtRow[0][1],gXtRow[0][2],gXtRow[0][3],0,0)||pgIn(tX0,tY0,gXtRow[1][0],gXtRow[1][1],gXtRow[1][2],gXtRow[1][3],0,0)||pgIn(tX0,tY0,gXtRow[2][0],gXtRow[2][1],gXtRow[2][2],gXtRow[2][3],0,0))){const int k=pgIn(tX0,tY0,gXtRow[0][0],gXtRow[0][1],gXtRow[0][2],gXtRow[0][3],0,0)?1:pgIn(tX0,tY0,gXtRow[1][0],gXtRow[1][1],gXtRow[1][2],gXtRow[1][3],0,0)?2:3;const int now=P3DS_XmasToggleOutfit(k);PSPNativeMemLog("[XMAS] outfit tap %d -> worn %d",k,now);BLINV;} /* Christmas 2026: wear / take off an outfit */
-    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.xtX0,gPg.xtY0,gPg.xtX1,gPg.xtY1,2,4)){gPg.xtOpen=!gPg.xtOpen;gPg.achOpen=gPg.ov=false;gPg.sel=-1;BLINV;PSPNativeMemLog("[XMAS] tree page %s",gPg.xtOpen?"open":"closed");} /* Christmas 2026 */
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&gPg.xtOpen&&gXtOn&&(pgIn(tX0,tY0,gXtRow[0][0],gXtRow[0][1],gXtRow[0][2],gXtRow[0][3],0,0)||pgIn(tX0,tY0,gXtRow[1][0],gXtRow[1][1],gXtRow[1][2],gXtRow[1][3],0,0)||pgIn(tX0,tY0,gXtRow[2][0],gXtRow[2][1],gXtRow[2][2],gXtRow[2][3],0,0))){const int k=pgIn(tX0,tY0,gXtRow[0][0],gXtRow[0][1],gXtRow[0][2],gXtRow[0][3],0,0)?1:pgIn(tX0,tY0,gXtRow[1][0],gXtRow[1][1],gXtRow[1][2],gXtRow[1][3],0,0)?2:3;const int was=gXt.outfitActive,now=P3DS_XmasToggleOutfit(k);if(now!=was)gXtTap=true;PSPNativeMemLog("[XMAS] outfit tap %d -> worn %d",k,now);BLINV;} /* Christmas 2026: wear / take off an outfit */
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.xtX0,gPg.xtY0,gPg.xtX1,gPg.xtY1,2,4)){gPg.xtOpen=!gPg.xtOpen;gXtTap=false;gPg.achOpen=gPg.ov=false;gPg.sel=-1;BLINV;PSPNativeMemLog("[XMAS] tree page %s",gPg.xtOpen?"open":"closed");} /* Christmas 2026 */
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1,2,4)){gPg.achOpen=!gPg.achOpen;gPg.xtOpen=false;gPg.ov=false;gPg.sel=-1;gPg.achScroll=0;gPg.taskOpen[0]=gPg.taskOpen[1]=0;if(gPg.achOpen)P3DS_AchViewed();BLINV;PSPNativeMemLog("[ACH] list %s",gPg.achOpen?"open":"closed");}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&!tDrag&&pgIn(tX0,tY0,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1,2,4)){gPg.achOpen=gPg.xtOpen=false;gPg.ov=!gPg.ov;gPg.sel=-1;gPg.ovScroll=0;BLINV;PSPNativeMemLog("[PGSTAT] overview %s",gPg.ov?"open":"closed");}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.xtOpen){} /* the tree page has nothing else to tap */

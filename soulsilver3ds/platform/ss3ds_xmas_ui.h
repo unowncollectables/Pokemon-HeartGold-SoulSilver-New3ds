@@ -8,6 +8,7 @@
 #include "ss3ds_xmas_art.h"
 
 static XmasView gXt;
+static bool gXtTap; /* an outfit was tapped since the page opened: the title says when it shows (the avatar model is only read on a map load) */
 static int gXtRow[3][4]; /* tap rectangles of the OUTFITS rows, filled when the page is drawn */
 extern "C" int P3DS_XmasToggleOutfit(int out);
 static bool gXtOn;
@@ -99,7 +100,7 @@ static void xtPage(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y1
   else { fitS(L + 5, y + 15, "Your tree is", kPgText); fitS(L + 5, y + 26, "complete!", kPgDone); }
   y += 42;
   static const char *const of[3] = { "Santa", "Elf", "Snowman" };
-  pgCard(b, L, y, R, y + 48); pgCardTitle(b, T, L, y, R, "OUTFITS", "shows next map", kPgDim);
-  for (int i = 0; i < 3; i++) { const bool have = v.outfits >> (i + 1) & 1; const int ry = y + 14 + i * 11; xtMark(b, L + 5, ry + 2, have); fitS(L + 16, ry, of[i], have ? kPgText : kPgDim);
+  pgCard(b, L, y, R, y + 48); pgCardTitle(b, T, L, y, R, gXtTap ? "ON NEXT MAP" : "OUTFITS", 0, 0);
+  for (int i = 0; i < 3; i++) { const bool have = v.outfits >> (i + 1) & 1; const int ry = y + 14 + i * 11; xtMark(b, L + 5, ry + 2, have); fitS(L + 16, ry, of[i], v.outfitActive == (unsigned)i + 1 ? kPgDone : have ? kPgText : kPgDim);
     gXtRow[i][0] = L; gXtRow[i][1] = ry - 1; gXtRow[i][2] = R; gXtRow[i][3] = ry + 10;
-    if (v.outfitActive == (unsigned)i + 1) suiFill(b, R - 30, ry + 1, R - 5, ry + 9, kPgDone), T.draw(b, R - 28, ry, "worn", SUI_RGB(255, 255, 255), kPgDone); } }
+    if (v.outfitActive == (unsigned)i + 1) { suiFill(b, R - 14, ry + 1, R - 5, ry + 10, kPgDone); for (int k = 0; k < 7; k++) { const int cy = k < 3 ? 5 + k : 9 - k; suiFill(b, R - 13 + k, ry - 1 + cy, R - 12 + k, ry + 1 + cy, SUI_RGB(255, 255, 255)); } } } } /* worn: a filled green box with a white tick, beside even the longest name */
