@@ -728,6 +728,21 @@ static int sumIvCfg(void);static void drawSumIV(u32*img,int eye=0){int cfg=sumIv
  char a[64],b[64];snprintf(a,sizeof a,"IV %d/%d/%d/%d/%d/%d",P3DS_SumIV[0],P3DS_SumIV[1],P3DS_SumIV[2],P3DS_SumIV[3],P3DS_SumIV[4],P3DS_SumIV[5]);
  snprintf(b,sizeof b,"EV %d/%d/%d/%d/%d/%d",P3DS_SumEV[0],P3DS_SumEV[1],P3DS_SumEV[2],P3DS_SumEV[3],P3DS_SumEV[4],P3DS_SumEV[5]);
  P3DS_GameBoxDraw(img,256,256,192,16,152,216,32);P3DS_GameFontDraw(img,256,256,192,18,152,a,kMsgFg,kMsgSh,1,1);P3DS_GameFontDraw(img,256,256,192,18,168,b,kMsgFg,kMsgSh,1,1);}
+/* Christmas in Johto: on the summary screen of the recorded gift Pokemon only, the plain light panel behind the 3D Pokemon gets the event picture (tools/xmas_art/make_summary.py)
+   and a small tree badge. Only pixels that are exactly the panel's own colour are replaced, so the name, level, item, ball, shiny mark, every text and the 3D Pokemon stay
+   in front. Port-side only: nothing is written to the Pokemon. Position (xs_x, xs_y, xb_x, xb_y) can be tuned in config.txt. */
+#include "ss3ds_xmas_sum.h"
+extern "C" volatile int P3DS_SumGift;
+static u32 xsConv(u16 c){unsigned r=c&31,g=(c>>5)&31,b=(c>>10)&31;return 0xFF000000u|((b<<3|b>>2)<<16)|((g<<3|g>>2)<<8)|(r<<3|r>>2);}
+static void drawSumXmas(u32*img,int eye=0){(void)eye;if(!img||!P3DS_SumOpen||!P3DS_SumGift)return;
+ static int cfgRead,xx=184,yy=48,bx=236,by=50,on=1;if(!cfgRead){cfgRead=1;on=P3DS_CfgInt("xmas_sum",1);xx=P3DS_CfgInt("xs_x",184);yy=P3DS_CfgInt("xs_y",48);bx=P3DS_CfgInt("xb_x",236);by=P3DS_CfgInt("xb_y",50);PSPNativeMemLog("[XMAS] summary picture on=%d at %d,%d badge %d,%d",on,xx,yy,bx,by);}
+ if(!on)return;
+ const u32 panel=img[(yy+kXsH/2)*256+xx+2]; /* the panel's own colour, taken from the screen */
+ static int lg;if(!lg){lg=1;PSPNativeMemLog("[XMAS] summary panel colour %08x",(unsigned)panel);}
+ u32 pal[kXsColours];for(int i=0;i<kXsColours;i++)pal[i]=xsConv(kXsPal[i]);
+ const uint8_t*r=kXsRle;
+ for(int y=0;y<kXsH;y++){int x=0;while(*r){int n=*r++,c=*r++;for(int k=0;k<n;k++,x++){int X=xx+x,Y=yy+y;if(X<0||X>=256||Y<0||Y>=192)continue;if(img[Y*256+X]==panel)img[Y*256+X]=pal[c];}}r++;}
+ for(int y=0;y<kXbH;y++)for(int x=0;x<kXbW;x++){u16 c=kXbPix[y*kXbW+x];if(c&0x8000)continue;int X=bx+x,Y=by+y;if(X<0||X>=256||Y<0||Y>=192)continue;img[Y*256+X]=xsConv(c);}} /* the badge sits on the picture, which is already drawn */
 extern "C" volatile int P3DS_PromptOpen,P3DS_PromptSel;extern "C" char P3DS_PromptText[64];
 static void drawPrompt(u32*img){if(P3DS_PromptOpen!=1||!P3DS_GameBoxReady())return;topTouch(); /* run 64 repel_prompt box */
  P3DS_GameBoxDraw(img,256,256,192,16,152,216,32);P3DS_GameFontDraw(img,256,256,192,18,152,P3DS_PromptText,kMsgFg,kMsgSh,1,1);
@@ -3064,7 +3079,7 @@ static int PresentFrame(bool){
       Say so once in log.txt and on screen, so a menu toggle is not mistaken for a renderer bug. */
    static bool warned;if(us>8000&&!warned){warned=true;PSPNativeMemLog("[WIDE] wide_fx costs %u ms per frame: the overworld drops to ~15 fps. Turn Settings > Display > Wide FX (slow) OFF (config.txt wide_fx=0).",us/1000);P3DS_Toast("WIDE FX IS SLOW");}}}}
  wideFxReal=P3DS_WideFxOn;const u64 tOv0=svcGetSystemTick();pfT[PF_WPREP]+=tOv0-tComp;
- {u64 nowT=svcGetSystemTick();u32*tt=(u32*)(stereo?eyeL:top);drawSaveBox(tt,nowT);if(stereo)drawSaveBox((u32*)eyeR,nowT);drawToast(tt,nowT);if(stereo)drawToast((u32*)eyeR,nowT);drawAchToast(tt,0);if(stereo)drawAchToast((u32*)eyeR,1);drawListCursor(tt);drawShinyFlash(tt,nowT);if(stereo)drawShinyFlash((u32*)eyeR,nowT);if(wnReady&&!wlDone)shinySides(nowT);drawTodTint(tt);if(stereo)drawTodTint((u32*)eyeR);drawDwRoll(tt);if(stereo)drawDwRoll((u32*)eyeR);drawFolTalk(tt,nowT);drawFolEmote(tt,nowT);drawDwDebris(tt,0);if(stereo)drawDwDebris((u32*)eyeR,1);if(stereo)drawFolEmote((u32*)eyeR,nowT);drawSumIV(tt);P3DS_RibbonFrame(hidKeysHeld());P3DS_RibbonDraw(tt);P3DS_CelebDraw(tt,0);if(stereo)P3DS_CelebDraw((u32*)eyeR,1);drawPrompt(tt);if(stereo)drawPrompt((u32*)eyeR);if(stereo&&sumShow)drawSumIV((u32*)eyeR,1);if(stereo)P3DS_RibbonDraw((u32*)eyeR);if(stereo)drawFolTalk((u32*)eyeR,nowT);}
+ {u64 nowT=svcGetSystemTick();u32*tt=(u32*)(stereo?eyeL:top);drawSaveBox(tt,nowT);if(stereo)drawSaveBox((u32*)eyeR,nowT);drawToast(tt,nowT);if(stereo)drawToast((u32*)eyeR,nowT);drawAchToast(tt,0);if(stereo)drawAchToast((u32*)eyeR,1);drawListCursor(tt);drawShinyFlash(tt,nowT);if(stereo)drawShinyFlash((u32*)eyeR,nowT);if(wnReady&&!wlDone)shinySides(nowT);drawTodTint(tt);if(stereo)drawTodTint((u32*)eyeR);drawDwRoll(tt);if(stereo)drawDwRoll((u32*)eyeR);drawFolTalk(tt,nowT);drawFolEmote(tt,nowT);drawDwDebris(tt,0);if(stereo)drawDwDebris((u32*)eyeR,1);if(stereo)drawFolEmote((u32*)eyeR,nowT);drawSumIV(tt);drawSumXmas(tt);P3DS_RibbonFrame(hidKeysHeld());P3DS_RibbonDraw(tt);P3DS_CelebDraw(tt,0);if(stereo)P3DS_CelebDraw((u32*)eyeR,1);drawPrompt(tt);if(stereo)drawPrompt((u32*)eyeR);if(stereo&&sumShow)drawSumIV((u32*)eyeR,1);drawSumXmas((u32*)eyeR,1);if(stereo)P3DS_RibbonDraw((u32*)eyeR);if(stereo)drawFolTalk((u32*)eyeR,nowT);}
  {static int fi;if(!fi){fi=1;fpsOn=P3DS_CfgInt("fps_counter",0)!=0;/* run 64: default 0 (clean launch) */}}/* run 55: fps_counter (menu-saved) */
  P3DS_GpTextOn=0;
  if(fpsOn){char b[24];snprintf(b,sizeof b,"%u %u.%u",fpsShown,msShown/10,msShown%10);u32*tt=(u32*)(stereo?eyeL:top);

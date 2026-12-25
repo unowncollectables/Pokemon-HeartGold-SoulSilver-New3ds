@@ -54,6 +54,14 @@ int P3DS_XmasOffer(void) {
   return r;
 }
 int P3DS_XmasChoice(void) { int r; LK(); r = bound ? (int)S.choice : 0; UK(); return r; }
+/* the summary screen asks: is this the Pokemon the event recorded (PID + original trainer id, so it stays true after evolving, renaming or a box move)? Read only. */
+int P3DS_XmasIsGift(unsigned pid, unsigned ot) {
+  int r = 0;
+  LK();
+  if (bound && P3DS_XmasCfg() && S.choice != XMAS_GIFT_NONE && S.txn == XMAS_TXN_COMMITTED && S.giftPid == pid && S.giftOt == ot && pid != 0) r = 1;
+  UK();
+  return r;
+}
 unsigned P3DS_XmasGiftPid(void) { unsigned r; LK(); r = bound ? S.giftPid : 0; UK(); return r; }
 /* once per bind: 1 = the game side must look for the journaled PID + OT in party and boxes and answer P3DS_XmasReconcile */
 int P3DS_XmasNeedReconcile(unsigned *pid, unsigned *ot) {
