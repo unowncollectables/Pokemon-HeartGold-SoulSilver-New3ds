@@ -394,9 +394,15 @@ static void camBack(void) {
 /* 3D pixels are marked with alpha 0xFE while the picture is put together, the sky keeps 0xFF */
 #define DRAWN(px) (((px) & 0xFF) == 0xFE)
 /* outdoors: soften and haze the far part (near the horizon the DS textures stripe at a low angle and the loaded map ends),
-   and feather the map's top edge into the sky so it does not cut off. Indoors and caves: only the marks are cleared. */
+   and feather the map's top edge into the sky so it does not cut off. Indoors and caves: only the marks are cleared.
+   LIVE (2026-12-25, Nathan: "for the live why does it have like a gray fog/border to it ?", "Edge of the screen"): none of this either.
+   In LIVE the sharp moving scene is drawn over this picture, but wherever the scene has nothing (past the triangles the camera frame
+   recorded, which mostly ends near the screen's edges, and where the opening move and the sway look past them) the picture shows
+   through, and the gpuscale.c margins and render3ds.cpp side strips take it too. Hazed and softened, it read as a pale grey fog at
+   the screen's edges next to the crisp scene (run 1162's LIVE photo: the cliff wall paler at both sides). Unhazed, it matches the
+   scene. CAMERA keeps the haze. */
 static void camFinish(void) {
-    if (!camIndoor()) {
+    if (!camIndoor() && !liveOn) {
         const int tod = todNow(); const Tod pt = todPal(tod);
         const float hz = camHorizon(), amt = tod == 3 ? 0.08f : 0.12f;   /* light: run 1137 photos looked washed out at 0.3 */
         const int y0 = (int)hz - 48 < PY0 + 1 ? PY0 + 1 : (int)hz - 48, y1 = (int)hz + 30 > PY1 - 2 ? PY1 - 2 : (int)hz + 30;
@@ -485,7 +491,7 @@ static unsigned camT0;   /* when shotFinish started: "finished in" covers the sk
 static void camDone(const char *how, unsigned px3d) {
     const unsigned t0 = camT0 ? camT0 : msNow(); const Pose *q = camPose();
     const int empty = px3d < (unsigned)(PW * PH / kMinDrawnDiv);
-    platReady = 0; if (!empty) { platSample(); camFinish(); }
+    platReady = 0; if (!empty) { platSample(); camFinish(); }   /* LIVE (liveOn): camFinish leaves out the haze, see there */
     edgeCopy();
     const unsigned t1 = msNow();
     static int saved;   /* the BMP is written once per start-up, at the end of that battle (P3DS_BaBattleEnd): never at its start */
@@ -507,7 +513,8 @@ static void camDone(const char *how, unsigned px3d) {
             liveB = 2.0f * f * n / (n - f);
             const int tris = G3G_LiveLatch(liveA, liveB, &liveS, why, sizeof why);
             liveReady = tris > 0; liveOn = 0;
-            if (!liveReady) PSPNativeMemLog("[BATTLEBG] live: not kept (%s): the still picture for this battle", why); } }
+            if (!liveReady) PSPNativeMemLog("[BATTLEBG] live: not kept (%s): the still picture for this battle", why);
+            else if (!camIndoor()) PSPNativeMemLog("[BATTLEBG] live: the picture under the scene, at the screen's edges and in the side strips has no haze or softening (camera only), so it matches the scene"); } }
     if (empty) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (%u pixels drawn): the game's own background for this battle", px3d);
     else if (px3d >= (unsigned)(PW * PH)) PSPNativeMemLog("[BATTLEBG] camera: every pixel came back drawn (no sky): the 3D layer may not keep empty pixels empty");
 }
