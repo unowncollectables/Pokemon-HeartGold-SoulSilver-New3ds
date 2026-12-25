@@ -90,7 +90,7 @@ void P3DS_XmasGranted(void) {
 /* hook 0119 (game thread): one native save transaction finished */
 void P3DS_XmasNoteSave(void) { txnCount++; }
 /* ---- ornaments (hook 0349): n = the manifest size the game side compiled in ---- */
-int P3DS_XmasEnrolled(void) { int r; LK(); r = bound && S.enrolled && S.txn != XMAS_TXN_AMBIGUOUS && P3DS_XmasCfg(); UK(); return r; }
+int P3DS_XmasEnrolled(void) { int r; LK(); r = bound && S.enrolled && P3DS_XmasCfg(); /* an unreadable record closes the gift, not the hunt */ UK(); return r; }
 int P3DS_XmasCollected(unsigned id) { int r; LK(); r = bound && id < XMAS_MAX_ORN && (S.orn[id >> 3] & (1u << (id & 7))); UK(); return r; }
 /* 1 = newly collected (durable now: the bit is on the SD card before the object goes away) */
 int P3DS_XmasCollect(unsigned id, unsigned n) {
@@ -114,6 +114,25 @@ void P3DS_XmasRewardGranted(int kind) {
   LK();
   if (Xmas_RewardGranted(&S, kind == 0 ? 0 : 2)) { rewardRam = 1; rewardMark = txnCount; }
   UK();
+}
+/* render thread, every frame while the panel shows: a write in progress holds the lock for the SD card, so take the last copy then */
+extern int SS3DS_XmasOrnTotal(void) __attribute__((weak)); /* hook 0349 */
+int P3DS_XmasViewGet(XmasView *v) {
+  static XmasView last;
+  static int lastOn;
+  if (lkInit && LightLock_TryLock(&lk) == 0) {
+    last.total = SS3DS_XmasOrnTotal ? (unsigned)SS3DS_XmasOrnTotal() : 0;
+    lastOn = bound && S.enrolled && last.total > 0;
+    last.count = Xmas_Count(&S, last.total);
+    last.percent = Xmas_Percent(last.count, last.total);
+    last.earned = S.milestoneEarned;
+    last.paid = (S.milestonePaid | S.milestonePaid >> 8) & 0xFu;
+    last.outfits = S.outfitsUnlocked;
+    last.outfitActive = S.outfitActive;
+    UK();
+  }
+  *v = last;
+  return lastOn && P3DS_XmasCfg();
 }
 /* main3ds.c, 2 s after the last transaction: a save that began after the grant has finished -> PENDING becomes COMMITTED */
 void P3DS_XmasSaveDone(void) {
