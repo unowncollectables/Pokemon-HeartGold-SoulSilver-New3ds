@@ -27,6 +27,28 @@ if (args.Length == 3 && args[0] == "fill-party")
     Console.WriteLine($"party now {sv.PartyCount}");
     return 0;
 }
+if (args.Length == 3 && args[0] == "field-kit")
+{   // test helper: copy a save, give Bicycle and Old Rod, all Johto and Kanto badges, and Surf on the first party Pokemon (never the live save)
+    var raw = File.ReadAllBytes(args[1]);
+    if (!SaveUtil.TryGetSaveFile(raw, out var sv)) { Console.WriteLine("not a save"); return 2; }
+    var names = GameInfo.Strings.itemlist;
+    for (int q = 0; q < names.Length; q++) if (names[q].Contains("ike") || names[q].Contains("icycle")) Console.WriteLine($"  candidate {q} {names[q]}");
+    foreach (var want in new[] { "Bike", "Old Rod" })
+    {
+        int idx = Array.IndexOf(names, want);
+        InventoryPouch pouch = null; foreach (var p in sv.Inventory.Pouches) if (p.Type == InventoryType.KeyItems) pouch = p;
+        InventoryItem slot = null, empty = null;
+        foreach (var i in pouch.Items) { if (i.Index == idx) slot = i; if (empty == null && (i.Index == 0 || i.Count == 0)) empty = i; }
+        if (slot == null) { slot = empty; slot.Index = idx; }
+        slot.Count = 1;
+        Console.WriteLine($"{want}: item {idx}");
+    }
+    var hs = (SAV4HGSS)sv; hs.Badges = 0xFF; hs.Badges16 = 0xFF;
+    var pk = sv.GetPartySlotAtIndex(0); pk.Move4 = 57; pk.Move4_PP = 15; sv.SetPartySlotAtIndex(pk, 0);
+    File.WriteAllBytes(args[2], sv.Write().ToArray());
+    Console.WriteLine("kit written");
+    return 0;
+}
 if (args.Length == 0)
 {
     bad += Check("Delibird", Model(225, 36, Nature.Jolly, 0, false, 1, [252, 8, 420, 332]));

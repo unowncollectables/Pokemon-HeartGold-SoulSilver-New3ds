@@ -37,44 +37,49 @@ def opaque(f, x, y): return 0 <= x < 32 and 0 <= y < 32 and f[y][x] != 0
 
 # ---- avatars: roles are indices of the WALK palette (the reference); other files are mapped to it by exact colour ---------------------------
 AV = {
-  'ethan': dict(walk=69, skin={8, 11}, line={3}, hair={6, 1}, keephair=set(), keep_roles={0, 1, 3, 6, 7, 8, 11}, line_role=3),
-  'lyra':  dict(walk=70, skin={11, 12}, line={5, 15}, hair={10, 8}, keephair={10, 8}, keep_roles={0, 5, 8, 10, 11, 12, 15}, line_role=5),
+  # ess = the only stock colours (walk-palette roles) that may stay as KEEP pixels: black outline, skin, hair, eyes. Everything else of the stock
+  # clothes and cap (jacket, trousers, cap and hat colours) is always repainted, on the head too. hair_role paints stock cap pixels that sit in the face rows.
+  'ethan': dict(walk=69, skin={8, 11}, line={3}, hair={6, 1}, keephair=set(), ess={3, 1, 4, 6, 7, 8, 10, 11}, line_role=3, hair_role=6),
+  'lyra':  dict(walk=70, skin={11, 12}, line={5, 15}, hair={10, 8}, keephair={10, 8}, ess={3, 5, 7, 8, 10, 11, 12}, line_role=5, hair_role=10),
 }
 # (state, ethan mmodel, lyra mmodel): the states the player really appears in; story outfits (Rocket disguise) and the Pokeathlon are left alone
 STATES = [('walk', 69, 70), ('cycle', 71, 72), ('surf', 73, 74), ('hm', 75, 76), ('water', 77, 78), ('fish', 79, 80), ('gear', 85, 86),
           ('save', 87, 88), ('heal', 89, 90), ('ladder', 81, 82), ('apricorn', 207, 208)]
 
+# Per outfit: the colours that are ours, in priority order (at least 5 slots are always ours; the later ones only if the state has room), and what the other
+# names fall back to: another of ours, 'ink' (the stock black outline) or 'hair' (the stock dark hair colour).
 OUTFITS = {
-  'santa': dict(cap_hi=(232, 64, 56), cap=(196, 36, 44), cap_lo=(140, 24, 40), trim=(250, 244, 226), trim_lo=(214, 204, 190),
-                belt=(52, 36, 40), gold=(252, 204, 60), boot=(54, 34, 34), boot_hi=(96, 64, 56)),
-  'elf':   dict(cap_hi=(96, 190, 84), cap=(40, 140, 62), cap_lo=(22, 92, 52), trim=(214, 48, 52), trim_lo=(150, 28, 44),
-                belt=(236, 190, 52), gold=(255, 236, 140), boot=(110, 66, 34), boot_hi=(158, 102, 56)),
-  'snow':  dict(cap_hi=(70, 70, 86), cap=(36, 36, 48), cap_lo=(18, 18, 28), trim=(250, 252, 255), trim_lo=(176, 196, 226),
-                belt=(212, 44, 48), gold=(150, 24, 40), boot=(30, 28, 32), boot_hi=(122, 78, 44)),
+  'santa': dict(ours=[('cap', (196, 36, 44)), ('cap_lo', (140, 24, 40)), ('trim', (250, 244, 226)), ('gold', (252, 204, 60)), ('cap_hi', (232, 64, 56))],
+                alias=dict(trim_lo='trim', belt='ink', boot='ink', boot_hi='hair')),
+  'elf':   dict(ours=[('cap', (40, 140, 62)), ('cap_lo', (28, 108, 58)), ('trim', (214, 48, 52)), ('belt', (236, 190, 52)), ('boot', (110, 66, 34)), ('cap_hi', (96, 190, 84))],
+                alias=dict(trim_lo='trim', gold='belt', boot_hi='boot')),
+  'snow':  dict(ours=[('trim', (250, 252, 255)), ('trim_lo', (166, 190, 226)), ('belt', (212, 44, 48)), ('gold', (150, 24, 40)), ('cap_hi', (84, 86, 104))],
+                alias=dict(cap='ink', cap_lo='ink', boot='ink', boot_hi='hair')),
 }
 NAMES = ['cap_hi', 'cap', 'cap_lo', 'trim', 'trim_lo', 'belt', 'gold', 'boot', 'boot_hi']
 
 def role_map(cols, ref): return [ref.index(c) if c in ref else -1 for c in cols]
 
-PRIO = ['cap', 'cap_lo', 'trim', 'belt', 'boot', 'cap_hi', 'gold', 'trim_lo', 'boot_hi']
-ALIAS = {'cap_hi': 'cap', 'trim_lo': 'trim', 'boot_hi': 'boot', 'gold': 'belt', 'cap_lo': 'cap', 'belt': 'cap_lo', 'boot': 'cap_lo', 'trim': 'cap_hi', 'cap': 'cap_lo'}
-def build_palette(av, cols, rmap, oc, needed):
-    """Every stock colour a KEEP pixel uses (face, hair, hands, props) keeps its slot; the outfit colours take what is left, a coat shade is dropped before a face colour."""
+def build_palette(av, cols, rmap, oc, S, ink, hair):
+    """Stock colours only for the indices in S (outline, skin, hair, eyes, plus the props a state really has); every other slot is ours."""
     pal = [None] * 16
     pal[0] = cols[0]
-    for k in needed: pal[k] = cols[k]
+    for k in S: pal[k] = cols[k]
     free = [k for k in range(16) if pal[k] is None]
-    slot = {}
-    for n, k in zip(PRIO, free):
-        pal[k] = c555(*oc[n]); slot[n] = k
-    for n in PRIO:
-        if n not in slot:
-            m = ALIAS[n]; guard = 0
-            while m not in slot and guard < 9: m = ALIAS[m]; guard += 1
-            slot[n] = slot[m] if m in slot else min(needed) if needed else 1
-    if len(free) < len(PRIO): print('  palette tight: %d free slots (%d colours kept)' % (len(free), len(needed)))
-    for k in free[len(PRIO):]: pal[k] = c555(*oc['cap'])
-    sk = [k for k in sorted(needed) if rmap[k] in av['skin']]
+    ours = oc['ours']; slot = {'ink': ink, 'hair': hair}
+    if len(free) < 5: print('  WARNING only %d slots of ours' % len(free))
+    for (n, c), k in zip(ours, free):
+        pal[k] = c555(*c); slot[n] = k
+    first = ours[0][0]
+    for n, _ in ours:
+        if n not in slot: slot[n] = slot[first]
+    for n in NAMES:
+        if n in slot: continue
+        m = oc['alias'].get(n, first); guard = 0
+        while m not in slot and guard < 4: m = oc['alias'].get(m, first); guard += 1
+        slot[n] = slot[m] if m in slot else slot[first]
+    for k in free[len(ours):]: pal[k] = c555(*ours[0][1])
+    sk = [k for k in sorted(S) if rmap[k] in av['skin']]
     if sk: slot['skin'] = sk[0]
     return pal, slot
 
@@ -88,11 +93,17 @@ def kind_of(av, f, top):
     mx = sum(x for x, _ in pts) / len(pts)
     return 2 if mx < cx - 1.6 else 3 if mx > cx + 1.6 else 1
 
+def centre_cols(f, top):
+    allx = [x for y in range(top, min(32, top + 14)) for x in range(32) if f[y][x]]
+    cx = (min(allx) + max(allx)) // 2 if allx else 16
+    return range(max(0, cx - 5), min(32, cx + 6))
+
 def head_info(av, f, kind):
     rows = [y for y in range(32) if any(f[y])]
     top, bot = rows[0], rows[-1]
     skin = av['skin']; line = av['line']
-    srows = [y for y in range(top, min(32, top + 17)) if any(v in skin for v in f[y])]
+    cc = centre_cols(f, top)
+    srows = [y for y in range(top, min(32, top + 17)) if sum(f[y][x] in skin for x in cc) >= 2]
     hasface = kind != 0 and bool(srows)
     face_top = srows[0] if hasface else top + 11
     hat = {}
@@ -113,22 +124,24 @@ def head_box(av, f, kind, top, face_top):
 def chin_row(av, f, kind, top, face_top, bot):
     if kind == 0: return top + 12
     y = face_top
-    while y + 1 <= bot - 4 and sum(1 for x in range(32) if f[y + 1][x] in av['skin']) >= 2 and y < face_top + 9: y += 1
+    cc = centre_cols(f, top)
+    while y + 1 <= bot - 4 and sum(1 for x in cc if f[y + 1][x] in av['skin']) >= 2 and y < face_top + 9: y += 1
     return y
 
-def start_out(av, f, kind, top, face_top, body_top, hands=True, mount=False, hatfill=None):
-    """Our own sprite starts EMPTY. Only the face, the fringe, the pigtails and the hands come from the stock frame (KEEP); everything else is drawn."""
+def start_out(av, f, kind, top, face_top, body_top, hands=True, hx0=0, hx1=31, hair=1, back=1, nohair=False):
+    """Our own sprite starts EMPTY. Only the face, the fringe, the pigtails and the hands come from the stock frame (KEEP), and only in the colours of av['ess'];
+    stock cap or jacket colours that sit in the face rows become hair (inside the head box) and nothing outside it. Props are added back later."""
     out = [[0] * 32 for _ in range(32)]
     for y in range(32):
         for x in range(32):
             v = f[y][x]
             if not v: continue
             if v in av['keephair'] and y < body_top + 3: out[y][x] = KEEP
-            elif y >= face_top - 1 and y < body_top:                                   # every stock head pixel the cap does not cover, whatever its colour
-                out[y][x] = hatfill if (v in av.get('hatroles', ()) and hatfill is not None) else KEEP   # (stock HAT colours are not head: they become cap)
-            elif y >= body_top and v == 99: out[y][x] = KEEP                          # props whose colours the walk set does not have (Pokegear, rod, can, bike)
+            elif y >= face_top - 1 and y < body_top:
+                if kind == 0 and v not in av['skin'] and v not in av['line']: out[y][x] = hair if v in av['hair'] and not nohair else back   # seen from behind the stock hair/cap is all hair or cap
+                elif v in av['ess']: out[y][x] = KEEP
+                elif hx0 - 1 <= x <= hx1 + 1: out[y][x] = hair
             elif hands and y >= body_top and v in av['skin']: out[y][x] = KEEP          # hands
-            elif mount and y >= body_top and v in av['keep_roles']: out[y][x] = KEEP   # bike frame, wheels, board, rod: the vehicle stays
     return out
 
 def put(out, x, y, c, over=(0,)):
@@ -147,7 +160,7 @@ def cap_santa(av, out, slot, kind, ph, hx0, hx1, brim_y, ol):
     wx = 0 if kind in (0, 1) else 1
     for x in range(hx0 - wx, hx1 + 1 + wx):                              # fur band, two rows, fluffy lower edge
         mask[(x, brim_y - 1)] = 'trim'; mask[(x, brim_y)] = 'trim' if (x + ph) % 3 else 'trim_lo'
-    H = 5
+    H = 6
     for k in range(1, H + 1):
         hw = max(1.2, (W / 2.0 - 0.2) * (1 - (k / (H + 1.3)) ** 2) ** 0.5 - 0.35 * k)
         c = cx + lean * (k // 2)
@@ -163,6 +176,7 @@ def cap_santa(av, out, slot, kind, ph, hx0, hx1, brim_y, ol):
     for dx in range(-1, 2):
         for dy in range(0, 3):
             if abs(dx) + (1 if dy != 1 else 0) <= 1 or (dx == 0): mask[(bx + dx, by + dy)] = 'trim_lo' if (dx > 0 and dy == 2) else 'trim'
+    mask[(bx, by + 1)] = 'gold'                                                           # a bell in the bobble
     for (x, y), n in mask.items():
         if 0 <= y < 32 and 0 <= x < 32: out[y][x] = slot[n]
     outline_mask(out, {p for p in mask if 0 <= p[0] < 32 and 0 <= p[1] < 32}, ol)
@@ -187,7 +201,7 @@ def cap_elf(av, out, slot, kind, ph, hx0, hx1, brim_y, ol, face_top):
             mask[(x, y)] = 'cap_hi' if u < 0.3 else 'cap_lo' if u > 0.72 else 'cap'
     ytop = brim_y - 1 - H; xt = int(round(cx + cum)); sway = (0, 1, 0, 1)[ph % 4]
     for i, (dx, dy) in enumerate(((1, 0), (2, 1), (2 + sway, 2), (2 + sway, 3))):      # the bent tip droops and flicks with the step
-        mask[(xt + lean * dx, ytop + dy)] = 'cap_lo' if i >= 2 else 'cap'
+        mask[(xt + lean * dx, ytop + dy)] = 'gold' if i == 3 else 'cap_lo' if i >= 2 else 'cap'   # a gold bell on the drooping tip
     for (x, y), n in mask.items():
         if 0 <= y < 32 and 0 <= x < 32: out[y][x] = slot[n]
     outline_mask(out, {p for p in mask if 0 <= p[0] < 32 and 0 <= p[1] < 32}, ol)
@@ -247,9 +261,11 @@ def paint_body(av, f, out, slot, kind, style, ph, body_top, bot, lyra):
                 for x in (cx - 4, cx + 3):
                     if x in painted[y] and out[y][x] in (slot['cap'], slot['cap_hi'], slot['cap_lo']): out[y][x] = slot['cap_lo']
     if belt_y in painted:                                                              # one clean belt line with a 2 px buckle
-        if kind == 1: put(out, cx, belt_y, slot['gold'], (slot['belt'],)); put(out, cx - 1, belt_y, slot['gold'], (slot['belt'],))
+        if kind == 1:
+            for dx in (-1, 0, 1): put(out, cx + dx, belt_y, slot['gold'], (slot['belt'],))
+            put(out, cx, belt_y + 1, slot['gold'], (slot['cap'], slot['cap_hi'], slot['cap_lo'], slot['trim'], slot['belt']))
         elif kind in (2, 3):
-            fx = (rows[belt_y][0] + 2) if kind == 2 else (rows[belt_y][1] - 2); put(out, fx, belt_y, slot['gold'], (slot['belt'],))
+            fx = (rows[belt_y][0] + 2) if kind == 2 else (rows[belt_y][1] - 2); put(out, fx, belt_y, slot['gold'], (slot['belt'],)); put(out, fx + (1 if kind == 2 else -1), belt_y, slot['gold'], (slot['belt'],))
     for y in ys:                                                                       # cuffs: the coat pixel above every kept hand
         for x in range(32):
             if out[y][x] == KEEP and f[y][x] in skin:
@@ -290,47 +306,82 @@ def tidy(out):
             if px[k] == 0 and k not in ext and k // 32 <= lim: out[k // 32][k % 32] = CUR_OL[0]
     return out
 
-def paint_mount(av, f, out, slot, kind, style, body_top, bot):
-    """states with a vehicle under the rider (bike, surf board, water, fishing): only the rider's clothes are redrawn, the vehicle pixels stay."""
-    skin = av['skin']; ol = av['line_slot']
-    rows = {y: [x for x in range(32) if f[y][x] and f[y][x] not in av['keep_roles']] for y in range(body_top, bot + 1)}
-    rows = {y: v for y, v in rows.items() if v}
-    if not rows: return
-    ys = sorted(rows); belt_y = ys[0] + max(2, (len(ys)) // 3)
-    for y in ys:
-        lo, hi = min(rows[y]), max(rows[y])
-        for x in rows[y]:
-            u = (x - lo) / max(1.0, hi - lo)
-            if style == 'snow': c = slot['trim'] if u < 0.55 else slot['trim_lo']
-            else: c = slot['cap_hi'] if u < 0.3 else slot['cap_lo'] if u > 0.74 else slot['cap']
-            if y == ys[0]: c = slot['trim'] if style != 'snow' else slot['belt']
-            elif y == belt_y: c = slot['gold'] if style == 'snow' else slot['belt']
-            elif y == ys[-1] and style == 'santa': c = slot['trim']
-            out[y][x] = c
+def thin_props(f, skin, minsize=5):
+    """the rod: pixels that are one pixel wide in a direction, in connected strings of at least minsize (a rod, a line), not skin"""
+    def op(x, y): return 0 <= x < 32 and 0 <= y < 32 and f[y][x] != 0
+    T = {(x, y) for y in range(32) for x in range(32) if f[y][x] and f[y][x] not in skin and (not (op(x - 1, y) or op(x + 1, y)) or not (op(x, y - 1) or op(x, y + 1)))}
+    seen = set(); keep = set()
+    for p in T:
+        if p in seen: continue
+        comp = []; st = [p]; seen.add(p)
+        while st:
+            q = st.pop(); comp.append(q)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    r = (q[0] + dx, q[1] + dy)
+                    if r in T and r not in seen: seen.add(r); st.append(r)
+        if len(comp) >= minsize: keep.update(comp)
+    return keep
 
-def draw_suit(av, f, frame_no, slot, kind, style, mount=False):
-    top, bot, hasface, face_top, hatpix = head_info(av, f, kind)
+def split_props(av, f, state):
+    """(figure without props, {(x, y): (role, kind)}): kind 'x' = colour only this state has (Pokegear, can), 'rod' = fishing rod"""
+    props = {}
+    for y in range(32):
+        for x in range(32):
+            if f[y][x] >= 100: props[(x, y)] = (f[y][x], 'x')
+    if state == 'fish':
+        for (x, y) in thin_props(f, av['skin']):
+            if (x, y) not in props: props[(x, y)] = (f[y][x], 'rod')
+    fw = [[0 if (x, y) in props else f[y][x] for x in range(32)] for y in range(32)]
+    return fw, props
+
+def cut_lower(f, body_top, bot, props):
+    """bike: the rider's torso is redrawn, everything under it (frame, wheels, legs) is the vehicle: returns the figure without it and its first row"""
+    hem = body_top + int(0.68 * (bot - body_top))
+    for y in range(hem + 1, 32):
+        for x in range(32):
+            if f[y][x]: props[(x, y)] = (f[y][x], 'low'); f[y][x] = 0
+    return hem
+
+def put_props(av, out, slot, props):
+    S = av['S']
+    for (x, y), (r, kd) in props.items():
+        if r in S or r in av['ess']: out[y][x] = KEEP
+        elif kd == 'low': out[y][x] = slot['boot']
+        elif kd == 'rod': out[y][x] = slot['ink']
+
+def draw_suit(av, f0, frame_no, slot, kind, style, state='walk'):
+    f = [row[:] for row in f0]
+    f, props = split_props(av, f, state)
+    top = [y for y in range(32) if any(f[y])][0]
+    _t, bot, hasface, face_top, hatpix = head_info(av, f, kind)
     ph = (frame_no - 1) % 4
     chin = chin_row(av, f, kind, top, face_top, bot)
     body_top = chin + 1
-    out = start_out(av, f, kind, top, face_top, body_top, mount=mount, hatfill=slot['cap_lo'] if style != 'snow' else None)
-    ol = av['line_slot']; lyra = av is AV['lyra']
+    if state == 'cycle':
+        hem = cut_lower(f, body_top, bot, props); bot = hem + 2
     hx0, hx1 = head_box(av, f, kind, top, face_top)
+    out = start_out(av, f, kind, top, face_top, body_top, hx0=hx0, hx1=hx1, hair=slot['hair'], back=slot['cap_lo'])
+    ol = av['line_slot']; lyra = av is AV['lyra']
     brim_y = face_top - 2
-    if mount: paint_mount(av, f, out, slot, kind, style, body_top, bot)
-    else: paint_body(av, f, out, slot, kind, style, ph, body_top, bot, lyra)
+    paint_body(av, f, out, slot, kind, style, ph, body_top, bot, lyra)
     if style == 'elf': cap_elf(av, out, slot, kind, ph, hx0, hx1, brim_y, ol, face_top)
     else: cap_santa(av, out, slot, kind, ph, hx0, hx1, brim_y, ol)
+    put_props(av, out, slot, props)
     return tidy(out)
 
-def draw_snow(av, f, frame_no, slot, kind, mount=False):
+def draw_snow(av, f0, frame_no, slot, kind, state='walk'):
     """A snowman: round cream body wider than the avatar, coal buttons, a scarf with a tail that swings with the step (a knot at the back), a small top hat."""
+    f = [row[:] for row in f0]
+    f, props = split_props(av, f, state)
     top, bot, hasface, face_top, hatpix = head_info(av, f, kind)
     ph = (frame_no - 1) % 4
     chin = chin_row(av, f, kind, top, face_top, bot); body_top = chin + 1
-    out = start_out(av, f, kind, top, face_top, body_top, hands=False, mount=mount, hatfill=slot['cap'])
-    ol = av['line_slot']
+    if state == 'cycle':
+        hem = cut_lower(f, body_top, bot, props); bot = hem + 2
     hx0, hx1 = head_box(av, f, kind, top, face_top)
+    out = start_out(av, f, kind, top, face_top, body_top, hands=False, hx0=hx0, hx1=hx1, hair=slot['hair'], back=slot['hair'])
+    ol = av['line_slot']
     hcx = (hx0 + hx1) // 2
     by = face_top - 3                                                                  # brim sits well above the eyes
     for x in range(hcx - 5, hcx + 6): put(out, x, by, ol)
@@ -342,12 +393,10 @@ def draw_snow(av, f, frame_no, slot, kind, mount=False):
             out[yy][x] = ol if (x in (hcx - 3, hcx + 3) or yy == by - 5) else (slot['cap_hi'] if x == hcx - 2 else slot['cap_lo'] if x == hcx + 2 else slot['cap'])
     for x in range(hcx - 2, hcx + 3):
         if by - 1 >= 0: out[by - 1][x] = slot['belt']
-    if mount:
-        paint_mount(av, f, out, slot, kind, 'snow', body_top, bot)
-        return tidy(out)
     foot = sorted({x for x in range(32) if f[bot][x] or f[bot - 1][x]})
     cxb = (min(foot) + max(foot)) // 2 if foot else 16
     ry0, ry1 = body_top - 1, bot - 1
+    if state in ('surf', 'hm', 'save', 'gear', 'apricorn', 'water'): ry1 = min(31, bot + 1)       # sitting and crouching poses: the snowball sits a little lower
     cb = hcx if kind in (2, 3) else cxb
     for y in range(ry0, ry1 + 1):
         t = (y - ry0) / max(1, ry1 - ry0)
@@ -357,7 +406,7 @@ def draw_snow(av, f, frame_no, slot, kind, mount=False):
                 edge = abs(x - cxb) > hw - 1
                 tt = (x - (cxb - hw)) / max(1.0, 2 * hw)
                 if out[y][x] == KEEP: continue
-                out[y][x] = ol if (edge or y in (ry0, ry1)) else (slot['trim'] if tt < 0.55 else slot['trim_lo'])
+                out[y][x] = ol if (edge or y in (ry0, ry1)) else (slot['trim'] if tt < 0.72 else slot['trim_lo'])
     # buttons: three in front, one on the visible edge in the side views
     if kind == 1:
         for k in range(3): put(out, cxb, ry0 + 4 + k * 2, ol, (slot['trim'], slot['trim_lo']))
@@ -383,31 +432,34 @@ def draw_snow(av, f, frame_no, slot, kind, mount=False):
     for x in range(32):
         if f[bot][x]: out[bot][x] = slot['boot']
         if f[bot - 1][x] and out[bot - 1][x] in (0, ol): out[bot - 1][x] = slot['boot']
+    put_props(av, out, slot, props)
     return tidy(out)
 
-def build_all(D):
+def build_all(D, only=None):
     res = {}
     for who, av in AV.items():
         refcols, _ = load(D, av['walk'])
         for style in OUTFITS: res[(style, who)] = []
         for sname, em, lm in STATES:
+            if only and sname not in only: continue
             mid = em if who == 'ethan' else lm
             cols, fr = load(D, mid)
             rmap = role_map(cols, refcols)
-            rfr = {n: [[(rmap[v] if rmap[v] >= 0 else 99) if v else 0 for v in row] for row in fr[n]] for n in fr}
-            av['line_slot'] = [k for k in range(16) if rmap[k] == av['line_role']][0]; CUR_OL[0] = av['line_slot']
-            mount = sname in ('cycle', 'surf', 'water', 'fish')
-            crown, facec = set(), set()
+            rfr = {n: [[(rmap[v] if rmap[v] >= 0 else 100 + v) if v else 0 for v in row] for row in fr[n]] for n in fr}
+            ink = [k for k in range(16) if rmap[k] == av['line_role']][0]; av['line_slot'] = ink; CUR_OL[0] = ink
+            hair = ([k for k in range(16) if rmap[k] == av['hair_role']] + [k for k in range(16) if rmap[k] in av['hair']] + [ink])[0]
+            ess_idx = {k for k in range(1, 16) if rmap[k] in av['ess']}
+            use = {}
             for n in fr:
-                f = rfr[n]; top = [y for y in range(32) if any(f[y])][0]; kd = kind_of(av, f, top)
-                _t, _b, _hf, ft, _h = head_info(av, f, kd)
-                for y in range(32):
-                    for x in range(32):
-                        v = f[y][x]
-                        if not v: continue
-                        if y < ft - 1: crown.add(v)
-                        elif y < ft + 9 and (v in av['skin'] or any(0 <= x + dx < 32 and 0 <= y + dy < 32 and f[y + dy][x + dx] in av['skin'] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))): facec.add(v)
-            av['hatroles'] = crown - facec - set(av['hair']) - set(av['line']) - set(av['skin']) - set(av['keephair'])
+                for row in rfr[n]:
+                    for v in row:
+                        if v >= 100: use[v] = use.get(v, 0) + 1
+            S = set(ess_idx); kp = set()
+            for v, c in sorted(use.items(), key=lambda t: -t[1]):
+                if len(S) + 1 < 11 and c >= 8: S.add(v - 100); kp.add(v)
+            av['S'] = kp
+            dropped = sorted(set(use) - kp)
+            if dropped: print('  %s %s: prop colours left to repaint: %s' % (who, sname, [(v - 100, use[v]) for v in dropped]))
             def draw_all(style, slot):
                 frames = {}; canon = {}
                 for n in sorted(fr):
@@ -417,28 +469,10 @@ def build_all(D):
                     f = rfr[n]
                     top = [y for y in range(32) if any(f[y])][0]
                     kind = kind_of(av, f, top)
-                    frames[n] = draw_snow(av, f, n, slot, kind, mount) if style == 'snow' else draw_suit(av, f, n, slot, kind, style, mount)
+                    frames[n] = draw_snow(av, f, n, slot, kind, sname) if style == 'snow' else draw_suit(av, f, n, slot, kind, style, sname)
                 return frames
-            class Dummy(dict):
-                def __missing__(self, k): return 1
             for style, oc in OUTFITS.items():
-                dry = draw_all(style, Dummy())
-                needed = {av['line_slot']}
-                for n, fo in dry.items():
-                    for y in range(32):
-                        for x in range(32):
-                            if fo[y][x] == KEEP:
-                                src = [m for m in fr if frames_same(dry, m, n)] if False else None
-                # KEEP pixels read their colour index from the stock frame they were drawn from (equal stock frames share one drawing)
-                for n in sorted(fr):
-                    key = tuple(tuple(r) for r in fr[n])
-                for n in fr:
-                    fo = dry[n]
-                    for y in range(32):
-                        for x in range(32):
-                            if fo[y][x] == KEEP: needed.add(fr[n][y][x])
-                needed.discard(0)
-                pal, slot = build_palette(av, cols, rmap, oc, needed)
+                pal, slot = build_palette(av, cols, rmap, oc, S, ink, hair)
                 frames = draw_all(style, slot)
                 res[(style, who)].append((sname, mid, cols, fr, pal, frames))
     return res
@@ -466,7 +500,7 @@ def preview(res, prev, scale):
 def main():
     D, outh = sys.argv[1], sys.argv[2]
     prev = sys.argv[3] if len(sys.argv) > 3 else None
-    res = build_all(D)
+    res = build_all(D, os.environ.get('XO_ONLY', '').split(',') if os.environ.get('XO_ONLY') else None)
     def head_holes(frames):
         """enclosed clear pixels in the head rows (the ground would show through the trainer); same rule as tools/xmas_outfit_check.py"""
         worst = 0
@@ -488,29 +522,40 @@ def main():
             else: keep.append(it)
         res[key] = keep
     if prev: preview(res, prev, 1); preview(res, prev, 6)
-    with open(outh, 'w') as h:
-        h.write('/* generated by tools/xmas_art/make_outfits.py: original pixels. KEEP (16) = leave the stock pixel. Do not edit by hand. */\n#pragma once\n#include <stdint.h>\n')
-        h.write('enum { kXoKeep = 16 };\n')
-        tab = []
-        for (style, who), items in res.items():
-            for (sname, mid, cols, fr, pal, frames) in items:
-                nm = '%s_%s_%s' % (style, who, sname)
-                h.write('static const uint16_t kXoPal_%s[16] = { %s };\n' % (nm, ', '.join('0x%04X' % p for p in pal)))
-                h.write('static const uint8_t kXoPix_%s[] = {\n' % nm)
-                for n in sorted(frames):
-                    flat = [v for row in frames[n] for v in row]
-                    runs = []; i = 0
-                    while i < 1024:
-                        j = i
-                        while j < 1024 and flat[j] == flat[i] and j - i < 255: j += 1
-                        runs += [j - i, flat[i]]; i = j
-                    h.write(' %s,\n' % ', '.join(map(str, runs)))
-                h.write('};\n')
-                tab.append((['santa', 'elf', 'snow'].index(style) + 1, mid, nm, max(frames)))
-        h.write('/* outfit (1 Santa, 2 Elf, 3 Snowman), mmodel member id, palette, pixel runs (frames 1..n in order), n */\n')
-        h.write('static const struct { uint8_t outfit; uint16_t mid; const uint16_t *pal; const uint8_t *pix; uint8_t nfr; } kXoTab[] = {\n')
-        for o, mid, nm, n in tab: h.write('  { %d, %d, kXoPal_%s, kXoPix_%s, %d },\n' % (o, mid, nm, nm, n))
-        h.write('};\n')
+    def emit(res):
+      with open(outh, 'w') as h:
+          h.write('/* generated by tools/xmas_art/make_outfits.py: original pixels. KEEP (16) = leave the stock pixel. Do not edit by hand. */\n#pragma once\n#include <stdint.h>\n')
+          h.write('enum { kXoKeep = 16 };\n')
+          tab = []
+          for (style, who), items in res.items():
+              for (sname, mid, cols, fr, pal, frames) in items:
+                  nm = '%s_%s_%s' % (style, who, sname)
+                  h.write('static const uint16_t kXoPal_%s[16] = { %s };\n' % (nm, ', '.join('0x%04X' % p for p in pal)))
+                  h.write('static const uint8_t kXoPix_%s[] = {\n' % nm)
+                  for n in sorted(frames):
+                      flat = [v for row in frames[n] for v in row]
+                      runs = []; i = 0
+                      while i < 1024:
+                          j = i
+                          while j < 1024 and flat[j] == flat[i] and j - i < 255: j += 1
+                          runs += [j - i, flat[i]]; i = j
+                      h.write(' %s,\n' % ', '.join(map(str, runs)))
+                  h.write('};\n')
+                  tab.append((['santa', 'elf', 'snow'].index(style) + 1, mid, nm, max(frames)))
+          h.write('/* outfit (1 Santa, 2 Elf, 3 Snowman), mmodel member id, palette, pixel runs (frames 1..n in order), n */\n')
+          h.write('static const struct { uint8_t outfit; uint16_t mid; const uint16_t *pal; const uint8_t *pix; uint8_t nfr; } kXoTab[] = {\n')
+          for o, mid, nm, n in tab: h.write('  { %d, %d, kXoPal_%s, kXoPix_%s, %d },\n' % (o, mid, nm, nm, n))
+          h.write('};\n')
+    emit(res)
+    import subprocess
+    chk = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'xmas_outfit_check.py')
+    r = subprocess.run([sys.executable, chk, outh], capture_output=True, text=True)
+    failed = {l.split()[0] for l in r.stdout.splitlines() if '<-' in l}
+    if failed:
+        print('tools/xmas_outfit_check.py rejects these states, so they get NO entry and stay stock:')
+        for nm in sorted(failed): print('   ', nm)
+        for key in list(res): res[key] = [it for it in res[key] if '%s_%s_%s' % (key[0], key[1], it[0]) not in failed]
+        emit(res)
     print('wrote', outh, os.path.getsize(outh), 'bytes')
 
-main()
+if __name__ == "__main__": main()
