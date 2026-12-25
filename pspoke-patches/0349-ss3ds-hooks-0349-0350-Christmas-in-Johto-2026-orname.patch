@@ -1,17 +1,17 @@
-From b32cb101558bd7e06614af53f6bfd8213f2644c1 Mon Sep 17 00:00:00 2001
+From 13d6e6366d096c564849a51f84739af2c4066e09 Mon Sep 17 00:00:00 2001
 From: claude <noreply@anthropic.com>
 Date: Fri, 25 Dec 2026 00:38:52 -0500
-Subject: [PATCH 349/349] ss3ds: hooks 0349 + 0350 Christmas in Johto 2026
- ornament hunt (72 ornaments) and save filter for the temporary objects
+Subject: [PATCH] ss3ds: hooks 0349 + 0350 Christmas in Johto 2026 ornament
+ hunt (72 ornaments) and save filter for the temporary objects
 
 ---
- scripts/ss3ds_hooks.d/0348_xmas.py      |  18 +-
+ scripts/ss3ds_hooks.d/0348_xmas.py      |  43 ++++-
  scripts/ss3ds_hooks.d/0349_xmas_orn.inc |  76 ++++++++
  scripts/ss3ds_hooks.d/0349_xmas_orn.py  | 246 ++++++++++++++++++++++++
  scripts/ss3ds_hooks.d/0349_xmas_orn.sh  |   4 +
  scripts/ss3ds_hooks.d/0350_xmas_save.py |  14 ++
  scripts/ss3ds_hooks.d/0350_xmas_save.sh |   4 +
- 6 files changed, 357 insertions(+), 5 deletions(-)
+ 6 files changed, 378 insertions(+), 9 deletions(-)
  create mode 100644 scripts/ss3ds_hooks.d/0349_xmas_orn.inc
  create mode 100755 scripts/ss3ds_hooks.d/0349_xmas_orn.py
  create mode 100755 scripts/ss3ds_hooks.d/0349_xmas_orn.sh
@@ -19,10 +19,37 @@ Subject: [PATCH 349/349] ss3ds: hooks 0349 + 0350 Christmas in Johto 2026
  create mode 100755 scripts/ss3ds_hooks.d/0350_xmas_save.sh
 
 diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
-index e81f068..7870b34 100755
+index e81f068..21ad306 100755
 --- a/scripts/ss3ds_hooks.d/0348_xmas.py
 +++ b/scripts/ss3ds_hooks.d/0348_xmas.py
-@@ -209,13 +209,18 @@ typedef struct SS3DSXmasTalk {
+@@ -26,7 +26,12 @@ p = 'src/field/field_control.c'
+ s = open(p).read()
+ import re
+ HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
+-if 'SS3DS-XMAS-BEGIN v3 ' in s:
++# an ornament block (hook 0349) that sits before this block would use its statics before they exist: drop it, 0349 puts it back after the END marker
++oi, bi = s.find('/* SS3DS-XMAS-ORN-BEGIN'), s.find('/* SS3DS-XMAS-BEGIN')
++if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v7 ' not in s):
++    s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
++    open(p, 'w').write(s)
++if 'SS3DS-XMAS-BEGIN v7 ' in s:
+     sys.exit(0)
+ s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
+ if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
+@@ -112,6 +117,12 @@ static void SS3DS_XmasBuild(Pokemon *mon, const SS3DSXmasGift *g, u32 pid, Playe
+     int i;
+     u32 friendship = (u32)GetMonBaseStat(g->species, BASE_EGG_CYCLES);
+     CreateMon(mon, g->species, 1, 32, TRUE, pid, OT_ID_PLAYER_ID, 0);
++    /* CreateMon drew the IVs from the LCRNG right after the PID: that is a wild-style (Method 1) correlation, which PKHeX rejects for a hatched egg.
++       Daycare eggs have IVs unrelated to the PID, so draw them from the other generator. */
++    for (i = 0; i < 6; i++) {
++        v = MTRandom() & 31;
++        SetMonData(mon, (int)(MON_DATA_HP_IV + i), &v);
++    }
+     SetMonData(mon, MON_DATA_POKEBALL, &ball);
+     SetMonData(mon, MON_DATA_FRIENDSHIP, &friendship);
+     SetMonData(mon, MON_DATA_MET_LEVEL, &metLevel);
+@@ -209,13 +220,18 @@ typedef struct SS3DSXmasTalk {
      struct ListMenu2D *menu;
  } SS3DSXmasTalk;
  
@@ -45,7 +72,7 @@ index e81f068..7870b34 100755
  };
  static const char *const kXmasReveal2[3] = {
      "It knows Fake Out, Ice Punch,\nIce Shard and Aerial Ace.",
-@@ -371,7 +376,10 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+@@ -371,7 +387,10 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
          break;
      }
      case XT_REVEAL:
@@ -57,6 +84,39 @@ index e81f068..7870b34 100755
          break;
      case XT_REVEAL2:
          SS3DS_XmasSay(e, kXmasReveal2[e->choice - 1], XT_CONFIRM_OPEN);
+@@ -464,8 +483,10 @@ static void SS3DS_XmasSpawn(FieldSystem *fs) {
+         ev.movement = MOVEMENT_FACE_DOWN;
+         ev.x = (u16)x;
+         ev.z = (u16)z;
+-        if (MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_OBJ_ID, 1, MAP_GOLDENROD, &ev) != NULL) {
+-            PSPNativeMemLog("[XMAS] gift NPC placed (spot %d)", (int)i);
++        LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_OBJ_ID, 1, MAP_GOLDENROD, &ev);
++        if (made != NULL) {
++            MapObject_SetVisible(made, TRUE); /* objects made after the map loaded are not shown until this bit is set */
++            PSPNativeMemLog("[XMAS] gift NPC placed (spot %d) at %d,%d; player at %d,%d", (int)i, x, z, (int)PlayerAvatar_GetXCoord(fs->playerAvatar), (int)PlayerAvatar_GetZCoord(fs->playerAvatar));
+         }
+         return;
+     }
+@@ -506,6 +527,10 @@ void SS3DS_XmasStep(FieldSystem *fs) {
+     }
+     if (SS3DS_XmasNpc(fs) == NULL) {
+         if (++sSpawnWait > 20 && SS3DS_XmasSafe(fs)) SS3DS_XmasSpawn(fs); /* let the map settle first */
++    } else {
++        static int sDbg;
++        LocalMapObject *n = SS3DS_XmasNpc(fs);
++        if (++sDbg == 90) PSPNativeMemLog("[XMAS] npc obj: sprite %d flags %08x pos %d,%d", (int)MapObject_GetSpriteID(n), (unsigned)MapObject_GetFlags(n), (int)MapObject_GetXCoord(n), (int)MapObject_GetZCoord(n));
+     }
+ }
+ 
+@@ -532,7 +557,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+ 
+ '''
+ 
+-BEGIN = '/* SS3DS-XMAS-BEGIN v3 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v7 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
+ END = '/* SS3DS-XMAS-END */\n'
+ s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
+          BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
 diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.inc b/scripts/ss3ds_hooks.d/0349_xmas_orn.inc
 new file mode 100644
 index 0000000..0a93245
@@ -141,7 +201,7 @@ index 0000000..0a93245
 +};
 diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
 new file mode 100755
-index 0000000..0668348
+index 0000000..2ef149a
 --- /dev/null
 +++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
 @@ -0,0 +1,246 @@
@@ -165,7 +225,7 @@ index 0000000..0668348
 +inc = open(os.path.join(here, '0349_xmas_orn.inc')).read()
 +p = 'src/field/field_control.c'
 +s = open(p).read()
-+if 'SS3DS-XMAS-ORN-BEGIN v1 ' in s:
++if 'SS3DS-XMAS-ORN-BEGIN v2 ' in s:
 +    sys.exit(0)
 +if 'SS3DS-XMAS-BEGIN' not in s:
 +    sys.exit('0349_xmas_orn: hook 0348 is not in field_control.c (skipped)')
@@ -307,7 +367,7 @@ index 0000000..0668348
 +            return;
 +        }
 +    }
-+    if (sXmasOrnIdx < 0 || sXmasOrnMap != (u32)fs->location->mapId) {
++    if (sXmasOrnMap != (u32)fs->location->mapId || sXmasOrnMap == 0) {
 +        { LocalMapObject *stale = SS3DS_XmasOrnObj(fs); if (stale != NULL) MapObject_Remove(stale); } /* the previous map's ornament must never be taken for this map's */
 +        sXmasOrnIdx = -1;
 +        sXmasOrnMap = (u32)fs->location->mapId;
@@ -328,7 +388,7 @@ index 0000000..0668348
 +            ev.movement = MOVEMENT_FACE_DOWN;
 +            ev.x = (u16)x;
 +            ev.z = (u16)z;
-+            MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_ORN_ID, 1, fs->location->mapId, &ev);
++            { LocalMapObject *made = MapObject_CreateFromObjectEventWithId(fs->mapObjectManager, SS3DS_XMAS_ORN_ID, 1, fs->location->mapId, &ev); if (made != NULL) MapObject_SetVisible(made, TRUE); }
 +        } else {
 +            PSPNativeMemLog("[XMAS] ornament %d: no free tile near the seed", sXmasOrnIdx);
 +            sXmasOrnIdx = -2;
@@ -374,7 +434,7 @@ index 0000000..0668348
 +    return TRUE;
 +}
 +'''
-+s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v1 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
++s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v2 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
 +if 'SS3DS 0349' not in s:
 +    s = sub1(s, 'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\n',
 +             'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\nBOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0349 */\n')
