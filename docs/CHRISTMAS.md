@@ -49,3 +49,22 @@ The brief asks for a Goldenrod holiday attendant NPC with the full choice dialog
 
 ## How to test hook 0348 (needs a person: no headless emulator on the build PC)
 Use a COPY of a save that has at least one Pokemon and has been to Goldenrod; never the live `soulsilver.sav`. Dec 24 2026 to Jan 1 2027 local date only (a new claim is window-gated). Walk to the Department Store plaza in Goldenrod, find the girl NPC, A on her; Left/Right to browse, A to pick, A again to confirm. Check: party/box Pokemon, held item, Friend Ball in the Balls pocket; `log.txt` lines `[XMAS] journal`, `granted in RAM`, then (after you save in-game) `native save done: txn=2`; `xmas_<hash>.bin` next to `config.txt`. Kill power before saving and reboot: the NPC should offer the SAME gift again with the same PID. The NPC placement tiles (`kXmasSpot` in the hook) were picked from the zone event data, not seen on screen; if she stands in a wall or a doorway the list needs adjusting.
+
+
+## Status 2026-12-25 (after review of 6cd35c1)
+Labels: HOST = compiled / checked on the build PC, NOT RUN = never executed in an emulator or on hardware.
+| Item | State |
+|---|---|
+| Gift fixes: Met Level 0, Stantler Megahorn/Return/Earthquake/Sucker Punch L36, corrupt sidecar closes the gift | HOST build links, NOT RUN |
+| Native 2D list menu for the choice, native Yes/No to confirm, 2-line reveal pages with ability | HOST build links, NOT RUN. No Pokemon sprite in the reveal yet |
+| Attendant stays after the claim and shows ornament progress | HOST, NOT RUN |
+| Settings row CHRISTMAS (key xmas, PLAY tab). Appended last; every MENU_N-k in render3ds.cpp moved up by one | HOST build links, NOT RUN |
+| Ornament hook 0349: 72 outdoor locations (tools/xmas_manifest.py, from the real map headers + zone event data), pickup, sidecar bit, PP Max 25% / Rare Candy x5 75% | HOST, NOT RUN. Placeholder sprite (SPRITE_MONSTARBALL) |
+| Review point 1 (previous map's ornament object credited to the new map): REAL, fixed by removing any 0xF2 object when the map id changes | HOST, NOT RUN |
+| Review point 2 (save serializes map objects): REAL. `FieldSystem_SyncMapObjectsToSaveEx` copies every active object into the 64 save slots. Hook 0350 skips 0xF1/0xF2 | HOST, NOT RUN. Not yet checked against a real .sav |
+| Review point 3 (3-line messages): REAL, split into pages | HOST |
+| Review points 4, 5, 7 (sprite in the reveal, flood-fill reachability with height/surf, original ornament sprite) | NOT DONE |
+| Review point 6 (manifest scope): current rule = every route and town whose map header is MAP_TYPE_ROUTE/CITY_TOWN, one canonical map per location, minus Battle Frontier, Safari, Pal Park, Sinjoh, Pokeathlon Dome, Bellchime, ports, secondary copies. Route 23 has no map header in this ROM (the road to the League is MAP_ROUTE_22/INDIGO_PLATEAU). N=72 is NOT final | open |
+| Azahar run, PKHeX on real test saves, Pokegear tree page, summary background/badge, Santa/Elf/Snowman sprites, Goldenrod decorations | NOT DONE |
+
+Azahar: a portable copy is staged in `E:\tmp\xmas-az` (own `user` dir, ROM and a COPY of an old save; the owner's live files untouched). Computer-use approval to drive it timed out, so no gift was run.
