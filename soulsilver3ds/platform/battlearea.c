@@ -40,6 +40,13 @@ typedef uint16_t u16;
 
 extern void PSPNativeMemLog(const char *, ...);
 extern void P3DS_LogPin(int slot, const char *line);   /* logring.c: written again at the top of a new log.txt when the log rolls over */
+extern void P3DS_LogPinBattle(const char *line);       /* logring.c: one line per battle, the last 6 kept the same way (2026-12-27) */
+/* soulsilver3ds/full/build/ss3ds_sbc.o (sbc_bby_port.py, 2026-12-27): +1 each time a model's upright flat piece (NNS Y-billboard
+   node) is turned to face the camera. The port used to drop that turn: the field camera always looks north, where it changes
+   nothing, but the battle camera looking east, west or south saw those pieces edge on or from behind (Nathan: "the render 2d and
+   like are not pointing the right way"). Counted over the camera's shots for the log. */
+unsigned SS3DS_BbyCount; static unsigned bbyAtHold;
+extern unsigned G3G_LiveEdge[4];   /* g3gpu.c: the kept scene's triangles past each DS edge */
 #include <stdarg.h>
 /* a log line that also stays in the rolled-over log (slot: 1 setting, 2 last camera picture, 3 last battle) */
 static void logPin(int slot, const char *fmt, ...) {
@@ -241,6 +248,7 @@ static int bmpPending;               /* the first picture since start-up waits i
 /* LIVE: liveOn = recording this hold; liveReady = a scene was kept for this battle; the camera move runs kLiveMs from the first
    battle frame that is not fully black */
 static int liveOn, liveReady, liveDone, liveFrames; static unsigned liveT0; static float liveS, liveCot, liveA, liveB;
+static int liveWanted, liveTris; static char liveWhy[160];   /* for the battle's summary line (P3DS_BaBattleEnd) */
 static void liveStop(void) { if (liveOn && !liveReady) G3G_LiveRecord(0); liveOn = 0; }   /* no picture after all: stop recording */
 static int blackNow(void) {
     const unsigned mb = *(const unsigned short *)(PSPNative_GfxRegisters + 0x6C), m = mb >> 14;
@@ -273,6 +281,7 @@ int P3DS_BattleCamHold(void) {
         { const int f = P3DS_BattleCameraCfg(); camFrame = f >= 0 && f <= 2 ? f : 1; }
         free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camGrabDrawn = 0; camWantFinal = 0; lookEff = atUpEff = 0; shotDropped = 0; shotFirst = -1; bmpPending = 0; P3DS_BaPicFull = 0;
         liveOn = P3DS_BattleLiveCfg(); liveReady = 0; if (liveOn) G3G_LiveRecord(1);
+        liveWanted = liveOn; liveTris = 0; liveWhy[0] = 0; bbyAtHold = SS3DS_BbyCount;
         aimAhead = -1; aimHook = 0; aimFrom = aimTo = 0;
         camHold = 1; camHoldFrames = camDrawn = camGrabbed = camEmpty = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1;
     }
@@ -506,13 +515,16 @@ static void camDone(const char *how, unsigned px3d) {
                     kKindName[camKind], how, kFrameName[camFrame], camHook >= 2 ? (camDir >= 0 ? kDirName[camDir] : "facing unknown") : "north (hook 0341 missing)",
                     camBackUsed >= 0 ? camBackUsed : q->back, camUpUsed >= 0 ? camUpUsed : q->up, q->look, q->far < kFarMax ? q->far : kFarMax, camNear(), camHook == 3 ? "" : " (hook 0342 missing)", camClear, aim,
                     px3d, PW * PH, (int)camHorizon(), camHoldFrames, camBlackSeen, t1 - t0, save ? ", saved at the battle's end" : ", not saved");
+    { const unsigned nb = SS3DS_BbyCount - bbyAtHold;
+      PSPNativeMemLog("[BATTLEBG] camera: %u upright flat pieces (Y-billboards: trees, signs and the like) turned to face the camera while the shots were drawn%s",
+                      nb, nb ? "" : " (none in view, or build/ss3ds_sbc.o was built from an unexpected sbc.c: see the build log)"); }
     if (liveOn) {   /* LIVE: keep the frame this picture came from */
         if (empty) liveStop();
         else { const float n = (float)camNear(), f = (float)(q->far < kFarMax ? q->far : kFarMax); char why[160];
             liveA = (f + n) / (n - f); liveCot = 1.0f / tanf(q->fov * 6.2831853f / 65536.0f);
             liveB = 2.0f * f * n / (n - f);
             const int tris = G3G_LiveLatch(liveA, liveB, &liveS, why, sizeof why);
-            liveReady = tris > 0; liveOn = 0;
+            liveReady = tris > 0; liveOn = 0; liveTris = tris; snprintf(liveWhy, sizeof liveWhy, "%s", why);
             if (!liveReady) PSPNativeMemLog("[BATTLEBG] live: not kept (%s): the still picture for this battle", why);
             else if (!camIndoor()) PSPNativeMemLog("[BATTLEBG] live: the picture under the scene, at the screen's edges and in the side strips has no haze or softening (camera only), so it matches the scene"); } }
     if (empty) PSPNativeMemLog("[BATTLEBG] camera: the picture is empty (%u pixels drawn): the game's own background for this battle", px3d);
@@ -639,6 +651,20 @@ const u32 *P3DS_BaBattleStart(void) {
 }
 /* gpucomp.c, the battle ended: the next battle starts clean */
 void P3DS_BaBattleEnd(void) {
+    /* 2026-12-27: one line for this battle that the log keeps when it rolls over (the last 6 battles), mode and outcome included */
+    if (P3DS_BattleAreaCfg() == 1 && (camGrabbed || camFail || picShown)) {
+        static unsigned battleNo; char b[320], lv[200] = "";
+        if (liveWanted) {
+            if (liveTris > 0) snprintf(lv, sizeof lv, ", LIVE scene kept (%d triangles; past the left/right/top/bottom edges %u/%u/%u/%u) and drawn on %d frames",
+                                       liveTris, G3G_LiveEdge[0], G3G_LiveEdge[1], G3G_LiveEdge[2], G3G_LiveEdge[3], liveFrames);
+            else snprintf(lv, sizeof lv, ", LIVE not kept (%s)", liveWhy[0] ? liveWhy : "no picture");
+        }
+        snprintf(b, sizeof b, "[BATTLEBG] battle %u: %s, %s %s facing %s, %s, %u upright flat pieces turned to the camera%s",
+                 ++battleNo, liveWanted ? "LIVE" : "CAMERA", camKind >= 0 && camKind < K_N ? kKindName[camKind] : "no place", kFrameName[camFrame >= 0 && camFrame <= 2 ? camFrame : 1],
+                 camDir >= 0 && camDir <= 3 ? kDirName[camDir] : "unknown", picShown ? "picture shown" : camEmpty ? "picture empty" : "no picture",
+                 SS3DS_BbyCount - bbyAtHold, lv);
+        PSPNativeMemLog("%s", b); P3DS_LogPinBattle(b);
+    }
     if (bmpPending && camPic) { const unsigned t = msNow(); const int ok = writeBmp(camPic);
         PSPNativeMemLog(ok ? "[BATTLEBG] camera picture saved to battle_area_camera.bmp in %u ms, after the battle (first picture since start-up only)"
                            : "[BATTLEBG] camera picture could not be saved to battle_area_camera.bmp (%u ms)", msNow() - t); }

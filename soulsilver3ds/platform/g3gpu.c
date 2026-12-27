@@ -1686,6 +1686,7 @@ static void lvDropRec(void) { lvWant = 0; lvLatest = -1; lvFreeRec(1); }
 static int fcmp(const void *a, const void *b) { const float x = *(const float *)a, y = *(const float *)b; return x < y ? -1 : x > y; }
 /* battlearea.c, when the camera picture is put together: keep the last recorded frame. A, B: the DS projection's depth terms for
    the camera's near/far ((f+n)/(n-f), 2fn/(n-f)). Returns the triangles kept (0 = none, why says so); *sOut = the clip scale. */
+unsigned G3G_LiveEdge[4];   /* the last kept scene's triangles past each DS edge (left, right, above, below), for battlearea.c's summary */
 int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN) {
     const int s = lvLatest; why[0] = 0;
     if (ok != 1) { snprintf(why, whyN, "the 3D path is not on the GPU"); lvDropRec(); return 0; }
@@ -1720,12 +1721,13 @@ int G3G_LiveLatch(float A, float B, float *sOut, char *why, int whyN) {
     /* 2026-12-25 (Nathan, LIVE: "gray fog/border", "Edge of the screen"): how far the kept scene reaches past the DS picture's 256x192
        (the Native wide screen shows DS x -72..327, rows -24..215), at the picture's own pose. Where it does not reach, the picture under
        it shows (and the margins take it): few triangles on a side = that edge of the screen is the still picture, not the scene. */
-    { unsigned eL = 0, eR = 0, eT = 0, eB = 0;
+    { unsigned eL = 0, eR = 0, eT = 0, eB = 0; extern unsigned G3G_LiveEdge[4];
       for (unsigned i = 0; i + 2 < kvN; i += 3) { int l = 0, r = 0, t = 0, b = 0;
           for (int k = 0; k < 3; k++) { const LV *v = LVAT(kch, i + k); if (v->w < 1e-4f) continue;
               const float x = (v->x / v->w + 1.0f) * 128.0f, y = (1.0f - v->y / v->w) * 96.0f;
               l |= x < 0.0f; r |= x > 256.0f; t |= y < 0.0f; b |= y > 192.0f; }
           eL += l; eR += r; eT += t; eB += b; }
+      G3G_LiveEdge[0] = eL; G3G_LiveEdge[1] = eR; G3G_LiveEdge[2] = eT; G3G_LiveEdge[3] = eB;
       PSPNativeMemLog("[BATTLEBG] live: the kept scene past the DS picture's edges (the Native wide margins): %u triangles reach left, %u right, %u above, %u below (none on a side = the still picture shows there)", eL, eR, eT, eB); }
     PSPNativeMemLog("[BATTLEBG] live: camera frame kept (%u triangles in %u draws, %u of them outside the picture's view or clipped on the CPU (kept for the moving camera), %u past the room left out, %u textures %u KiB, clip scale %.4g, %u of %u vertices agree; %u frames recorded, the biggest drew %u triangles)",
                     kvN / 3, kbN, kExtra, lvOverX[s], ktexN / 2, bytes >> 10, med, agree, ns, lvFramesRec, lvTriMax);
