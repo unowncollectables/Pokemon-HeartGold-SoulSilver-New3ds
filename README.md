@@ -19,7 +19,7 @@
   &nbsp;
   <a href="#see-it-in-play"><img alt="Wide View + stereo 3D" src="https://img.shields.io/badge/Wide_View_%2B_stereo_3D-3d5a80?style=flat-square"></a>
   &nbsp;
-  <a href="https://discord.gg/wMVpZcK7X"><img alt="Join the Discord" src="https://img.shields.io/badge/Discord-Unown_Collectables-5865f2?style=flat-square"></a>
+  <a href="https://discord.gg/VbCzqKkJcU"><img alt="Join the Discord" src="https://img.shields.io/badge/Discord-Unown_Collectables-5865f2?style=flat-square"></a>
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@
   &nbsp;·&nbsp;
   <a href="https://github.com/unowncollectables/Pokemon-HeartGold-SoulSilver-New3ds/wiki"><strong>Complete wiki</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://discord.gg/wMVpZcK7X"><strong>Join the Discord</strong></a>
+  <a href="https://discord.gg/VbCzqKkJcU"><strong>Join the Discord</strong></a>
 </p>
 
 <p align="center">
@@ -535,7 +535,7 @@ The old Render tab is gone. Its tested speed setup is the default, including the
 
 When [reporting an issue](https://github.com/unowncollectables/Pokemon-HeartGold-SoulSilver-New3ds/issues), include your console model and `log.txt` or `log_crash.txt` from `sdmc:/3ds/soulsilver3ds/` (or `sdmc:/3ds/heartgold3ds/` for that build).
 
-**Discord.** The project has a Discord, [Unown Collectables](https://discord.gg/wMVpZcK7X). Ask for help, post bug reports as pasted text, and arrange GTS and Union Room trades. No ROMs, dumps, BIOS files, keys or saves.
+**Discord.** The project has a Discord, [Unown Collectables](https://discord.gg/VbCzqKkJcU). Ask for help, post bug reports as pasted text, and arrange GTS and Union Room trades. No ROMs, dumps, BIOS files, keys or saves.
 
 <a id="whats-new"></a>
 
