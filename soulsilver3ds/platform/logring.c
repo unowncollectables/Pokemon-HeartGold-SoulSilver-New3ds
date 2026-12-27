@@ -76,12 +76,21 @@ void P3DS_LogPin(int slot, const char *line) {
     if (slot < 0 || slot >= NPIN || !line) return;
     ensureInit(); LightLock_Lock(&lk); strncpy(pins[slot], line, sizeof pins[0] - 1); pins[slot][sizeof pins[0] - 1] = 0; LightLock_Unlock(&lk);
 }
+/* 2026-12-27 (run 1178: only the last battle's lines were left after the log rolled over, and no LIVE battle at all): one summary
+   line for each of the last NHIST battles (battlearea.c P3DS_BaBattleEnd), kept and written again the same way, oldest first */
+#define NHIST 6
+static char hist[NHIST][320]; static unsigned histN;
+void P3DS_LogPinBattle(const char *line) {
+    if (!line) return;
+    ensureInit(); LightLock_Lock(&lk); char *d = hist[histN++ % NHIST]; strncpy(d, line, sizeof hist[0] - 1); d[sizeof hist[0] - 1] = 0; LightLock_Unlock(&lk);
+}
 static void writePins(FILE *f, int lock) {
-    static char cp[NPIN][320];
+    static char cp[NPIN][320], ch[NHIST][320]; unsigned hn;
     if (lock) LightLock_Lock(&lk);
-    memcpy(cp, pins, sizeof cp);
+    memcpy(cp, pins, sizeof cp); memcpy(ch, hist, sizeof ch); hn = histN;
     if (lock) LightLock_Unlock(&lk);
     for (int i = 0; i < NPIN; i++) if (cp[i][0]) fprintf(f, "[LOG] kept from before: %s\n", cp[i]);
+    for (unsigned k = hn > NHIST ? hn - NHIST : 0; k < hn; k++) if (ch[k % NHIST][0]) fprintf(f, "[LOG] kept from before: %s\n", ch[k % NHIST]);
 }
 static void flushOnce(int lock) {
     P3DS_LogWriting = 1; int wrote = 0;

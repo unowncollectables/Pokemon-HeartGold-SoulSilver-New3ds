@@ -61,6 +61,19 @@ build/%.o: $(PLAT)/%.c
 build/main3ds.o build/stubs3ds.o: DEFS += -DPLATINUM3DS_APP
 build/mi_compress.o: $(W)/native-graphics/libntr/libraries/mi/src/mi_compress.c
 	@mkdir -p build; $(CC) $(DEFS) $(INC) -c $< -o $@
+# 2026-12-27 (Nathan: battle area trees "not pointing the right way"): libntrsystem's g3d/src/sbc.c with the Y-billboard command
+# (NNSi_G3dFuncSbc_BBY) sent to the port's 3D engine; see sbc_bby_port.py. Compiled like native-sdk-probe/compile.py compiles the
+# SDK, and linked before libsdk-filtered-ss.a, so these definitions are the ones used (as mi_compress.o and wm_uds.o above).
+LNS    := $(W)/native-probe/libntrsystem
+LNTR   := $(W)/native-graphics/libntr
+SBCINC := -I$(W)/native-probe/generated -I$(LNTR)/include -I$(LNS)/include $(addprefix -I,$(wildcard $(LNTR)/libraries/*/include) $(wildcard $(LNS)/libraries/*/include))
+SBCSRC := $(wildcard $(LNS)/libraries/g3d/src/sbc.c)
+POBJS  += $(if $(SBCSRC),build/ss3ds_sbc.o)
+$(if $(SBCSRC),,$(warning ss3ds: $(LNS)/libraries/g3d/src/sbc.c not found: Y-billboards keep the SDK library's copy (not turned to the camera)))
+build/ss3ds_sbc.c: $(LNS)/libraries/g3d/src/sbc.c sbc_bby_port.py
+	@mkdir -p build; python3 sbc_bby_port.py $< $@
+build/ss3ds_sbc.o: build/ss3ds_sbc.c
+	@mkdir -p build; $(CC) -O2 -std=gnu99 -ffunction-sections -fdata-sections -DSDK_VERSION_MAJOR=4 -include $(LNTR)/include/pch/nitro_pch.h -DSDK_PORT -DSDK_X86 -DSDK_TS -DSDK_4M -DSDK_FINALROM -DNNS_FINALROM -D_NITRO -DSDL_MAIN_HANDLED $(SBCINC) -c $< -o $@
 build/%.o: $(PLAT)/%.cpp
 	@mkdir -p build; $(CXX) $(DEFS) -Ibuild $(INC) -std=gnu++17 -fno-exceptions -fno-rtti -fpermissive -c $< -o $@
 build/heapwait3ds.o build/sdl_ctru.o build/psp_ctru.o build/psp_ss_ctru.o build/ss3ds_glue.o build/uds_ctru.o build/ss3ds_net.o build/ss3ds_slot2.o build/ss3ds_ctrdg.o: INC :=
