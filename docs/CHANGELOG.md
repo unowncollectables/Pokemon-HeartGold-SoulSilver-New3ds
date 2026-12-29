@@ -4,6 +4,8 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
+- Black 2 back sprites at Black 2's own size (Dec 29, from the Platinum port; hook 0360): with Black 2 sprites ON your own Pokemon is drawn at 2X in battle instead of looking half size. BACK 1.5X and BACK 1X (the old look) are new choices in the same row (L+R+Y > BATTLE > Black 2 sprites). Applies to HeartGold too. Not run on a 3DS yet.
+
 - Christmas in Johto extras (Dec 25; hook 0348 v10, new hook 0353, patch 0359): the gift preview shows the Pokemon's picture, and from Dec 24 to Jan 1 two decorated trees with presents and a string of lights stand at the Goldenrod Department Store door. Same CHRISTMAS switch. Untested in game.
 
 - Christmas in Johto 2026 (Dec 25; hooks 0348-0352, patches 0348-0358; L+R+Y > PLAY > CHRISTMAS, default ON): from Dec 24 to Jan 1 a holiday girl in Goldenrod gives one of three Pokemon (Delibird with a Master Ball, Stantler with a Lucky Egg, shiny Eevee with an Everstone) and a Friend Ball. After that 68 ornaments are hidden outdoors in Johto and Kanto; a tree page on the JOHTO map counts them and rewards 25, 50, 75 and 100%. Santa, Elf and Snowman outfits for Ethan and Lyra, and a Christmas picture on the gift's summary screen. Progress lives in a small file beside config.txt, not in the .sav; the .sav only holds the ordinary Pokemon and items. Tested in Azahar and PKHeX, not on a 3DS yet. Details and test card: [CHRISTMAS.md](CHRISTMAS.md).

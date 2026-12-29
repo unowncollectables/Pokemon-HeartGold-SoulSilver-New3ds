@@ -1336,7 +1336,7 @@ static void shinySides(u64 now){
  if(!shinyAt||!P3DS_InBattle)return;const unsigned ms=(unsigned)((now-shinyAt)/CPU_TICKS_PER_MSEC);if(ms>900)return;
  const unsigned a=shinyPulse(ms);if(!a)return;
  auto white=[a](u32 c){u32 o=255;for(int k=8;k<32;k+=8)o|=((((c>>k)&255)*(16-a)+255*a)>>4)<<k;return o;};
- for(int i=0;i<2*192;i++)P3DS_BattleEdge[0][i]=white(P3DS_BattleEdge[0][i]);
+ for(int k=0;k<2;k++)for(int i=0;i<192;i++)P3DS_BattleEdge[k][i]=white(P3DS_BattleEdge[k][i]);
  for(int i=0;i<64*192;i++)P3DS_WideFillBuf[i]=white(P3DS_WideFillBuf[i]);
  wnOverlayDirty=1; /* the next frame starts from the kept copy again */
  P3DS_WnCapOn=0; /* battle_area margins: the flash whitens the strips and their margins (gpuscale.c), not the picture */
@@ -1775,7 +1775,7 @@ static const MItem mItems[]={
  {"GBA SLOT","slot2",2,{"OFF","ON"}},
  /* 2026-11-25 Black 2 battle sprites (hook 0298, b2sprites.c): animated Black 2 / White 2 sprites for every battler, from
     sdmc b2sprites.bin made by the builder from the user's own ROM. Default OFF; read at the start of each battle. */
- {"B2 SPRITES","b2_sprites",2,{"OFF","ON"}},
+ {"B2 SPRITES","b2_sprites",4,{"OFF","ON","BACK 1.5X","BACK 1X"}}, /* 2026-12-29 (from Platinum): 1-3 also pick the battle back sprite size, see b2BackScale256 */
  /* 2026-11-25 collapsible panels (ss3ds_minimap.h gBlSideHid/gBlTopHid): handle strip that slides the button column away and rolls
     the tab row up. Default ON (the panels start open, nothing changes until a handle is tapped); OFF = classic layout, no handles. */
  {"PANEL HANDLES","panel_handles",2,{"OFF","ON"}},
@@ -2222,7 +2222,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {kFps60AreaItem,"60 fps battles","Extra in-between 3D pictures in battles. Game logic stays at its own speed. Default OFF."},
      {kBAlphaItem,"Battle menu on GPU","Draws the see-through battle menu on the touch screen with the GPU instead of the CPU, which saves about 12 ms per frame in battle. Same colours as the CPU, pixel for pixel. OFF uses the CPU. Default ON."},
      {kDexNavItem,"DexNav search","Pokedex finder card on the JOHTO map: tap SEARCH and that Pokemon steps out where it lives. Sneak up (no running or biking close by), battle or catch it to build a chain: better shiny odds, perfect IVs and egg moves. Chain kept in dexnav.txt, never the save."},
-     {kB2Item,"Black 2 sprites","Every Pokemon uses its animated Black 2 / White 2 sprite, in battle and on the summary and other big pictures. Needs b2sprites.bin (builder: tick Black 2 sprites). Battles switch at the next battle. Default OFF."}}},
+     {kB2Item,"Black 2 sprites","Every Pokemon uses its animated Black 2 / White 2 sprite, in battle and on the summary and other big pictures. Needs b2sprites.bin (builder: tick Black 2 sprites). ON draws your own Pokemon at Black 2's 2X size; BACK 1.5X / 1X make it smaller. Battles switch at the next battle. Default OFF."}}},
  {14,{{23,"Reusable TMs","TMs are not used up when you teach a move."},
      {50,"Field moves w/o HM","Field moves like Cut and Surf work without a Pokemon that knows them."},
      {25,"Repel prompt","When a Repel runs out, asks if you want to use another."},

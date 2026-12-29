@@ -378,7 +378,7 @@ The port can swap the battle sprites for the animated ones from Black 2 / White 
 
 1. In [Pokémon 3DS Builder](https://github.com/unowncollectables/patch-builder) (v1.4.7 or newer), tick **Black 2 sprites** and choose your own US Black 2 `.nds` dump as well.
 2. The builder converts the sprites on your PC into a pack for your SD card. This repository and the builder download contain none of Black 2's art.
-3. In the game, open Settings (<kbd>L</kbd> + <kbd>R</kbd> + <kbd>Y</kbd>) → BATTLE → **Black 2 sprites**.
+3. In the game, open Settings (<kbd>L</kbd> + <kbd>R</kbd> + <kbd>Y</kbd>) → BATTLE → **Black 2 sprites**. ON draws your own Pokémon at Black 2's 2X size; BACK 1.5X and BACK 1X make it smaller.
 
 It covers every battler, outside battle too (party and summary art), female forms, move effects, and no 1-pixel seams on moving sprites. Black 2 has no attack animations, so sprites idle and flourish only. Checked in Azahar and played on a New 3DS in early rounds; the latest round still needs a hardware check.
 

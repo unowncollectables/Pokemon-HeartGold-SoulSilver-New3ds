@@ -1,0 +1,67 @@
+From a1778d17c51243bfcd4a8e2b4074dd0b671c4df2 Mon Sep 17 00:00:00 2001
+From: ss3ds <ss3ds@localhost>
+Date: Tue, 29 Dec 2026 22:33:48 +0000
+Subject: [PATCH] ss3ds: hook 0360 Black 2 back sprites at 2x (clipping,
+ pokepic.c)
+
+After 0298. The back sprite size comes from the platform (b2sprites.c b2BackScale256, from the Platinum port);
+0298 cut the picture to the game's window by screen pixels, which is wrong once it is drawn larger than 1x.
+Same result as before at 1x. Drawing only; optional hook, logs when skipped.
+---
+ scripts/ss3ds_hooks.d/0360_b2back.py | 31 ++++++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0360_b2back.sh |  5 +++++
+ 2 files changed, 36 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0360_b2back.py
+ create mode 100644 scripts/ss3ds_hooks.d/0360_b2back.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0360_b2back.py b/scripts/ss3ds_hooks.d/0360_b2back.py
+new file mode 100644
+index 0000000..39813c1
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0360_b2back.py
+@@ -0,0 +1,31 @@
++#!/usr/bin/env python3
++"""ss3ds 0360: Black 2 back sprites at Black 2's own 2x battle size (from the Platinum port, PRs 45/46 there).
++
++The size itself is the platform's (b2sprites.c b2BackScale256: b2_sprites 1 = 2x, 2 = 1.5x, 3 = 1x) and reaches 0298's
++drawing through SS3DSB2Pic.scale256. This hook only fixes 0298's clipping to the game's own window (a Pokemon coming out of
++its ball, sinking when it faints...): it cut the picture by screen pixels, which are not picture pixels any more at 2x.
++At 1x the result is exactly the same as before. Drawing only, never touches the save. Idempotent ('SS3DS 0360')."""
++import sys
++
++p = 'src/pokepic.c'
++s = open(p).read()
++if 'SS3DS 0360' in s:
++    sys.exit(0)
++if 'SS3DS 0298' not in s:
++    sys.exit('0360_b2back: hook 0298 is not in %s' % p)
++for old, new in (
++    ('        if (wx0 > x0) { u0 += d->hflip ? -(wx0 - x0) : (wx0 - x0); x0 = wx0; }\n',
++     '        /* SS3DS 0360: screen pixels -> picture pixels (back sprites are drawn at 2x) */\n'
++     '        if (wx0 > x0) { int du = (wx0 - x0) * 256 / sx; u0 += d->hflip ? -du : du; x0 = wx0; }\n'),
++    ('        if (wx1 < x1) { u1 -= d->hflip ? -(x1 - wx1) : (x1 - wx1); x1 = wx1; }\n',
++     '        if (wx1 < x1) { int du = (x1 - wx1) * 256 / sx; u1 -= d->hflip ? -du : du; x1 = wx1; }\n'),
++    ('        if (wy0 > y0) { v0 += wy0 - y0; y0 = wy0; }\n',
++     '        if (wy0 > y0) { v0 += (wy0 - y0) * 256 / sy; y0 = wy0; }\n'),
++    ('        if (wy1 < y1) { v1 -= y1 - wy1; y1 = wy1; }\n',
++     '        if (wy1 < y1) { v1 -= (y1 - wy1) * 256 / sy; y1 = wy1; }\n'),
++):
++    if s.count(old) != 1:
++        sys.exit('0360_b2back: anchor not found exactly once in %s: %s' % (p, old.strip()[:60]))
++    s = s.replace(old, new, 1)
++open(p, 'w').write(s)
++print('0360_b2back: %s hooked (clipping of enlarged Black 2 sprites)' % p)
+diff --git a/scripts/ss3ds_hooks.d/0360_b2back.sh b/scripts/ss3ds_hooks.d/0360_b2back.sh
+new file mode 100644
+index 0000000..3828174
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0360_b2back.sh
+@@ -0,0 +1,5 @@
++# ss3ds 0360: Black 2 back sprites at 2x (Settings > "Black 2 sprites"): clip enlarged pictures correctly. After 0298.
++# Not fatal: without it an enlarged back sprite is cut a little wrong while it comes out of its ball. Never writes the save.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0360_b2back.py" && bash rebuild_game_object.sh src/pokepic.c pokepic.o none); then
++  log "ss3ds 0360 Black 2 back sprite clipping hook skipped (see message above)"
++fi
+-- 
+2.43.0
+

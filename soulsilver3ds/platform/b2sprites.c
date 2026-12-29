@@ -28,8 +28,20 @@ extern void P3DS_Use(const char *);
 typedef struct { u16 species; u8 form, flags; u32 off, size, pad; } B2Dir;
 
 static int b2Cfg = -1;
-int P3DS_B2Cfg(void) { if (b2Cfg < 0) { b2Cfg = P3DS_CfgInt("b2_sprites", 0) != 0; PSPNativeMemLog("[B2] b2_sprites=%d (Black 2 battle sprites, hook 0298, default OFF)", b2Cfg); } return b2Cfg; }
-void P3DS_B2SetCfg(int on) { b2Cfg = on != 0; P3DS_CfgWrite("b2_sprites", b2Cfg); PSPNativeMemLog("[B2] b2_sprites=%d from settings (next battle)", b2Cfg); }
+int P3DS_B2Cfg(void) { if (b2Cfg < 0) { b2Cfg = P3DS_CfgInt("b2_sprites", 0); if (b2Cfg < 0 || b2Cfg > 3) b2Cfg = 1; PSPNativeMemLog("[B2] b2_sprites=%d (Black 2 battle sprites, hook 0298, default OFF)", b2Cfg); } return b2Cfg; }
+void P3DS_B2SetCfg(int on) { b2Cfg = on < 0 || on > 3 ? 1 : on; P3DS_CfgWrite("b2_sprites", b2Cfg); PSPNativeMemLog("[B2] b2_sprites=%d from settings (next battle)", b2Cfg); }
+
+/* 2026-12-01 (Discord: "Turtwig is very small", own Pokemon small and flickering): Black 2 draws the player's back sprites
+   at twice their size in battle (they are made at half resolution), and the front sprites 1:1. The port drew both 1:1, so
+   your own Pokemon looked half size. 2026-12-02 (Discord: "almost seems too big"; Nathan: sizes in a menu): the Settings row
+   picks it: b2_sprites 1 = ON (2x, Black 2's size), 2 = ON BACK 1.5X, 3 = ON BACK 1X (the old look). */
+static int b2BackScale256(void) {
+    static int lastV = -1;
+    const int v = P3DS_B2Cfg();
+    const int sc = v == 3 ? 256 : v == 2 ? 384 : 512;
+    if (v != lastV) { lastV = v; PSPNativeMemLog("[B2] battle back sprites at %d%% (b2_sprites=%d)", sc * 100 / 256, v); }
+    return sc;
+}
 
 /* ---- pack directory ---- */
 static int packState = -1; /* -1 not tried, 0 missing/bad, 1 ok */
@@ -96,7 +108,7 @@ static void blobRelease(Blob *b) { if (b && b->refs > 0) b->refs--; }
 /* per battler speed for the Black 2 feel (hook 0300, below); speed4: 4 normal, 6 yellow, 8 red, 0 stopped */
 typedef struct { u16 narc, chr, pal; u8 speed4, used; } BState;
 static BState bstate[4];
-typedef struct { void *ms, *spr; int slot, dir, lastFr; u32 dst, lastTick; u8 want, used; } B2Copy; /* move-effect copies, see the end of the file */
+typedef struct { void *ms, *spr; int slot, dir, lastFr, lastK; u32 dst, lastTick; u8 want, used; } B2Copy; /* move-effect copies, see the end of the file */
 static B2Copy b2Copies[8];
 
 /* ---- per battle latch ---- */
@@ -156,6 +168,7 @@ struct Slot {
     const u8 *frames;
     u64 t0, lastT, acc; /* acc: animation time so far, scaled by the battle speed (hook 0300) */
     int palId, noteH; /* the template palette file and the note's height (move-effect copies) */
+    int drawSc;        /* scale the 3D quad was last drawn at (256 = 1:1, 512 = a battle back sprite at 2x) */
     int lastFrame, lastSc;
     int palOk; /* the last palette load of this pic took the Black 2 colours */
     u16 lastPal[16];
@@ -369,6 +382,8 @@ int SS3DS_B2Pic(int slot, int narc, int chr, int pal, const u16 *livePltt, SS3DS
         o->oy = s->oy * sc >> 8;
         o->height = 80 - (by0 + (s->oy * sc >> 8));
     }
+    else if (P3DS_InBattle && n->facing != 2) o->scale256 = b2BackScale256(); /* back sprite: Black 2's own 2x battle size */
+    s->drawSc = o->scale256;
     return 1;
 }
 
@@ -517,23 +532,24 @@ static void copyRender(B2Copy *c, int fr) {
     static const u8 reg[6][4] = { { 0, 0, 8, 8 }, { 8, 0, 2, 4 }, { 8, 4, 2, 4 }, { 0, 8, 4, 2 }, { 4, 8, 4, 2 }, { 8, 8, 2, 2 } };
     const Slot *s = &slots[c->slot];
     const u8 *src = s->frames + (size_t)fr * s->bw * s->h;
-    const int bx0 = 40 - s->ox, by0 = 80 - s->noteH - s->oy; /* Black 2 pixel (0,0) inside the 80x80 box, as ss3dsB2Draw puts it */
+    const int k = s->drawSc > 0 ? s->drawSc : 256; /* the 3D sprite's scale: a 2x back sprite gets a 2x copy */
+    const int bx0 = 40 - (s->ox * k >> 8), by0 = 80 - s->noteH - (s->oy * k >> 8); /* Black 2 pixel (0,0) inside the 80x80 box, as ss3dsB2Draw puts it */
     u8 *d = b2CopyBuf[c - b2Copies];
     for (int r = 0; r < 6; r++)
         for (int ty = reg[r][1]; ty < reg[r][1] + reg[r][3]; ty++)
             for (int tx = reg[r][0]; tx < reg[r][0] + reg[r][2]; tx++)
                 for (int py = 0; py < 8; py++) {
-                    const int sy = ty * 8 + py - by0;
+                    const int ry = ty * 8 + py - by0, sy = ry >= 0 ? ry * 256 / k : -1;
                     for (int px = 0; px < 8; px += 2, d++) {
                         u8 v = 0;
-                        for (int k = 0; k < 2; k++) {
-                            const int sx = tx * 8 + px + k - bx0;
-                            if (sy >= 0 && sy < (int)s->h && sx >= 0 && sx < (int)s->w) v |= (u8)(((src[sy * s->bw + (sx >> 1)] >> ((sx & 1) * 4)) & 15) << (k * 4));
+                        for (int h = 0; h < 2; h++) {
+                            const int rx = tx * 8 + px + h - bx0, sx = rx >= 0 ? rx * 256 / k : -1;
+                            if (sy >= 0 && sy < (int)s->h && sx >= 0 && sx < (int)s->w) v |= (u8)(((src[sy * s->bw + (sx >> 1)] >> ((sx & 1) * 4)) & 15) << (h * 4));
                         }
                         *d = v;
                     }
                 }
-    c->lastFr = fr;
+    c->lastFr = fr; c->lastK = k;
 }
 extern void *__real_SpriteSystem_NewSprite(void *spriteSystem, void *spriteManager, const void *template);
 void *__wrap_SpriteSystem_NewSprite(void *spriteSystem, void *spriteManager, const void *template) {
@@ -580,6 +596,14 @@ void __wrap_Sprite_Delete(void *sprite) {
     for (int i = 0; i < 8; i++) if (b2Copies[i].used && b2Copies[i].spr == sprite) b2Copies[i].used = 0;
     __real_Sprite_Delete(sprite);
 }
+/* a whole sprite list torn down (SpriteManager_DeleteAllSprites, e.g. the battle animation's Pokemon sprite manager being
+   freed): its sprites are deleted inside sprite.c, past the Sprite_Delete wrap, so forget every copy rather than keep
+   uploading frames into OBJ VRAM that now belongs to someone else */
+extern int __real_SpriteList_Delete(void *list);
+int __wrap_SpriteList_Delete(void *list) {
+    if (P3DS_InBattle) { for (int i = 0; i < 8; i++) b2Copies[i].used = 0; pendingCopy = -1; }
+    return __real_SpriteList_Delete(list);
+}
 /* every battle frame (hook 0300, battler 0): copies follow their battler's animation, also while the move hides it */
 static void b2CopiesTick(void) {
     if (!P3DS_InBattle) { memset(b2Copies, 0, sizeof b2Copies); pendingCopy = -1; return; }
@@ -593,10 +617,10 @@ static void b2CopiesTick(void) {
         if (!s->blob || s->dir != c->dir) { c->slot = -1; continue; }
         int fr = s->lastFrame;
         if (now - s->lastT > CPU_TICKS_PER_MSEC * 40ull) fr = slotStep(s, 4); /* the 3D sprite is hidden: keep the clock going */
-        if (fr < 0 || fr == c->lastFr) continue;
+        if (fr < 0 || (fr == c->lastFr && c->lastK == (s->drawSc > 0 ? s->drawSc : 256))) continue;
         int from = -1; /* another copy of the same battler already drawn this tick with this frame: just copy it */
-        for (int j = 0; j < i; j++) if (b2Copies[j].used && b2Copies[j].slot == c->slot && b2Copies[j].dir == c->dir && b2Copies[j].lastFr == fr && b2Copies[j].lastTick == tick) { from = j; break; }
-        if (from >= 0) { memcpy(b2CopyBuf[i], b2CopyBuf[from], 3200); c->lastFr = fr; }
+        for (int j = 0; j < i; j++) if (b2Copies[j].used && b2Copies[j].slot == c->slot && b2Copies[j].dir == c->dir && b2Copies[j].lastFr == fr && b2Copies[j].lastK == (s->drawSc > 0 ? s->drawSc : 256) && b2Copies[j].lastTick == tick) { from = j; break; }
+        if (from >= 0) { memcpy(b2CopyBuf[i], b2CopyBuf[from], 3200); c->lastFr = fr; c->lastK = b2Copies[from].lastK; }
         else copyRender(c, fr);
         c->lastTick = tick;
         GX_LoadOBJ(b2CopyBuf[i], c->dst, 3200);

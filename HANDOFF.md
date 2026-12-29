@@ -3,6 +3,12 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Black 2 back sprites at 2x (2026-12-29, hook 0360, unbuilt)
+
+From Platinum PRs 45/46 (testers: own Pokemon tiny). Black 2 draws back sprites at twice their size; we drew them 1:1. `b2sprites.c` `b2BackScale256` (`b2_sprites` 1 = 2x, 2 = 1.5x, 3 = 1x), move-effect copies use the same scale, `SpriteList_Delete` is wrapped so copies are forgotten when a whole sprite list goes. Hook 0360 fixes 0298's window clipping for enlarged pictures (pokepic.c, after 0298; same result at 1x). b2sprites.c compiles in devkitARM; the hook's anchors match after 0298 and 0345-0347; the full game was not linked. Test: battle with Black 2 sprites ON (own Pokemon large, feet on the ground, comes out of the ball and faints without a cut picture), then a move with a sprite copy (Double Team, Intimidate), then BACK 1.5X and 1X. Log `[B2] battle back sprites at N%`.
+
+The same day Platinum got SoulSilver's work since Dec 14 (its docs/SOULSILVER_SYNC.md, "Third sync"). Not ported there: Battle area, Battle camera, Battle layout, Christmas.
+
 ## Green main menu and crash on Continue (2026-12-17)
 
 Run 1119 (`7dcadd9`) placed `oamCache_` at 0x027ffdf4. The DS address translator in `mi_hwaddr.c` redirected its reservation table and sprite clears into the 1 KiB DS system window. The sprite clear at offset 0x2f4 spilled into palette RAM. The menu went green and the uninitialized sprite manager caused an invalid DMA fill on entering the field. `soulsilver3ds/full/mkld_ss.py` now keeps native BSS out of 0x027ffc00 through 0x027fffff, deferring two SDK loader objects until after the gap. A link assertion catches future growth. If it fires, move more BSS above the window. No settings or save changes.
