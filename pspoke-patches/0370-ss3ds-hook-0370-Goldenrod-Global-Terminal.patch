@@ -1,0 +1,128 @@
+From 4eea92e93072d3141d516e371d065d8b68c4e765 Mon Sep 17 00:00:00 2001
+From: ss3ds <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 22:48:03 +0000
+Subject: [PATCH] ss3ds: hook 0370 opens the Goldenrod Global Terminal, overlay
+ 39 translated
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../nitromain-perf/missing.c                  | 39 -------------------
+ .../maploader/native-provided.json            |  4 +-
+ .../maploader/seed-files.json                 |  3 +-
+ scripts/ss3ds_hooks.d/0370_terminal.py        | 25 ++++++++++++
+ scripts/ss3ds_hooks.d/0370_terminal.sh        |  4 ++
+ 5 files changed, 34 insertions(+), 41 deletions(-)
+ create mode 100644 scripts/ss3ds_hooks.d/0370_terminal.py
+ create mode 100644 scripts/ss3ds_hooks.d/0370_terminal.sh
+
+diff --git a/port/soulsilver-native-core/nitromain-perf/missing.c b/port/soulsilver-native-core/nitromain-perf/missing.c
+index d02291f..c103389 100644
+--- a/port/soulsilver-native-core/nitromain-perf/missing.c
++++ b/port/soulsilver-native-core/nitromain-perf/missing.c
+@@ -44,41 +44,2 @@ __attribute__((noreturn)) void ov01_021EACBC(void){Missing("ov01_021EACBC");}
+ __attribute__((noreturn)) void ov13_0222B430(void){Missing("ov13_0222B430");}
+-__attribute__((noreturn)) void ov39_02227334(void){Missing("ov39_02227334");}
+-__attribute__((noreturn)) void ov39_02227348(void){Missing("ov39_02227348");}
+-__attribute__((noreturn)) void ov39_02227364(void){Missing("ov39_02227364");}
+-__attribute__((noreturn)) void ov39_0222738C(void){Missing("ov39_0222738C");}
+-__attribute__((noreturn)) void ov39_02228140(void){Missing("ov39_02228140");}
+-__attribute__((noreturn)) void ov39_02228308(void){Missing("ov39_02228308");}
+-__attribute__((noreturn)) void ov39_02228370(void){Missing("ov39_02228370");}
+-__attribute__((noreturn)) void ov39_02228BAC(void){Missing("ov39_02228BAC");}
+-__attribute__((noreturn)) void ov39_02228C78(void){Missing("ov39_02228C78");}
+-__attribute__((noreturn)) void ov39_02228D0C(void){Missing("ov39_02228D0C");}
+-__attribute__((noreturn)) void ov39_02228D90(void){Missing("ov39_02228D90");}
+-__attribute__((noreturn)) void ov39_02228DA0(void){Missing("ov39_02228DA0");}
+-__attribute__((noreturn)) void ov39_02228E54(void){Missing("ov39_02228E54");}
+-__attribute__((noreturn)) void ov39_02228EA4(void){Missing("ov39_02228EA4");}
+-__attribute__((noreturn)) void ov39_02228EC8(void){Missing("ov39_02228EC8");}
+-__attribute__((noreturn)) void ov39_02228F18(void){Missing("ov39_02228F18");}
+-__attribute__((noreturn)) void ov39_02228F54(void){Missing("ov39_02228F54");}
+-__attribute__((noreturn)) void ov39_02228FC8(void){Missing("ov39_02228FC8");}
+-__attribute__((noreturn)) void ov39_0222908C(void){Missing("ov39_0222908C");}
+-__attribute__((noreturn)) void ov39_022290A4(void){Missing("ov39_022290A4");}
+-__attribute__((noreturn)) void ov39_0222A110(void){Missing("ov39_0222A110");}
+-__attribute__((noreturn)) void ov39_0222A130(void){Missing("ov39_0222A130");}
+-__attribute__((noreturn)) void ov39_0222A13C(void){Missing("ov39_0222A13C");}
+-__attribute__((noreturn)) void ov39_0222A158(void){Missing("ov39_0222A158");}
+-__attribute__((noreturn)) void ov39_0222A164(void){Missing("ov39_0222A164");}
+-__attribute__((noreturn)) void ov39_0222A1C0(void){Missing("ov39_0222A1C0");}
+-__attribute__((noreturn)) void ov39_0222A200(void){Missing("ov39_0222A200");}
+-__attribute__((noreturn)) void ov39_0222A268(void){Missing("ov39_0222A268");}
+-__attribute__((noreturn)) void ov39_0222A2A8(void){Missing("ov39_0222A2A8");}
+-__attribute__((noreturn)) void ov39_0222A2B4(void){Missing("ov39_0222A2B4");}
+-__attribute__((noreturn)) void ov39_0222A2C0(void){Missing("ov39_0222A2C0");}
+-__attribute__((noreturn)) void ov39_0222A2CC(void){Missing("ov39_0222A2CC");}
+-__attribute__((noreturn)) void ov39_0222A2EC(void){Missing("ov39_0222A2EC");}
+-__attribute__((noreturn)) void ov39_0222A33C(void){Missing("ov39_0222A33C");}
+-__attribute__((noreturn)) void ov39_0222A394(void){Missing("ov39_0222A394");}
+-__attribute__((noreturn)) void ov39_0222A3DC(void){Missing("ov39_0222A3DC");}
+-__attribute__((noreturn)) void ov39_0222A434(void){Missing("ov39_0222A434");}
+-__attribute__((noreturn)) void ov39_0222A48C(void){Missing("ov39_0222A48C");}
+-__attribute__((noreturn)) void ov39_0222A4C0(void){Missing("ov39_0222A4C0");}
+ __attribute__((noreturn)) void ov45_02229EE0(void){Missing("ov45_02229EE0");}
+diff --git a/port/soulsilver-native-play/maploader/native-provided.json b/port/soulsilver-native-play/maploader/native-provided.json
+index 5378e7a..9a4e0b4 100644
+--- a/port/soulsilver-native-play/maploader/native-provided.json
++++ b/port/soulsilver-native-play/maploader/native-provided.json
+@@ -945,3 +945,5 @@
+ "sub_020134EC",
+-"sub_02013504"
++"sub_02013504",
++"ov39_02227DEC",
++"ov39_02227E3C"
+ ]
+diff --git a/port/soulsilver-native-play/maploader/seed-files.json b/port/soulsilver-native-play/maploader/seed-files.json
+index f6f132b..4e519b9 100644
+--- a/port/soulsilver-native-play/maploader/seed-files.json
++++ b/port/soulsilver-native-play/maploader/seed-files.json
+@@ -61,3 +61,4 @@
+  "overlay_18_021F8AB8.s",
+- "overlay_40.s",
++ "overlay_39_thumb.s",
++"overlay_40.s",
+  "overlay_43.s",
+diff --git a/scripts/ss3ds_hooks.d/0370_terminal.py b/scripts/ss3ds_hooks.d/0370_terminal.py
+new file mode 100644
+index 0000000..1f0c751
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0370_terminal.py
+@@ -0,0 +1,25 @@
++#!/usr/bin/env python3
++"""ss3ds 0370: the Goldenrod Global Terminal counters open again. ScrCmd_662 (src/scrcmd_c.c) starts the Battle Videos, Box Data,
++Dress-Up and Rankings app; hook 0274 closed it because overlay 39 was missing. Overlay 39 is translated now and its network client is
++soulsilver3ds/platform/ss3ds_gds.c, so the command asks P3DS_TerminalOpen() (L+R+Y > PLAY > Global Terminal, default OFF; Wi-Fi up; no
++cheat). "No" keeps 0274's path (result 0, the script's own not-started path) with the reason as a toast. The Wi-Fi Plaza
++(ScrCmd_663, 0285) stays closed. Idempotent ('SS3DS 0370'); applied to the staged src/scrcmd_c.c in cwd (= $C)."""
++import re, sys
++p = 'src/scrcmd_c.c'
++s = open(p).read()
++if 'SS3DS 0370' in s:
++    sys.exit(0)
++pat = re.compile(r'    extern void P3DS_Toast\(const char \*\); /\* SS3DS 0274 \*/\n'
++                 r'    extern void PSPNativeMemLog\(const char \*fmt, \.\.\.\);\n'
++                 r'    if \(1\) \{\n'
++                 r'        \(void\)r6; \(void\)r7;\n'
++                 r'        PSPNativeMemLog\("\[WIFI\] ScrCmd_662 [^\n]*\n'
++                 r'        P3DS_Toast\([^\n]*\n'
++                 r'        \*p_ret = 0;\n')
++if len(pat.findall(s)) != 1:
++    sys.exit('0370_terminal: hook 0274 text not found in ' + p)
++s = pat.sub('    extern int P3DS_TerminalOpen(void); /* SS3DS 0274, SS3DS 0370 */\n'
++            '    if (!P3DS_TerminalOpen()) {\n'
++            '        *p_ret = 0;\n', s)
++open(p, 'w').write(s)
++print('0370_terminal: scrcmd_c.c ScrCmd_662 opens the Global Terminal')
+diff --git a/scripts/ss3ds_hooks.d/0370_terminal.sh b/scripts/ss3ds_hooks.d/0370_terminal.sh
+new file mode 100644
+index 0000000..d64e838
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0370_terminal.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0370: Goldenrod Global Terminal counters (ScrCmd_662). Optional: without it they stay closed (hook 0274).
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0370_terminal.py" && bash rebuild_game_object.sh src/scrcmd_c.c scrcmd_c.o none); then
++  log "ss3ds 0370 terminal hook skipped (see message above); the Global Terminal counters stay closed"
++fi
+-- 
+2.43.0
+

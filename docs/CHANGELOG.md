@@ -4,6 +4,8 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
+- Global Terminal (Dec 29; hook and patch 0370, `ss3ds_gds.c`; L+R+Y > PLAY > Global Terminal, default OFF): the Goldenrod counters for Battle Videos, Box Data, Dress-Up and both Rankings can be opened. Their network code is rewritten for the 3DS and passes a PC test against a stand-in server. Not yet built in full or tried on a console or the real server. The Wi-Fi Plaza stays closed.
+
 - Christmas in Johto extras (Dec 25; hook 0348 v10, new hook 0353, patch 0359): the gift preview shows the Pokemon's picture, and from Dec 24 to Jan 1 two decorated trees with presents and a string of lights stand at the Goldenrod Department Store door. Same CHRISTMAS switch. Untested in game.
 
 - Christmas in Johto 2026 (Dec 25; hooks 0348-0352, patches 0348-0358; L+R+Y > PLAY > CHRISTMAS, default ON): from Dec 24 to Jan 1 a holiday girl in Goldenrod gives one of three Pokemon (Delibird with a Master Ball, Stantler with a Lucky Egg, shiny Eevee with an Everstone) and a Friend Ball. After that 68 ornaments are hidden outdoors in Johto and Kanto; a tree page on the JOHTO map counts them and rewards 25, 50, 75 and 100%. Santa, Elf and Snowman outfits for Ethan and Lyra, and a Christmas picture on the gift's summary screen. Progress lives in a small file beside config.txt, not in the .sav; the .sav only holds the ordinary Pokemon and items. Tested in Azahar and PKHeX, not on a 3DS yet. Details and test card: [CHRISTMAS.md](CHRISTMAS.md).
