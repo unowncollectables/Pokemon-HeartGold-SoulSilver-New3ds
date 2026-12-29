@@ -1,7 +1,8 @@
-/* Christmas in Johto 2026: the port side of hook 0348 (see xmas.h, docs/CHRISTMAS.md). The game thread (the hook) is the only caller that
- * changes gameplay; this file decides, journals and persists. Never touches the .sav. Files: sdmc:/3ds/soulsilver3ds/xmas_<hash>.bin (+.bak). */
+/* Seasonal events (first: Christmas in Johto 2026): the port side of hooks 0348-0353 (see xmas.h, docs/EVENTS.md). The game thread (the hook) is the only caller that
+ * changes gameplay; this file decides, journals and persists. Never touches the .sav. Files: sdmc:/3ds/soulsilver3ds/xmas_<hash>.bin (+.bak), one per event. */
 #include "xmas.h"
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include <3ds.h>
 #ifndef XMAS_DIR
@@ -30,17 +31,79 @@ static void persist(const char *why) {
   if (!bound) return;
   if (!Xmas_Save(&S, XMAS_DIR)) PSPNativeMemLog("[XMAS] sidecar write FAILED (%s); the journal stays in RAM", why);
 }
-/* event on at all (Settings > PLAY > CHRISTMAS, key xmas, default ON; it is date-gated anyway) */
+/* events on at all (Settings > PLAY > EVENTS; key still "xmas", from the first event; default ON; every event is date-gated anyway) */
 int P3DS_XmasCfg(void) { return P3DS_CfgInt("xmas", 1) != 0; }
+/* gifts this save got from any event, for the summary picture: it must not go away when another event runs */
+#define MAX_OLD 16
+static struct { unsigned pid, ot; int ev; } oldGift[MAX_OLD];
+static int oldN;
+static int eventToday(int *edition) { /* first event of the table whose dates include today, -1 = none */
+  int y, m, d, i;
+  now(&y, &m, &d);
+  for (i = 0; i < EV_COUNT; i++) if ((*edition = Ev_Edition(Ev_Get(i), y, m, d)) != 0) return i;
+  return -1;
+}
+/* Which event does this run show? Decided once per loaded save, so nothing changes under an open dialog:
+ *   1. the one whose dates include today, 2. one with a gift this save was promised but never saved, 3. one that stays after its last day. */
+static int pick(unsigned binding, int *edition) {
+  int y, m, d, i, yr, owed = -1, owedEd = 0, stay = -1, stayEd = 0;
+  const int cur = eventToday(edition);
+  now(&y, &m, &d); oldN = 0;
+  for (i = 0; i < EV_COUNT; i++) {
+    const EvDef *e = Ev_Get(i);
+    const int first = e->year ? e->year : e->firstYear;
+    int last = e->year ? e->year : y;
+    if (last > first + 30) last = first + 30; /* a clock set to nonsense */
+    if (e->stays) { stay = i; stayEd = e->year ? e->year : last; }
+    for (yr = first; yr <= last; yr++) {
+      XmasState t;
+      Ev_Use(i, yr);
+      if (Xmas_Load(&t, XMAS_DIR, binding) != 1) continue;
+      if (t.txn == XMAS_TXN_PENDING) { owed = i; owedEd = yr; }
+      if (t.txn == XMAS_TXN_COMMITTED && t.giftPid && oldN < MAX_OLD) { oldGift[oldN].pid = t.giftPid; oldGift[oldN].ot = t.giftOt; oldGift[oldN++].ev = i; }
+    }
+  }
+  if (cur >= 0) return cur;
+  *edition = owed >= 0 ? owedEd : stayEd;
+  return owed >= 0 ? owed : stay;
+}
 /* the game thread says which save is loaded (a hash of its trainer id, never the id itself) */
 int P3DS_XmasBind(unsigned binding, unsigned ot) {
+  int ev, ed = 0;
   LK();
   if (bound && S.binding == binding && bindOt == ot) { UK(); return 1; }
+  bound = 0; grantedBoot = 0; rewardRam = 0; bindOt = ot;
+  ev = pick(binding, &ed);
+  if (ev < 0) { PSPNativeMemLog("[XMAS] no event today"); UK(); return 0; }
+  Ev_Use(ev, ed);
   if (Xmas_Load(&S, XMAS_DIR, binding) < 0) PSPNativeMemLog("[XMAS] sidecar and backup unreadable: gift stays closed (no duplicate)");
-  bound = 1; bindOt = ot; grantedBoot = 0;
-  PSPNativeMemLog("[XMAS] bound: choice=%u txn=%u enrolled=%u seq=%u", S.choice, S.txn, S.enrolled, S.seq);
+  bound = 1;
+  PSPNativeMemLog("[XMAS] bound: event %s %d choice=%u txn=%u enrolled=%u seq=%u", Ev_Get(ev)->key, ed, S.choice, S.txn, S.enrolled, S.seq);
   UK();
   return 1;
+}
+/* ---- what the hooks ask about the event of this run (hook 0348 calls these only while bound: an offer or an enrolled save) ---- */
+const char *P3DS_EvText(int id) { const char *t = id >= 0 && id < EVT_COUNT ? Ev_Get(Ev_Index())->text[id] : 0; return t ? t : ""; }
+/* out: species, level, nature, ability slot, shiny, held item, 3 egg moves, 4 moves */
+int P3DS_EvGift(int choice, unsigned short *out) {
+  const EvGift *g; int i;
+  if (choice < 1 || choice > 3) return 0;
+  g = &Ev_Get(Ev_Index())->gift[choice - 1];
+  out[0] = g->species; out[1] = g->level; out[2] = g->nature; out[3] = g->abilitySlot; out[4] = g->shiny; out[5] = g->item;
+  for (i = 0; i < 3; i++) out[6 + i] = g->eggMoves[i];
+  for (i = 0; i < 4; i++) out[9 + i] = g->moves[i];
+  return 1;
+}
+int P3DS_EvCurrent(void) { return Ev_Index(); }
+int P3DS_EvBonusItem(void) { return Ev_Get(Ev_Index())->bonusItem; }
+int P3DS_EvInHunt(unsigned id) { return Ev_InHunt(Ev_Get(Ev_Index()), id); } /* does this event hide something at the fixed place id? */
+/* milestone 0..3: its item, count and message; 0 = it pays no item */
+int P3DS_EvReward(int ms, int *item, int *qty, const char **msg) {
+  const EvReward *r;
+  if (ms < 0 || ms > 3) return 0;
+  r = &Ev_Get(Ev_Index())->reward[ms];
+  *item = r->item; *qty = r->qty; *msg = r->msg ? r->msg : "";
+  return r->item != 0;
 }
 /* 0 = nothing to offer, 1 = fresh offer (window open, nothing claimed), 2 = journaled gift not found in the save: regrant the SAME one */
 int P3DS_XmasOffer(void) {
@@ -53,26 +116,34 @@ int P3DS_XmasOffer(void) {
   UK();
   return r;
 }
-/* Goldenrod decorations (hook 0353): the switch is on and today is inside the event window. The date is read again every 128 frames; nothing is saved. */
+/* Goldenrod decorations (hook 0353): the switch is on and today is inside an event's dates. The date is read again every 128 frames; nothing is saved.
+ * Each event has two pieces: 0 = the thing beside the store door, 1 = one tile of the string above it. */
 #include "../../tools/xmas_art/xmas_deco.inc"
+#include "../../tools/xmas_art/val_deco.inc"
+static const struct { const unsigned char *h; const unsigned short *n, (*rect)[6]; } kDeco[EV_COUNT] = {
+  { kXmasDecoH, kXmasDecoN, kXmasDecoRect }, { kValDecoH, kValDecoN, kValDecoRect } };
+static int decoEv = -1;
 int P3DS_XmasDecoOn(void) {
-  static unsigned n; static int r; int y, m, d;
-  if (!P3DS_XmasCfg()) return 0;
-  if (!(n++ & 127)) { now(&y, &m, &d); r = Xmas_InWindow(y, m, d); }
-  return r;
+  static unsigned n; int ed;
+  if (!P3DS_XmasCfg()) { n = 0; decoEv = -1; return 0; }
+  if (!(n++ & 127)) decoEv = eventToday(&ed);
+  return decoEv >= 0;
 }
 /* rows of {x, y, w, h, RGB555, layer}, 32 pixels = one tile */
 const unsigned short *P3DS_XmasDecoRects(int piece, int *n, int *h) {
-  if (piece < 0 || piece > 1) return 0;
-  *n = kXmasDecoN[piece]; *h = kXmasDecoH[piece];
-  return kXmasDecoRect[piece ? kXmasDecoN[0] : 0];
+  if (piece < 0 || piece > 1 || decoEv < 0) return 0;
+  *n = kDeco[decoEv].n[piece]; *h = kDeco[decoEv].h[piece];
+  return kDeco[decoEv].rect[piece ? kDeco[decoEv].n[0] : 0];
 }
 int P3DS_XmasChoice(void) { int r; LK(); r = bound ? (int)S.choice : 0; UK(); return r; }
-/* the summary screen asks: is this the Pokemon the event recorded (PID + original trainer id, so it stays true after evolving, renaming or a box move)? Read only. */
+/* the summary screen asks: is this the Pokemon the event recorded (PID + original trainer id, so it stays true after evolving, renaming or a box move)? Read only.
+ * 0 = no, else 1 + the event it came from (picks the picture). */
 int P3DS_XmasIsGift(unsigned pid, unsigned ot) {
-  int r = 0;
+  int r = 0, i;
+  if (pid == 0 || !P3DS_XmasCfg()) return 0;
   LK();
-  if (bound && P3DS_XmasCfg() && S.choice != XMAS_GIFT_NONE && S.txn == XMAS_TXN_COMMITTED && S.giftPid == pid && S.giftOt == ot && pid != 0) r = 1;
+  for (i = 0; i < oldN; i++) if (oldGift[i].pid == pid && oldGift[i].ot == ot) r = 1 + oldGift[i].ev;
+  if (bound && S.choice != XMAS_GIFT_NONE && S.txn == XMAS_TXN_COMMITTED && S.giftPid == pid && S.giftOt == ot) r = 1 + Ev_Index();
   UK();
   return r;
 }
@@ -115,13 +186,13 @@ void P3DS_XmasNoteSave(void) { txnCount++; }
 int P3DS_XmasEnrolled(void) { int r; LK(); r = bound && S.enrolled && P3DS_XmasCfg(); /* an unreadable record closes the gift, not the hunt */ UK(); return r; }
 extern int SS3DS_XmasOrnSlots(void) __attribute__((weak)); /* hook 0349: size of the original id list */
 extern int SS3DS_XmasOrnActive(unsigned id) __attribute__((weak));
-static void xmasActInit(void) { /* fixed ids: tell xmas.c which ids are in the manifest (once) */
+static void xmasActInit(void) { /* fixed ids: tell xmas.c which ids are in this event's hunt (once per event) */
   static int done; unsigned char m[XMAS_MAX_ORN / 8]; int i, n;
-  if (done || !SS3DS_XmasOrnSlots || !SS3DS_XmasOrnActive) return;
+  if (done == 1 + Ev_Index() || !SS3DS_XmasOrnSlots || !SS3DS_XmasOrnActive) return;
   n = SS3DS_XmasOrnSlots(); if (n <= 0 || n > XMAS_MAX_ORN) return;
   for (i = 0; i < (int)sizeof m; i++) m[i] = 0;
   for (i = 0; i < n; i++) if (SS3DS_XmasOrnActive((unsigned)i)) m[i >> 3] |= (unsigned char)(1u << (i & 7));
-  Xmas_SetActive(m, (unsigned)n); done = 1;
+  Xmas_SetActive(m, (unsigned)n); done = 1 + Ev_Index();
 }
 int P3DS_XmasCollected(unsigned id) { int r; LK(); r = bound && id < XMAS_MAX_ORN && (S.orn[id >> 3] & (1u << (id & 7))); UK(); return r; }
 /* 1 = newly collected (durable now: the bit is on the SD card before the object goes away) */
@@ -133,18 +204,11 @@ int P3DS_XmasCollect(unsigned id, unsigned n) {
   return r;
 }
 unsigned P3DS_XmasCount(unsigned n) { unsigned r; LK(); xmasActInit(); r = bound ? Xmas_Count(&S, n) : 0; UK(); return r; }
-/* kind 0 = PP Max x1 (25%), 1 = Rare Candy x5 (75%); 1 = one is earned and unpaid */
-int P3DS_XmasRewardPending(int *kind) {
-  int ms = 0, r;
+/* 1 = a milestone's item (P3DS_EvReward) is earned and unpaid */
+int P3DS_XmasRewardPending(int *ms) { int r; LK(); r = bound && Xmas_NextReward(&S, ms); UK(); return r; }
+void P3DS_XmasRewardGranted(int ms) {
   LK();
-  r = bound && Xmas_NextReward(&S, &ms);
-  if (r) *kind = ms == 0 ? 0 : 1;
-  UK();
-  return r;
-}
-void P3DS_XmasRewardGranted(int kind) {
-  LK();
-  if (Xmas_RewardGranted(&S, kind == 0 ? 0 : 2)) { rewardRam = 1; rewardMark = txnCount; }
+  if (Xmas_RewardGranted(&S, ms)) { rewardRam = 1; rewardMark = txnCount; }
   UK();
 }
 /* render thread, every frame while the panel shows: a write in progress holds the lock for the SD card, so take the last copy then */
@@ -162,6 +226,7 @@ int P3DS_XmasViewGet(XmasView *v) {
     last.paid = (S.milestonePaid | S.milestonePaid >> 8) & 0xFu;
     last.outfits = S.outfitsUnlocked;
     last.outfitActive = S.outfitActive;
+    last.ev = Ev_Index();
     UK();
   }
   *v = last;

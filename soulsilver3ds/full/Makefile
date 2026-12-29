@@ -169,7 +169,10 @@ build/render3ds.o build/ss3ds_net.o: ../platform/ss3ds_gts_preview.h
 
 build/gpucomp.o: ../platform/g3_affine_sample.h
 
-build/render3ds.o: ../platform/ss3ds_settings_ui.h ../platform/ss3ds_minimap.h ../platform/title_layers.h ../platform/ss3ds_pgmap.h ../platform/ss3ds_pgextra.h ../platform/ss3ds_mobilepc.h ../platform/ss3ds_xmas_ui.h ../platform/ss3ds_xmas_art.h ../platform/xmas.h
-build/g3soft.o: ../platform/g3_boxplanes.h
+build/render3ds.o: ../platform/ss3ds_settings_ui.h ../platform/ss3ds_minimap.h ../platform/title_layers.h ../platform/ss3ds_pgmap.h ../platform/ss3ds_pgextra.h ../platform/ss3ds_mobilepc.h ../platform/ss3ds_xmas_ui.h ../platform/ss3ds_xmas_art.h ../platform/ss3ds_val_art.h ../platform/ss3ds_xmas_sum.h ../platform/xmas.h
+# seasonal events (docs/EVENTS.md): the table and the art
+build/xmas.o: ../platform/xmas.h ../platform/event_defs.h
+build/xmas_bridge.o: ../platform/xmas.h ../platform/ss3ds_xmas_outfits.h $(wildcard ../../tools/xmas_art/*_deco.inc)
+build/g3soft.o: ../platform/g3_boxplanes.h $(wildcard ../../tools/xmas_art/*_ornament.inc)
 
 build/ss3ds_widescreens.o: $(PLAT)/ss3ds_widelayouts.h

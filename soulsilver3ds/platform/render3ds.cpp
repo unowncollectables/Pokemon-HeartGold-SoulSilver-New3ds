@@ -728,20 +728,25 @@ static int sumIvCfg(void);static void drawSumIV(u32*img,int eye=0){int cfg=sumIv
  char a[64],b[64];snprintf(a,sizeof a,"IV %d/%d/%d/%d/%d/%d",P3DS_SumIV[0],P3DS_SumIV[1],P3DS_SumIV[2],P3DS_SumIV[3],P3DS_SumIV[4],P3DS_SumIV[5]);
  snprintf(b,sizeof b,"EV %d/%d/%d/%d/%d/%d",P3DS_SumEV[0],P3DS_SumEV[1],P3DS_SumEV[2],P3DS_SumEV[3],P3DS_SumEV[4],P3DS_SumEV[5]);
  P3DS_GameBoxDraw(img,256,256,192,16,152,216,32);P3DS_GameFontDraw(img,256,256,192,18,152,a,kMsgFg,kMsgSh,1,1);P3DS_GameFontDraw(img,256,256,192,18,168,b,kMsgFg,kMsgSh,1,1);}
-/* Christmas in Johto: on the summary screen of the recorded gift Pokemon only, the plain light panel behind the 3D Pokemon gets the event picture (tools/xmas_art/make_summary.py)
+/* Seasonal events: on the summary screen of the recorded gift Pokemon only, the plain light panel behind the 3D Pokemon gets the event picture (tools/xmas_art/make_summary.py)
    and a small tree badge. Only pixels that are exactly the panel's own colour are replaced, so the name, level, item, ball, shiny mark, every text and the 3D Pokemon stay
    in front. Port-side only: nothing is written to the Pokemon. */
+#include "xmas.h"
 #include "ss3ds_xmas_sum.h"
-extern "C" volatile int P3DS_SumGift;
+#define SS3DS_VAL_SUM
+#include "ss3ds_val_art.h"
+#undef SS3DS_VAL_SUM
+extern "C" volatile int P3DS_SumGift; /* 0 = not a gift, else 1 + the event it came from (EV_* in xmas.h) */
+static const struct{const uint16_t*pal;const uint8_t*rle;const uint16_t*badge;}kEvSum[EV_COUNT]={{kXsPal,kXsRle,kXbPix},{kVsPal,kVsRle,kVbPix}};
 static u32 xsConv(u16 c){unsigned r=c&31,g=(c>>5)&31,b=(c>>10)&31;return 0xFF000000u|((b<<3|b>>2)<<16)|((g<<3|g>>2)<<8)|(r<<3|r>>2);}
-static void drawSumXmas(u32*img,int eye=0){(void)eye;if(!img||!P3DS_SumOpen||!P3DS_SumGift)return;
+static void drawSumXmas(u32*img,int eye=0){(void)eye;const int gev=P3DS_SumGift-1;if(!img||!P3DS_SumOpen||gev<0||gev>=EV_COUNT)return;const auto&art=kEvSum[gev];
  const int xx=184,yy=48,bx=236,by=50;
  const u32 panel=img[(yy+kXsH/2)*256+xx+2]; /* the panel's own colour, taken from the screen */
  static int lg;if(!lg){lg=1;PSPNativeMemLog("[XMAS] summary panel colour %08x",(unsigned)panel);}
- u32 pal[kXsColours];for(int i=0;i<kXsColours;i++)pal[i]=xsConv(kXsPal[i]);
- const uint8_t*r=kXsRle;
+ u32 pal[kXsColours];for(int i=0;i<kXsColours;i++)pal[i]=xsConv(art.pal[i]);
+ const uint8_t*r=art.rle;
  for(int y=0;y<kXsH;y++){int x=0;while(*r){int n=*r++,c=*r++;for(int k=0;k<n;k++,x++){int X=xx+x,Y=yy+y;if(X<0||X>=256||Y<0||Y>=192)continue;if(img[Y*256+X]==panel)img[Y*256+X]=pal[c];}}r++;}
- for(int y=0;y<kXbH;y++)for(int x=0;x<kXbW;x++){u16 c=kXbPix[y*kXbW+x];if(c&0x8000)continue;int X=bx+x,Y=by+y;if(X<0||X>=256||Y<0||Y>=192)continue;img[Y*256+X]=xsConv(c);}} /* the badge sits on the picture, which is already drawn */
+ for(int y=0;y<kXbH;y++)for(int x=0;x<kXbW;x++){u16 c=art.badge[y*kXbW+x];if(c&0x8000)continue;int X=bx+x,Y=by+y;if(X<0||X>=256||Y<0||Y>=192)continue;img[Y*256+X]=xsConv(c);}} /* the badge sits on the picture, which is already drawn */
 extern "C" volatile int P3DS_PromptOpen,P3DS_PromptSel;extern "C" char P3DS_PromptText[64];
 static void drawPrompt(u32*img){if(P3DS_PromptOpen!=1||!P3DS_GameBoxReady())return;topTouch(); /* run 64 repel_prompt box */
  P3DS_GameBoxDraw(img,256,256,192,16,152,216,32);P3DS_GameFontDraw(img,256,256,192,18,152,P3DS_PromptText,kMsgFg,kMsgSh,1,1);
@@ -1786,7 +1791,7 @@ static const MItem mItems[]={
  {"BOTTOM SIZE","bottom_1x",2,{"FULL","1:1"}},
  {"TOWN SHOWERS","long_showers",2,{"SHORT","LONG"}},
  /* 2026-12-25 Christmas in Johto 2026 (hooks 0348/0349, xmas_bridge.c): the Goldenrod gift attendant, ornaments and the Pokegear tree. Default ON; date-gated (Dec 24 - Jan 1) for new gifts. Appended last: every MENU_N-k above moved up by one. */
- {"CHRISTMAS","xmas",2,{"OFF","ON"}},
+ {"EVENTS","xmas",2,{"OFF","ON"}},
 };
 #define MENU_N ((int)(sizeof mItems/sizeof mItems[0]))
 extern "C" {int P3DS_B2Cfg(void);void P3DS_B2SetCfg(int);}
@@ -2234,7 +2239,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {22,"Fast text","Speeds up text boxes: 2X, 4X, or instant. Never skips a prompt."},
      {69,"Hold B skips text","Holding B prints text instantly and moves on. Never picks a choice."},
      {70,"Auto-advance text","Text boxes move on by themselves after a moment."},
-     {kXmasItem,"Christmas","Christmas in Johto 2026: the gift attendant in Goldenrod, hidden ornaments and the tree in the Pokegear. OFF hides all of it; your progress is kept."},
+     {kXmasItem,"Seasonal events","Christmas, Valentine's and later ones, by the date: a gift in Goldenrod, a hunt and a page on the map panel. OFF hides all of it; your progress is kept."},
      {kTasksItem,"Daily tasks","Daily and weekly goals pay bag items. ON saves steps in the background. TEST gives tiny goals. SYNC writes every step and can cause stutter."},
      {kTownLifeItem,"Town life","Poke Marts close 10 PM to 4 AM, your partner reacts to weather and places and finds items, festival days bring guests and fireworks. Pick one part or ALL."},
      {kWildMixItem,"Wild mix","Hoenn and Sinnoh Pokemon join the wild in grass, caves and water, picked to fit each place. A few rare ones come after the Hall of Fame. Never the Safari Zone or Bug Contest. Default OFF."}}},

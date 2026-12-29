@@ -3,6 +3,10 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Seasonal events (2026-12-29, patch 0361, unbuilt)
+
+The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it. Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
+
 ## Green main menu and crash on Continue (2026-12-17)
 
 Run 1119 (`7dcadd9`) placed `oamCache_` at 0x027ffdf4. The DS address translator in `mi_hwaddr.c` redirected its reservation table and sprite clears into the 1 KiB DS system window. The sprite clear at offset 0x2f4 spilled into palette RAM. The menu went green and the uninitialized sprite manager caused an invalid DMA fill on entering the field. `soulsilver3ds/full/mkld_ss.py` now keeps native BSS out of 0x027ffc00 through 0x027fffff, deferring two SDK loader objects until after the gap. A link assertion catches future growth. If it fires, move more BSS above the window. No settings or save changes.

@@ -1,0 +1,351 @@
+From f594d2ec0582ac738ea45ecb454d50fcac7aaca4 Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Tue, 29 Dec 2026 22:46:49 +0000
+Subject: [PATCH] ss3ds: hooks 0348 v11 and 0349 v20 read the seasonal event
+ table
+
+Gifts, texts, the bonus Ball, the hunt's places and the milestone items come from the
+port (platform/event_defs.h), so a new event needs no new game patch.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0348_xmas.py     | 86 +++++++++++++-------------
+ scripts/ss3ds_hooks.d/0349_xmas_orn.py | 55 ++++++++--------
+ 2 files changed, 73 insertions(+), 68 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
+index 253b981..70182b0 100755
+--- a/scripts/ss3ds_hooks.d/0348_xmas.py
++++ b/scripts/ss3ds_hooks.d/0348_xmas.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""ss3ds 0348: Christmas in Johto 2026, the game-thread half (src/field/field_control.c + src/field_system.c). Idempotent ('SS3DS 0348').
++"""ss3ds 0348: seasonal events (first: Christmas in Johto 2026), the game-thread half (src/field/field_control.c + src/field_system.c). Idempotent ('SS3DS 0348').
+ 
+ What it does (all decisions, the journal and the sidecar live in the port: platform/xmas.c + xmas_bridge.c):
+   * every frame (SS3DS_XmasStep, from the same field tick as hook 0293): binds the port's event state to this save (a hash of the trainer
+@@ -12,9 +12,10 @@ What it does (all decisions, the journal and the sidecar live in the port: platf
+     level 1 in Goldenrod, then raised to its level with the TM / level-up moves the stock game would have taught (see docs/CHRISTMAS.md
+     and tools/xmas_legal.py). The held item is set directly. The PID is searched so that the NATURE, ABILITY slot and (Eevee) SHININESS
+     come out of the real TID/SID the way a natural Gen IV PID does; no flag is forged, no ribbon, no fateful encounter, no event OT.
+-  * order: room check (party/box slot + Bag room for the Friend Ball) -> P3DS_XmasBegin (journal on the SD card) -> Party_AddMon or the
+-    first free box slot -> Bag_AddItem(Friend Ball) -> P3DS_XmasGranted. The port marks it COMMITTED only after a later native save.
+-Never writes anything else into the save."""
++  * order: room check (party/box slot + Bag room for the bonus Ball) -> P3DS_XmasBegin (journal on the SD card) -> Party_AddMon or the
++    first free box slot -> Bag_AddItem(bonus Ball) -> P3DS_XmasGranted. The port marks it COMMITTED only after a later native save.
++Never writes anything else into the save.
++What the event is (dates, gifts, held items, bonus Ball, every text) is the port's table platform/event_defs.h; this file only plays it. docs/EVENTS.md."""
+ import sys
+ 
+ def sub1(s, old, new):
+@@ -28,10 +29,10 @@ import re
+ HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
+ # an ornament block (hook 0349) that sits before this block would use its statics before they exist: drop it, 0349 puts it back after the END marker
+ oi, bi = s.find('/* SS3DS-XMAS-ORN-BEGIN'), s.find('/* SS3DS-XMAS-BEGIN')
+-if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v10 ' not in s):
++if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v11 ' not in s):
+     s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
+     open(p, 'w').write(s)
+-if 'SS3DS-XMAS-BEGIN v10 ' in s:
++if 'SS3DS-XMAS-BEGIN v11 ' in s:
+     sys.exit(0)
+ s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
+ if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
+@@ -91,12 +92,27 @@ typedef struct SS3DSXmasGift {
+     u16 moves[4];    /* final set: egg moves, then TM / level-up moves taught after hatching */
+ } SS3DSXmasGift;
+ 
+-/* Verified against the ROM (tools/xmas_legal.py) and PKHeX (tools/xmas_pkhex). Stantler's Sucker Punch is an HGSS move tutor move. */
+-static const SS3DSXmasGift kXmasGift[3] = {
+-    { SPECIES_DELIBIRD, 36, NATURE_JOLLY, 0, 0, ITEM_MASTER_BALL, { MOVE_FAKE_OUT, MOVE_ICE_PUNCH, MOVE_ICE_SHARD }, { MOVE_FAKE_OUT, MOVE_ICE_PUNCH, MOVE_ICE_SHARD, MOVE_AERIAL_ACE } },
+-    { SPECIES_STANTLER, 36, NATURE_ADAMANT, 0, 0, ITEM_LUCKY_EGG, { MOVE_MEGAHORN, MOVE_NONE, MOVE_NONE }, { MOVE_MEGAHORN, MOVE_RETURN, MOVE_EARTHQUAKE, MOVE_SUCKER_PUNCH } },
+-    { SPECIES_EEVEE, 36, NATURE_TIMID, 1, 1, ITEM_EVERSTONE, { MOVE_WISH, MOVE_YAWN, MOVE_NONE }, { MOVE_WISH, MOVE_YAWN, MOVE_BATON_PASS, MOVE_RETURN } },
+-};
++/* The three gifts and every line of text come from the port's event table (platform/event_defs.h): a new event changes nothing here. */
++extern int P3DS_EvGift(int choice, unsigned short *out);
++extern const char *P3DS_EvText(int id);
++extern int P3DS_EvBonusItem(void);
++/* the same list as in platform/xmas.h; from XEVT_PICK on three lines each, one per gift */
++enum { XEVT_GREET, XEVT_BYE, XEVT_DONE, XEVT_PROGRESS, XEVT_FOUND, XEVT_PICK, XEVT_REVEAL = XEVT_PICK + 3, XEVT_REVEALB = XEVT_REVEAL + 3, XEVT_MOVES = XEVT_REVEALB + 3 };
++
++static BOOL SS3DS_XmasGift(int choice, SS3DSXmasGift *g) {
++    unsigned short v[13];
++    int i;
++    if (!P3DS_EvGift(choice, v)) return FALSE;
++    g->species = v[0];
++    g->level = (u8)v[1];
++    g->nature = (u8)v[2];
++    g->abilitySlot = (u8)v[3];
++    g->shiny = (u8)v[4];
++    g->item = v[5];
++    for (i = 0; i < 3; i++) g->eggMoves[i] = v[6 + i];
++    for (i = 0; i < 4; i++) g->moves[i] = v[9 + i];
++    return TRUE;
++}
+ 
+ static u32 SS3DS_XmasPid(u32 otId, const SS3DSXmasGift *g) {
+     u32 i, pid;
+@@ -169,12 +185,12 @@ static BOOL SS3DS_XmasGrant(FieldSystem *fs, int choice) {
+     SaveData *save = fs->saveData;
+     PlayerProfile *profile = Save_PlayerData_GetProfile(save);
+     Bag *bag = Save_Bag_Get(save);
+-    const SS3DSXmasGift *g = &kXmasGift[choice - 1];
++    SS3DSXmasGift gift, *g = &gift;
+     u32 otId = PlayerProfile_GetTrainerID(profile);
+     u32 pid = P3DS_XmasGiftPid();
+     Pokemon *mon;
+-    if (choice < 1 || choice > 3) return FALSE;
+-    if (!SS3DS_XmasHasRoom(save) || !Bag_HasSpaceForItem(bag, ITEM_FRIEND_BALL, 1, HEAP_ID_FIELD1)) return FALSE;
++    if (!SS3DS_XmasGift(choice, g)) return FALSE;
++    if (!SS3DS_XmasHasRoom(save) || !Bag_HasSpaceForItem(bag, (u16)P3DS_EvBonusItem(), 1, HEAP_ID_FIELD1)) return FALSE;
+     if (pid == 0 || P3DS_XmasChoice() != choice) {
+         pid = SS3DS_XmasPid(otId, g);
+         if (pid == 0) return FALSE;
+@@ -187,7 +203,7 @@ static BOOL SS3DS_XmasGrant(FieldSystem *fs, int choice) {
+     }
+     UpdatePokedexWithReceivedSpecies(save, mon);
+     Heap_Free(mon);
+-    Bag_AddItem(bag, ITEM_FRIEND_BALL, 1, HEAP_ID_FIELD1);
++    Bag_AddItem(bag, (u16)P3DS_EvBonusItem(), 1, HEAP_ID_FIELD1);
+     P3DS_XmasGranted();
+     return TRUE;
+ }
+@@ -223,22 +239,6 @@ typedef struct SS3DSXmasTalk {
+ 
+ enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEALB, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_END };
+ 
+-static const char *const kXmasPick[4] = { "Collector's Gift", "Trainer's Gift", "Companion's Gift", "Not yet" };
+-static const char *const kXmasReveal[3] = {
+-    "The Collector's Gift!\nDelibird, holding a Master Ball.",
+-    "The Trainer's Gift!\nStantler, holding a Lucky Egg.",
+-    "The Companion's Gift!\nA shiny Eevee, holding an Everstone.",
+-};
+-static const char *const kXmasRevealB[3] = {
+-    "Level 36, Jolly nature,\nability Vital Spirit.",
+-    "Level 36, Adamant nature,\nability Intimidate.",
+-    "Level 36, Timid nature,\nability Adaptability.",
+-};
+-static const char *const kXmasReveal2[3] = {
+-    "It knows Fake Out, Ice Punch,\nIce Shard and Aerial Ace.",
+-    "It knows Megahorn, Return,\nEarthquake and Sucker Punch.",
+-    "It knows Wish, Yawn,\nBaton Pass and Return.",
+-};
+ static const WindowTemplate sXmasYesNoWin = { .bgId = 3, .left = 25, .top = 13, .width = 6, .height = 4, .palette = 13, .baseTile = 0x021F };
+ static char sXmasPickBuf[96];
+ extern int P3DS_XmasEnrolled(void);
+@@ -312,10 +312,10 @@ static void SS3DS_XmasPause(FieldSystem *fs, SS3DSXmasTalk *e) {
+ /* The picture window the stock scripts show for a gift Pokemon (ScrCmd_547), above the text box. The Pokemon here is a throwaway: it is only drawn, never
+    given. Its PID is made up so that it is shiny exactly when the gift is (Gen IV: TID ^ SID ^ PID halves < 8); the real one is searched on the final Yes. */
+ static void SS3DS_XmasPicShow(FieldSystem *fs, SS3DSXmasTalk *e) {
+-    const SS3DSXmasGift *g = &kXmasGift[e->choice - 1];
++    SS3DSXmasGift gift, *g = &gift;
+     u32 ot, lo = 0x1234, hi;
+     Pokemon *mon;
+-    if (e->pic != NULL) return;
++    if (e->pic != NULL || !SS3DS_XmasGift(e->choice, g)) return;
+     ot = PlayerProfile_GetTrainerID(Save_PlayerData_GetProfile(fs->saveData));
+     hi = (lo ^ (ot & 0xFFFF) ^ (ot >> 16)) & 0xFFFF;
+     if (!g->shiny) hi ^= 0x8000;
+@@ -372,7 +372,7 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+         t.items = ListMenuItems_New(4, HEAP_ID_FIELD1);
+         for (i = 0; i < 4; i++) {
+             str = String_New(40, HEAP_ID_FIELD1);
+-            SS3DS_XmasAddAscii(str, kXmasPick[i]);
++            SS3DS_XmasAddAscii(str, i == 3 ? "Not yet" : P3DS_EvText(XEVT_PICK + i));
+             ListMenuItems_AddItem(t.items, str, i == 3 ? LIST_CANCEL : i);
+             String_Delete(str);
+         }
+@@ -405,19 +405,19 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+             e->choice = r + 1;
+             e->state = XT_REVEAL;
+         } else {
+-            SS3DS_XmasSay(e, "Come back any time before the\nholidays are over!", XT_END); /* nothing is journaled or granted */
++            SS3DS_XmasSay(e, P3DS_EvText(XEVT_BYE), XT_END); /* nothing is journaled or granted */
+         }
+         break;
+     }
+     case XT_REVEAL:
+         SS3DS_XmasPicShow(fs, e);
+-        SS3DS_XmasSay(e, kXmasReveal[e->choice - 1], XT_REVEALB);
++        SS3DS_XmasSay(e, P3DS_EvText(XEVT_REVEAL + e->choice - 1), XT_REVEALB);
+         break;
+     case XT_REVEALB:
+-        SS3DS_XmasSay(e, kXmasRevealB[e->choice - 1], XT_REVEAL2);
++        SS3DS_XmasSay(e, P3DS_EvText(XEVT_REVEALB + e->choice - 1), XT_REVEAL2);
+         break;
+     case XT_REVEAL2:
+-        SS3DS_XmasSay(e, kXmasReveal2[e->choice - 1], XT_CONFIRM_OPEN);
++        SS3DS_XmasSay(e, P3DS_EvText(XEVT_MOVES + e->choice - 1), XT_CONFIRM_OPEN);
+         break;
+     case XT_CONFIRM_OPEN:
+         SS3DS_XmasPause(fs, e);
+@@ -445,7 +445,7 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+         unsigned n = SS3DS_XmasOrnTotal ? (unsigned)SS3DS_XmasOrnTotal() : 0, c = n ? P3DS_XmasCount(n) : 0;
+         int i = 0, j;
+         char num[12];
+-        const char *a = "Happy holidays again!\nOrnaments found: ";
++        const char *a = P3DS_EvText(XEVT_PROGRESS);
+         for (j = 0; a[j]; j++) sXmasPickBuf[i++] = a[j];
+         SS3DS_XmasNum(num, c);
+         for (j = 0; num[j]; j++) sXmasPickBuf[i++] = num[j];
+@@ -459,7 +459,7 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+     case XT_GRANT:
+         if (SS3DS_XmasGrant(fs, e->choice)) {
+             PlayFanfare(SEQ_ME_ITEM);
+-            SS3DS_XmasSay(e, "A little holiday magic for you!\nI added a Friend Ball. Save to keep it.", XT_END);
++            SS3DS_XmasSay(e, P3DS_EvText(XEVT_DONE), XT_END);
+         } else {
+             SS3DS_XmasSay(e, "Make room in your party or Boxes,\nand in your Bag, then come back.", XT_END);
+         }
+@@ -487,7 +487,7 @@ static void SS3DS_XmasStartTalk(FieldSystem *fs, int kind) {
+         e->choice = P3DS_XmasChoice();
+         SS3DS_XmasSay(e, "Your gift is still waiting for you.\nHere it is again!", XT_GRANT);
+     } else {
+-        SS3DS_XmasSay(e, "Happy holidays, Trainer!\nI have three gifts for Johto's trainers.", XT_CHOOSE_OPEN);
++        SS3DS_XmasSay(e, P3DS_EvText(XEVT_GREET), XT_CHOOSE_OPEN);
+     }
+     FieldSystem_CreateTask(fs, Task_SS3DS_XmasTalk, e);
+ }
+@@ -585,7 +585,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+ 
+ '''
+ 
+-BEGIN = '/* SS3DS-XMAS-BEGIN v10 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v11 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
+ END = '/* SS3DS-XMAS-END */\n'
+ s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
+          BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+index d3371b0..1f32e11 100755
+--- a/scripts/ss3ds_hooks.d/0349_xmas_orn.py
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+@@ -1,11 +1,12 @@
+ #!/usr/bin/env python3
+-"""ss3ds 0349: Christmas in Johto 2026 ornament hunt, game-thread half (src/field/field_control.c, after hook 0348). Idempotent via a replaceable block.
++"""ss3ds 0349: the hunt of the seasonal events (first: the Christmas in Johto 2026 ornaments), game-thread half (src/field/field_control.c, after hook 0348). Idempotent via a replaceable block.
+ 
+ One visible ornament per canonical route and town of Johto and Kanto (68 active of 72 ids, generated from the real map headers and zone event data by
+ tools/xmas_manifest.py: the table is 0349_xmas_orn.inc). Only for a save that claimed its gift (enrolled). On entering a map that has an
+ uncollected ornament, a temporary native object (id 0xF2, hidden; hook 0351 draws the ornament there) is put on the free walkable tile
+ nearest the seed tile; A on it plays a message, sets the ornament's bit in the port sidecar (durable BEFORE the object goes away) and
+-removes it. Milestone items (PP Max at 25%, Rare Candy x5 at 75%) are handed over with Bag_AddItem and become PAID only after a later native save.
++removes it. Milestone items (Christmas: PP Max at 25%, Rare Candy x5 at 75%) are handed over with Bag_AddItem and become PAID only after a later native save.
++Which places are used, the texts and the milestone items come from the port's event table (platform/event_defs.h).
+ No markers, no hints. Never touches the save except the Bag."""
+ import sys, re, os
+ 
+@@ -18,7 +19,7 @@ here = os.path.dirname(os.path.abspath(__file__))
+ inc = open(os.path.join(here, '0349_xmas_orn.inc')).read()
+ p = 'src/field/field_control.c'
+ s = open(p).read()
+-if 'SS3DS-XMAS-ORN-BEGIN v19 ' in s:
++if 'SS3DS-XMAS-ORN-BEGIN v20 ' in s:
+     sys.exit(0)
+ if 'SS3DS-XMAS-BEGIN' not in s:
+     sys.exit('0349_xmas_orn: hook 0348 is not in field_control.c (skipped)')
+@@ -31,12 +32,18 @@ extern int P3DS_XmasEnrolled(void);
+ extern int P3DS_XmasCollected(unsigned id);
+ extern int P3DS_XmasCollect(unsigned id, unsigned n);
+ extern unsigned P3DS_XmasCount(unsigned n);
+-extern int P3DS_XmasRewardPending(int *kind);
+-extern void P3DS_XmasRewardGranted(int kind);
++extern int P3DS_XmasRewardPending(int *ms);
++extern void P3DS_XmasRewardGranted(int ms);
++extern int P3DS_EvInHunt(unsigned id);
++extern int P3DS_EvReward(int ms, int *item, int *qty, const char **msg);
+ ''' + inc + r'''
+-int SS3DS_XmasOrnTotal(void) { return SS3DS_XMAS_N; }   /* active ids only */
+ int SS3DS_XmasOrnSlots(void) { return SS3DS_XMAS_SLOTS; } /* size of the fixed id list (ids never change; retired maps keep theirs) */
+-int SS3DS_XmasOrnActive(unsigned id) { return id < SS3DS_XMAS_SLOTS && kXmasOrn[id].active; }
++int SS3DS_XmasOrnActive(unsigned id) { return id < SS3DS_XMAS_SLOTS && kXmasOrn[id].active && P3DS_EvInHunt(id); } /* a usable place that this event uses */
++int SS3DS_XmasOrnTotal(void) { /* active ids only: SS3DS_XMAS_N when the event uses them all */
++    int i, n = 0;
++    for (i = 0; i < SS3DS_XMAS_SLOTS; i++) n += SS3DS_XmasOrnActive((unsigned)i);
++    return n;
++}
+ static int sXmasOrnIdx = -1;        /* manifest index of the ornament standing on this map, -1 none */
+ static u32 sXmasOrnMap;
+ static int sXmasOrnWait, sXmasRewardWait;
+@@ -166,19 +173,16 @@ static void SS3DS_XmasUtoa(char *d, unsigned v) {
+ 
+ /* a milestone item, if one is earned and the Bag has room; fills sXmasOrnMsg[1] */
+ static void SS3DS_XmasReward(FieldSystem *fs) {
+-    int kind;
++    int ms, item, qty, i;
++    const char *m;
+     Bag *bag = Save_Bag_Get(fs->saveData);
+     sXmasOrnMsg[1][0] = 0;
+-    if (!P3DS_XmasRewardPending(&kind)) return;
+-    if (kind == 0 && Bag_HasSpaceForItem(bag, ITEM_PP_MAX, 1, HEAP_ID_FIELD1)) {
+-        Bag_AddItem(bag, ITEM_PP_MAX, 1, HEAP_ID_FIELD1);
+-        P3DS_XmasRewardGranted(0);
+-        { const char *m = "A quarter of the ornaments!\nYou got a PP Max."; int i; for (i = 0; m[i]; i++) sXmasOrnMsg[1][i] = m[i]; sXmasOrnMsg[1][i] = 0; }
+-    } else if (kind == 1 && Bag_HasSpaceForItem(bag, ITEM_RARE_CANDY, 5, HEAP_ID_FIELD1)) {
+-        Bag_AddItem(bag, ITEM_RARE_CANDY, 5, HEAP_ID_FIELD1);
+-        P3DS_XmasRewardGranted(1);
+-        { const char *m = "Three quarters of them!\nYou got 5 Rare Candy."; int i; for (i = 0; m[i]; i++) sXmasOrnMsg[1][i] = m[i]; sXmasOrnMsg[1][i] = 0; }
+-    }
++    if (!P3DS_XmasRewardPending(&ms) || !P3DS_EvReward(ms, &item, &qty, &m)) return;
++    if (!Bag_HasSpaceForItem(bag, (u16)item, (u16)qty, HEAP_ID_FIELD1)) return;
++    Bag_AddItem(bag, (u16)item, (u16)qty, HEAP_ID_FIELD1);
++    P3DS_XmasRewardGranted(ms);
++    for (i = 0; m[i] && i < (int)sizeof(sXmasOrnMsg[1]) - 1; i++) sXmasOrnMsg[1][i] = m[i];
++    sXmasOrnMsg[1][i] = 0;
+ }
+ 
+ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+@@ -201,7 +205,7 @@ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+         sXmasOrnIdx = -1;
+         sXmasOrnMap = (u32)fs->location->mapId;
+         for (i = 0; i < SS3DS_XMAS_SLOTS; i++) {
+-            if (kXmasOrn[i].active && kXmasOrn[i].map == fs->location->mapId && !P3DS_XmasCollected((unsigned)i)) { sXmasOrnIdx = i; break; }
++            if (SS3DS_XmasOrnActive((unsigned)i) && kXmasOrn[i].map == fs->location->mapId && !P3DS_XmasCollected((unsigned)i)) { sXmasOrnIdx = i; break; }
+         }
+         sXmasOrnWait = 0;
+         if (sXmasOrnIdx < 0) sXmasOrnIdx = -2; /* nothing on this map: stop looking until the map changes */
+@@ -238,7 +242,7 @@ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+     LocalMapObject *o;
+     int px, pz, dir;
+-    unsigned n;
++    unsigned n, total;
+     if (!(newKeys & PAD_BUTTON_A) || fs == NULL || fs->mapObjectManager == NULL || sXmasBusy || sXmasOrnIdx < 0 || !SS3DS_XmasSafe(fs)) return FALSE;
+     o = SS3DS_XmasOrnObj(fs);
+     if (o == NULL) return FALSE;
+@@ -248,11 +252,12 @@ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+     px += dir == 3 ? 1 : dir == 2 ? -1 : 0;
+     pz += dir == 1 ? 1 : dir == 0 ? -1 : 0;
+     if (px != (int)MapObject_GetXCoord(o) || pz != (int)MapObject_GetZCoord(o)) return FALSE;
+-    if (!P3DS_XmasCollect((unsigned)sXmasOrnIdx, SS3DS_XMAS_N)) return FALSE; /* the bit is durable before the object goes */
++    total = (unsigned)SS3DS_XmasOrnTotal();
++    if (!P3DS_XmasCollect((unsigned)sXmasOrnIdx, total)) return FALSE; /* the bit is durable before the object goes */
+     MapObject_Remove(o);
+-    n = P3DS_XmasCount(SS3DS_XMAS_N);
++    n = P3DS_XmasCount(total);
+     {
+-        const char *a = "You found a Christmas ornament!\n";
++        const char *a = P3DS_EvText(XEVT_FOUND);
+         int i = 0, j;
+         char num[12];
+         for (j = 0; a[j]; j++) sXmasOrnMsg[0][i++] = a[j];
+@@ -261,7 +266,7 @@ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+         sXmasOrnMsg[0][i++] = ' ';
+         sXmasOrnMsg[0][i++] = '/';
+         sXmasOrnMsg[0][i++] = ' ';
+-        SS3DS_XmasUtoa(num, SS3DS_XMAS_N);
++        SS3DS_XmasUtoa(num, total);
+         for (j = 0; num[j]; j++) sXmasOrnMsg[0][i++] = num[j];
+         sXmasOrnMsg[0][i] = 0;
+     }
+@@ -272,7 +277,7 @@ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+     return TRUE;
+ }
+ '''
+-s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v19 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
++s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v20 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
+ if 'SS3DS 0349' not in s:
+     s = sub1(s, 'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\n',
+              'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\nBOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0349 */\n')
+-- 
+2.43.0
+

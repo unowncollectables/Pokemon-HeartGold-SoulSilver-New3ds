@@ -1,11 +1,15 @@
-/* Christmas in Johto 2026: the tree page of the JOHTO map panel, opened by a small tree chip next to the achievements folder (no new tab:
+/* Seasonal events: the event page of the JOHTO map panel (Christmas: the tree), opened by a small chip next to the achievements folder (no new tab:
    seven tabs would lose their labels). Included by ss3ds_pgmap.h.
    Shows how many ornaments were found, the next reward and the outfits; the tree fills up with the count. It never says WHERE an
    ornament is. Read-only (P3DS_XmasViewGet copies the state), drawn only when the panel is redrawn: nothing here runs per frame
-   except the cheap compare in xtFrame. Picture: ss3ds_xmas_art.h, made by tools/xmas_art/make_tree.py. */
+   except the cheap compare in xtFrame. Title, card names and rewards come from the event table (event_defs.h); the picture, the sky and the
+   chip are per event: kXtLook. Pictures: ss3ds_xmas_art.h (make_tree.py), ss3ds_val_art.h (make_valentine.py). */
 #pragma once
 #include "xmas.h"
 #include "ss3ds_xmas_art.h"
+#define SS3DS_VAL_PAGE
+#include "ss3ds_val_art.h"
+#undef SS3DS_VAL_PAGE
 
 static XmasView gXt;
 static bool gXtTap; /* an outfit was tapped since the page opened: the title says when it shows (the avatar model is only read on a map load) */
@@ -15,15 +19,16 @@ static bool gXtOn;
 static void xtFrame(SPg &p) {
   static bool logged; XmasView v; const bool on = P3DS_XmasViewGet(&v) != 0;
   if (on != gXtOn || (on && memcmp(&v, &gXt, sizeof v))) { gXtOn = on; gXt = v; if (!on) p.xtOpen = false; BLINV; }
-  if (on && !logged) { logged = true; PSPNativeMemLog("[XMAS] tree chip on: %u of %u ornaments", v.count, v.total); } }
+  if (on && !logged) { logged = true; PSPNativeMemLog("[XMAS] event chip on: %u of %u found", v.count, v.total); } }
 
-/* the chip beside the achievements folder: same 16x12 button, a small tree on it. Call after pgDots (it sets the folder's place). */
+/* the chip beside the achievements folder: same 16x12 button, a small picture on it. Call after pgDots (it sets the folder's place). */
 static void xtChip(uint32_t *b, SPg &p) {
-  static const char *const g[9] = { "....y....", "...ggg...", "..gwggg..", "...ggG...", "..gggrG..", ".gwggggG.", "..ggwgG..", ".rggggGG.", "....t...." };
+  static const char *const heart[9] = { ".........", ".rr...rr.", "rwrr.rrrr", "rwrrrrrrR", "rrrrrrrrR", ".rrrrrrR.", "..rrrrR..", "...rrR...", "....R...." };
+  static const char *const tree[9] = { "....y....", "...ggg...", "..gwggg..", "...ggG...", "..gggrG..", ".gwggggG.", "..ggwgG..", ".rggggGG.", "....t...." };
   p.xtX1 = p.achX0 - 4; p.xtX0 = p.xtX1 - 16; p.xtY0 = p.achY0; p.xtY1 = p.achY1;
-  pgChip(b, p.xtX0, p.xtY0, p.xtX1, p.xtY1, p.xtOpen);
+  pgChip(b, p.xtX0, p.xtY0, p.xtX1, p.xtY1, p.xtOpen); const char *const *g = gXt.ev == EV_VALENTINE ? heart : tree;
   for (int y = 0; y < 9; y++) for (int x = 0; x < 9; x++) { const char c = g[y][x]; if (c != '.')
-    suiPx(b, p.xtX0 + 3 + x, p.xtY0 + 1 + y, c == 'g' ? (p.xtOpen ? SUI_RGB(214, 255, 226) : SUI_RGB(28, 128, 68)) : c == 'G' ? (p.xtOpen ? SUI_RGB(150, 226, 178) : SUI_RGB(14, 84, 52)) : c == 'w' ? SUI_RGB(255, 236, 140) : c == 'r' ? SUI_RGB(226, 48, 40) : c == 'y' ? SUI_RGB(240, 180, 30) : SUI_RGB(120, 74, 40)); } }
+    suiPx(b, p.xtX0 + 3 + x, p.xtY0 + 1 + y, c == 'g' ? (p.xtOpen ? SUI_RGB(214, 255, 226) : SUI_RGB(28, 128, 68)) : c == 'G' ? (p.xtOpen ? SUI_RGB(150, 226, 178) : SUI_RGB(14, 84, 52)) : c == 'w' ? SUI_RGB(255, 236, 140) : c == 'r' ? SUI_RGB(226, 48, 40) : c == 'R' ? SUI_RGB(160, 24, 52) : c == 'y' ? SUI_RGB(240, 180, 30) : SUI_RGB(120, 74, 40)); } }
 
 /* baubles on the tree for c of n: at least one for the first ornament, the last slot only for the whole set */
 static int xtSlots(unsigned c, unsigned n) {
@@ -63,6 +68,34 @@ static void xtTree(uint32_t *b, int ox, int oy, const XmasView &v) {
   xtStar(b, ox + kXtStarX, oy + kXtStarY, full);
   if (v.earned & 4) { xtPresent(b, ox + 6, oy + kXtH, 18, 14, SUI_RGB(92, 160, 222), SUI_RGB(52, 104, 176), SUI_RGB(255, 246, 226)); xtPresent(b, ox + 64, oy + kXtH, 20, 11, SUI_RGB(236, 226, 206), SUI_RGB(200, 182, 160), SUI_RGB(206, 44, 52)); } }
 
+/* Valentine's: the rose wreath. A found heart fills its place; lights at a quarter, the ribbon at half, a box of chocolates at three quarters, the big heart in the middle for all */
+static void xvHeart(uint32_t *b, int cx, int cy, int col) {
+  static const uint32_t pal[3][4] = { { SUI_RGB(88, 8, 32), SUI_RGB(168, 24, 48), SUI_RGB(236, 56, 80), SUI_RGB(255, 200, 204) }, { SUI_RGB(112, 28, 72), SUI_RGB(216, 88, 144), SUI_RGB(255, 148, 192), SUI_RGB(255, 236, 244) }, { SUI_RGB(92, 54, 12), SUI_RGB(200, 136, 32), SUI_RGB(248, 200, 72), SUI_RGB(255, 248, 196) } };
+  static const char *const g[8] = { ".00...00.", "0220.0220", "023222210", "022222210", ".0222210.", "..02210..", "...010...", "....0...." };
+  for (int y = 0; y < 8; y++) for (int x = 0; x < 9; x++) if (g[y][x] != '.') suiPx(b, cx - 4 + x, cy - 4 + y, pal[col][g[y][x] - '0']); }
+static void xvBig(uint32_t *b, int cx, int cy, int r) { /* the finished wreath: one large heart with a bright edge */
+  for (int y = -r; y <= r; y++) for (int x = -r; x <= r; x++) {
+    auto in = [&](int X, int Y) { const float u = X * 1.16f / r, v = -Y * 1.16f / r, q = u * u + v * v - 1; return q * q * q - u * u * v * v * v < 0; };
+    if (!in(x, y)) continue; const bool e = !in(x - 1, y) || !in(x + 1, y) || !in(x, y - 1) || !in(x, y + 1); const int k = x + y;
+    suiPx(b, cx + x, cy + y, e ? SUI_RGB(255, 236, 160) : k < -r * 3 / 4 ? SUI_RGB(255, 168, 180) : k < r / 3 ? SUI_RGB(236, 64, 92) : SUI_RGB(184, 32, 64)); } }
+static void xvWreath(uint32_t *b, int ox, int oy, const XmasView &v) {
+  const uint8_t *r = kVtRle; const bool full = v.total && v.count >= v.total;
+  if (full) xvBig(b, ox + 43, oy + 52, 17);
+  for (int y = 0; y < kVtH; y++) { int x = 0; while (*r) { const int n = r[0], c = r[1]; r += 2; if (c) for (int k = 0; k < n; k++) suiPx(b, ox + x + k, oy + y, kVtPal[c]); x += n; } r++; }
+  if (v.earned & 1) for (int i = 0; i < kVtSlots; i++) { const auto &s = kVtSlot[i], &t = kVtSlot[(i + 1) % kVtSlots]; const int x = ox + s[0] + (t[0] - s[0]) / 4 + (i & 1 ? 1 : -1), y = oy + s[1] + (t[1] - s[1]) / 4 - 2;
+    suiPx(b, x, y, SUI_RGB(255, 255, 255)); suiPx(b, x + 1, y, SUI_RGB(255, 232, 150)); suiPx(b, x, y + 1, SUI_RGB(255, 232, 150)); suiPx(b, x + 1, y + 1, SUI_RGB(240, 186, 58)); }
+  if (v.earned & 2) for (const auto &g : kVtGar) suiPx(b, ox + g[0], oy + g[1], kVtPal[g[2]]);
+  /* a hunt of exactly kVtSlots hearts fills one place each */
+  const int n = v.total == kVtSlots ? (int)v.count : v.total ? (int)(v.count * kVtSlots / v.total) : 0;
+  for (int i = 0; i < n && i < kVtSlots; i++) xvHeart(b, ox + kVtSlot[i][0], oy + kVtSlot[i][1], kVtSlot[i][2]);
+  if (v.earned & 4) { xtPresent(b, ox + 6, oy + kVtH, 20, 12, SUI_RGB(236, 88, 116), SUI_RGB(188, 44, 80), SUI_RGB(255, 236, 170)); xtPresent(b, ox + 64, oy + kVtH, 18, 14, SUI_RGB(255, 226, 232), SUI_RGB(232, 176, 196), SUI_RGB(206, 44, 72)); } }
+
+/* what changes on the page from event to event, besides the table's texts */
+struct XtLook { uint32_t sky0, sky1, gr0, gr1, fleck0, fleck1, shadow; int w, h; void (*pic)(uint32_t *, int, int, const XmasView &); };
+static const XtLook kXtLook[EV_COUNT] = {
+  { SUI_RGB(24, 34, 78), SUI_RGB(78, 112, 164), SUI_RGB(240, 247, 255), SUI_RGB(190, 212, 236), SUI_RGB(176, 196, 232), SUI_RGB(255, 255, 255), SUI_RGB(168, 192, 226), kXtW, kXtH, xtTree },
+  { SUI_RGB(92, 44, 104), SUI_RGB(240, 150, 160), SUI_RGB(255, 226, 226), SUI_RGB(240, 184, 196), SUI_RGB(244, 172, 196), SUI_RGB(255, 226, 234), SUI_RGB(224, 158, 176), kVtW, kVtH, xvWreath } };
+
 /* a tick or an empty ring, so a reward's state does not depend on colour */
 static void xtMark(uint32_t *b, int x, int y, bool on) {
   static const char *const t[2][7] = { { "..###..", ".#...#.", "#.....#", "#.....#", "#.....#", ".#...#.", "..###.." }, { "......#", ".....##", "....##.", "#..##..", "##.#...", ".###...", "..#...." } };
@@ -70,37 +103,40 @@ static void xtMark(uint32_t *b, int x, int y, bool on) {
 
 /* the page: the same green title band, paper cards and card titles as PROGRESS and the map cards */
 static void xtPage(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y1) {
-  const XmasView &v = gXt; char t[40]; const uint32_t white = SUI_RGB(255, 255, 255);
+  const XmasView &v = gXt; const EvDef &ev = *Ev_Get(v.ev); const XtLook &k = kXtLook[v.ev]; char t[40]; const uint32_t white = SUI_RGB(255, 255, 255);
   const int top = Y0 + kPgOvBand + 1, colX = X1 - 84, ground = Y1 - 17;
-  for (int y = top; y < Y1; y++) suiFill(b, X0, y, X1, y + 1, y < ground ? suiMix(SUI_RGB(24, 34, 78), SUI_RGB(78, 112, 164), y - top, ground - top) : suiMix(SUI_RGB(240, 247, 255), SUI_RGB(190, 212, 236), y - ground, Y1 - ground));
-  for (int x = X0; x < X1; x++) { const int k = (x * 7 % 46), h = k < 23 ? k / 8 : (46 - k) / 8; suiFill(b, x, ground - h, x + 1, ground, SUI_RGB(240, 247, 255)); }
-  for (int i = 0; i < 60; i++) { const unsigned h = (unsigned)(i + 1) * 2654435761u; const int x = X0 + 2 + (int)((h >> 20) % (unsigned)(X1 - X0 - 4)), y = top + 3 + (i * (ground - top - 12)) / 60 + (int)(h >> 9 & 7); suiPx(b, x, y, i % 3 ? SUI_RGB(176, 196, 232) : white); if (i % 5 == 0) suiPx(b, x + 1, y, SUI_RGB(214, 226, 248)); }
+  for (int y = top; y < Y1; y++) suiFill(b, X0, y, X1, y + 1, y < ground ? suiMix(k.sky0, k.sky1, y - top, ground - top) : suiMix(k.gr0, k.gr1, y - ground, Y1 - ground));
+  for (int x = X0; x < X1; x++) { const int q = (x * 7 % 46), h = q < 23 ? q / 8 : (46 - q) / 8; suiFill(b, x, ground - h, x + 1, ground, k.gr0); }
+  for (int i = 0; i < 60; i++) { const unsigned h = (unsigned)(i + 1) * 2654435761u; const int x = X0 + 2 + (int)((h >> 20) % (unsigned)(X1 - X0 - 4)), y = top + 3 + (i * (ground - top - 12)) / 60 + (int)(h >> 9 & 7); suiPx(b, x, y, i % 3 ? k.fleck0 : k.fleck1); if (i % 5 == 0) suiPx(b, x + 1, y, v.ev == EV_XMAS ? SUI_RGB(214, 226, 248) : k.fleck1); }
   pgBand(b, X0, Y0, X1, Y0 + kPgOvBand);
-  T.draw(b, X0 + 4, Y0 + 1, "CHRISTMAS", white, kBlSelO);
+  T.draw(b, X0 + 4, Y0 + 1, ev.title, white, kBlSelO);
   /* the widened panel (side column slid away) keeps the tree centred in the space left of the cards */
-  const int tx = X0 + (colX - X0 - kXtW) / 2, ty = Y1 - 6 - kXtH;
-  for (int y = 0; y < 5; y++) suiFill(b, tx + 12 + y * 2, ty + kXtH - 1 + y, tx + kXtW - 12 - y * 2, ty + kXtH + y, SUI_RGB(168, 192, 226));
-  xtTree(b, tx, ty, v);
+  const int tx = X0 + (colX - X0 - k.w) / 2, ty = Y1 - 6 - k.h;
+  for (int y = 0; y < 5; y++) suiFill(b, tx + 12 + y * 2, ty + k.h - 1 + y, tx + k.w - 12 - y * 2, ty + k.h + y, k.shadow);
+  k.pic(b, tx, ty, v);
 
   const int L = colX, R = X1 - 3; int y = top + 3;
   auto fitS = [&](int x, int yy, const char *s, uint32_t c) { char f[40]; snprintf(f, sizeof f, "%s", s); int n = (int)strlen(f); while (n > 1 && suiSWidth(T, f) > R - 4 - x) f[--n] = 0; suiSDraw(T, b, x, yy, f, c, kPgPaper); };
   pgCard(b, L, y, R, y + 38);
-  snprintf(t, sizeof t, "%d%%", v.percent); pgCardTitle(b, T, L, y, R, "ORNAMENTS", t, kPgDim);
+  snprintf(t, sizeof t, "%d%%", v.percent); pgCardTitle(b, T, L, y, R, ev.things, t, kPgDim);
   pgBar(b, L + 5, y + 31, R - 5, (int)v.count, (int)v.total);
   snprintf(t, sizeof t, "%u / %u", v.count, v.total); T.draw(b, L + 5, y + 15, t, v.count >= v.total ? kPgDone : kPgText, kPgPaper);
   y += 41;
   /* next reward, or one that waits because the Bag was full */
-  static const char *const rw[4] = { "PP Max", "Elf outfit", "5 Rare Candy", "Snowman outfit" };
-  int wait = -1, next = -1; for (int i = 0; i < 4 && wait < 0; i += 2) if ((v.earned & 1u << i) && !(v.paid & 1u << i)) wait = i;
+  int wait = -1, next = -1; for (int i = 0; i < 4 && wait < 0; i++) if (ev.reward[i].item && (v.earned & 1u << i) && !(v.paid & 1u << i)) wait = i;
   for (int i = 0; i < 4 && next < 0; i++) if (!(v.earned & 1u << i)) next = i;
   pgCard(b, L, y, R, y + 39);
   pgCardTitle(b, T, L, y, R, wait >= 0 ? "WAITING" : next >= 0 ? "NEXT" : "ALL FOUND", 0, 0);
-  if (wait >= 0) { fitS(L + 5, y + 15, rw[wait], kPgText); fitS(L + 5, y + 26, "Bag is full", SUI_RGB(176, 40, 24)); }
-  else if (next >= 0) { const unsigned need = (v.total * (next + 1) + 3) / 4; fitS(L + 5, y + 15, rw[next], kPgText); snprintf(t, sizeof t, "%u to go", need > v.count ? need - v.count : 0); fitS(L + 5, y + 26, t, kPgDone); }
-  else { fitS(L + 5, y + 15, "Your tree is", kPgText); fitS(L + 5, y + 26, "complete!", kPgDone); }
+  if (wait >= 0) { fitS(L + 5, y + 15, ev.reward[wait].label, kPgText); fitS(L + 5, y + 26, "Bag is full", SUI_RGB(176, 40, 24)); }
+  else if (next >= 0) { const unsigned need = (v.total * (next + 1) + 3) / 4; fitS(L + 5, y + 15, ev.reward[next].label, kPgText); snprintf(t, sizeof t, "%u to go", need > v.count ? need - v.count : 0); fitS(L + 5, y + 26, t, kPgDone); }
+  else { fitS(L + 5, y + 15, ev.complete, kPgText); fitS(L + 5, y + 26, "complete!", kPgDone); }
   y += 42;
-  static const char *const of[3] = { "Santa", "Elf", "Snowman" };
+  if (!ev.outfit[0]) { /* no clothes in this event: the list of rewards instead */
+    memset(gXtRow, 0xFF, sizeof gXtRow); /* -1: nothing to tap */
+    pgCard(b, L, y, R, y + 48); /* four rows fill it: no title */
+    for (int i = 0; i < 4; i++) { const bool have = v.paid >> i & 1; xtMark(b, L + 5, y + 4 + i * 11, have); fitS(L + 16, y + 2 + i * 11, ev.reward[i].label, have ? kPgText : kPgDim); }
+    return; }
   pgCard(b, L, y, R, y + 48); pgCardTitle(b, T, L, y, R, gXtTap ? "ON NEXT MAP" : "OUTFITS", 0, 0);
-  for (int i = 0; i < 3; i++) { const bool have = v.outfits >> (i + 1) & 1; const int ry = y + 14 + i * 11; xtMark(b, L + 5, ry + 2, have); fitS(L + 16, ry, of[i], v.outfitActive == (unsigned)i + 1 ? kPgDone : have ? kPgText : kPgDim);
+  for (int i = 0; i < 3; i++) { const bool have = v.outfits >> (i + 1) & 1; const int ry = y + 14 + i * 11; xtMark(b, L + 5, ry + 2, have); fitS(L + 16, ry, ev.outfit[i], v.outfitActive == (unsigned)i + 1 ? kPgDone : have ? kPgText : kPgDim);
     gXtRow[i][0] = L; gXtRow[i][1] = ry - 1; gXtRow[i][2] = R; gXtRow[i][3] = ry + 10;
     if (v.outfitActive == (unsigned)i + 1) { suiFill(b, R - 14, ry + 1, R - 5, ry + 10, kPgDone); for (int k = 0; k < 7; k++) { const int cy = k < 3 ? 5 + k : 9 - k; suiFill(b, R - 13 + k, ry - 1 + cy, R - 12 + k, ry + 1 + cy, SUI_RGB(255, 255, 255)); } } } } /* worn: a filled green box with a white tick, beside even the longest name */
