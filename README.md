@@ -521,7 +521,7 @@ The old Render tab is gone. Its tested speed setup is the default, including the
 
 **Pokéwalker.** On by default, with no settings row. Send a Pokémon to a Pokéwalker from the PC and bring it back, over the New 3DS infrared port. Send and return have both worked on a New 3DS. The game’s shiny lock on a returned Pokémon is gone: one roll at your Shiny odds, keeping nature, ability, and gender. Spiky-eared Pichu is unchanged. That roll has not been tried on hardware. Repeat runs and the latest menu fix still need more hardware checks.
 
-**Frontier and the plaza.** The Battle Frontier and the Safari Zone area screens are in the tree and still need a device visit. The Wi-Fi Plaza attendant answers `WI-FI PLAZA IS CLOSED`. The Wi-Fi Club minigames still stop.
+**Frontier and the plaza.** The Battle Frontier and the Safari Zone area screens are in the tree and still need a device visit. The Wi-Fi Plaza attendant answers `WI-FI PLAZA IS CLOSED`. The Goldenrod Global Terminal counters (Battle Videos, Box Data, Dress-Up, Rankings) open with L+R+Y > PLAY > Global Terminal, off by default and not yet tried on a console. The Wi-Fi Club minigames still stop.
 
 </details>
 

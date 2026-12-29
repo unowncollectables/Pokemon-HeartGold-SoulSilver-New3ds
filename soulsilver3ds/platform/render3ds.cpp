@@ -1588,7 +1588,7 @@ static const MItem mItems[]={
  {"INFINITE MONEY","cheat_money",2,{"OFF","ON"}},{"ALWAYS CATCH","cheat_catch",2,{"OFF","ON"}},{"SHINY WILD","cheat_shiny",2,{"OFF","ON"}},
  {"FAST EGGS","cheat_eggs",2,{"OFF","ON"}},{"EXP BOOST","cheat_exp",3,{"OFF","2X","3X"}},{"RARE CANDY 99","cheat_candy",2,{"OFF","ON"}},
  /* run 74: 33.. generic config rows (value = label index; log_max_kb mapped). Most apply after a restart. */
- {"FOLLOWER_AREA_TALK","follower_area_talk",2,{"OFF","ON"}},{"FOLLOWER_CRY","follower_cry",2,{"OFF","ON"}},{"FOLLOWER_ITEMS","follower_items",2,{"OFF","ON"}},{"FOLLOWER_BALLPOP","follower_ballpop",2,{"OFF","ON"}},{"FOLLOWER_EMOTES","follower_emotes",2,{"OFF","ON"}},{"FOLLOWER_FRIEND_TALK","follower_friend_talk",2,{"OFF","ON"}},{"FOLLOWER_IDLE","follower_idle",2,{"OFF","ON"}},{"FOLLOWER_GAP","follower_gap",2,{"OFF","ON"}},{"FOLLOWER_BEHIND","follower_behind",2,{"OFF","ON"}},{"WIDE_WEATHER","wide_weather",2,{"OFF","ON"}},{"WIDE_EDGEFILL","wide_edgefill",2,{"OFF","ON"}},{"WIDE_MENUS","wide_menus",2,{"OFF","ON"}},{"WIDE_FILL","wide_fill",2,{"OFF","ON"}},{"WILD_VIS","wild_vis",2,{"OFF","ON"}},{"WILD_VIS_MAX","wild_vis_max",5,{"0","1","2","3","4"}},{"WILD_VIS_REPLACE","wild_vis_replace",2,{"OFF","ON"}},{"WILD_VIS_TEST","wild_vis_test",2,{"OFF","ON"}},{"HM_FREE","hm_free",2,{"OFF","ON"}},{"SAVE_BACKUP","save_backup",2,{"OFF","ON"}},{"LOG_MAX_KB","log_max_kb",4,{"OFF","512 KB","1 MB","2 MB"}},{"CHEAT_PP","cheat_pp",2,{"OFF","ON"}},{"CHEAT_SPEED","cheat_speed",2,{"OFF","ON"}},{"CHEAT_WALK_WALLS","cheat_walk_walls",2,{"OFF","ON"}},{"CHEAT_TIME","cheat_time",5,{"OFF","MORNING","DAY","EVENING","NIGHT"}},{"CATCH_OVERLAY","catch_overlay",2,{"OFF","ON"}},{"BATTLE_ANIM_SPEED","battle_anim_speed",3,{"OFF","SKIP MOVES","SKIP + FAST HP"}},{"DW_DEPTH","dw_depth",4,{"OFF","SUBTLE","MODERATE","STRONG"}},{"DW_DEBRIS","dw_debris",2,{"OFF","ON"}},{"DW_UNEASE","dw_unease",2,{"OFF","ON"}},{"DW_CRY","dw_cry",2,{"OFF","ON"}},{"HUNT_COUNTER","hunt_counter",2,{"OFF","ON"}},{"TOD_TINT","tod_tint",2,{"OFF","ON"}},{"ITEM_PING","item_ping",2,{"OFF","ON"}},{"TOUCH_MENU","touch_menu",2,{"OFF","ON"}},{"DW_ROLL","dw_roll",2,{"OFF","ON"}},{"BOTTOM_STRIP","bottom_strip",2,{"OFF","ON"}},{"TEXT_HOLD_B","text_hold_b",2,{"OFF","ON"}},{"TEXT_AUTO","text_auto",2,{"OFF","ON"}},{"3D_FRAME_REUSE","g3_reuse",2,{"OFF","ON"}},
+ {"FOLLOWER_AREA_TALK","follower_area_talk",2,{"OFF","ON"}},{"GLOBAL TERMINAL","global_terminal",2,{"OFF","ON"}},{"FOLLOWER_ITEMS","follower_items",2,{"OFF","ON"}},{"FOLLOWER_BALLPOP","follower_ballpop",2,{"OFF","ON"}},{"FOLLOWER_EMOTES","follower_emotes",2,{"OFF","ON"}},{"FOLLOWER_FRIEND_TALK","follower_friend_talk",2,{"OFF","ON"}},{"FOLLOWER_IDLE","follower_idle",2,{"OFF","ON"}},{"FOLLOWER_GAP","follower_gap",2,{"OFF","ON"}},{"FOLLOWER_BEHIND","follower_behind",2,{"OFF","ON"}},{"WIDE_WEATHER","wide_weather",2,{"OFF","ON"}},{"WIDE_EDGEFILL","wide_edgefill",2,{"OFF","ON"}},{"WIDE_MENUS","wide_menus",2,{"OFF","ON"}},{"WIDE_FILL","wide_fill",2,{"OFF","ON"}},{"WILD_VIS","wild_vis",2,{"OFF","ON"}},{"WILD_VIS_MAX","wild_vis_max",5,{"0","1","2","3","4"}},{"WILD_VIS_REPLACE","wild_vis_replace",2,{"OFF","ON"}},{"WILD_VIS_TEST","wild_vis_test",2,{"OFF","ON"}},{"HM_FREE","hm_free",2,{"OFF","ON"}},{"SAVE_BACKUP","save_backup",2,{"OFF","ON"}},{"LOG_MAX_KB","log_max_kb",4,{"OFF","512 KB","1 MB","2 MB"}},{"CHEAT_PP","cheat_pp",2,{"OFF","ON"}},{"CHEAT_SPEED","cheat_speed",2,{"OFF","ON"}},{"CHEAT_WALK_WALLS","cheat_walk_walls",2,{"OFF","ON"}},{"CHEAT_TIME","cheat_time",5,{"OFF","MORNING","DAY","EVENING","NIGHT"}},{"CATCH_OVERLAY","catch_overlay",2,{"OFF","ON"}},{"BATTLE_ANIM_SPEED","battle_anim_speed",3,{"OFF","SKIP MOVES","SKIP + FAST HP"}},{"DW_DEPTH","dw_depth",4,{"OFF","SUBTLE","MODERATE","STRONG"}},{"DW_DEBRIS","dw_debris",2,{"OFF","ON"}},{"DW_UNEASE","dw_unease",2,{"OFF","ON"}},{"DW_CRY","dw_cry",2,{"OFF","ON"}},{"HUNT_COUNTER","hunt_counter",2,{"OFF","ON"}},{"TOD_TINT","tod_tint",2,{"OFF","ON"}},{"ITEM_PING","item_ping",2,{"OFF","ON"}},{"TOUCH_MENU","touch_menu",2,{"OFF","ON"}},{"DW_ROLL","dw_roll",2,{"OFF","ON"}},{"BOTTOM_STRIP","bottom_strip",2,{"OFF","ON"}},{"TEXT_HOLD_B","text_hold_b",2,{"OFF","ON"}},{"TEXT_AUTO","text_auto",2,{"OFF","ON"}},{"3D_FRAME_REUSE","g3_reuse",2,{"OFF","ON"}},
  /* 72: gpu_blend (gpucomp.c), default ON, no longer shown in a tab; gpu_blend=0 in config.txt turns it off */
  {"GPU BLEND","gpu_blend",2,{"OFF","ON"}},
  /* 73: menu_button (ss3ds), bottom-screen button that opens the settings app; Controls tab */
@@ -1803,6 +1803,8 @@ enum{kGpuBlendItem=72};enum{kSharpItem=117};enum{kAchToastItem=118};enum{kMenuGr
 enum{kDexNavItem=82};static_assert(kDexNavItem==kBottomMapItem,"DexNav reuses the retired BOTTOM MAP row");
 /* ss3ds 0320 wild_mix (default OFF): a few rare grass, cave, surf and Good/Super Rod slots get a Gen 3/4 Pokemon that fits the place
    (encounter_check.c SS3DS_WildMix). Read on the game thread each encounter table fill; the menu changes it live. Never the save. */
+/* 34: was FOLLOWER_CRY (Platinum only, no reader, in no tab); 2026-12-29 reused for Global Terminal (hook 0370, ss3ds_gds.c), PLAY tab, default OFF */
+enum{kTerminalItem=34};
 enum{kWildMixItem=83};static_assert(kWildMixItem==kBottomLayoutItem,"Wild mix reuses the retired BOTTOM LAYOUT row");
 static int wildMixV=-1;extern "C" int P3DS_WildMixCfg(void){if(wildMixV<0){wildMixV=P3DS_CfgInt("wild_mix",0)!=0;PSPNativeMemLog("[WILDMIX] wild_mix=%d",wildMixV);}return wildMixV;}
 enum{kWeatherFxItem=75};static_assert(kWeatherFxItem==kWDepthItem,"Weather look reuses the retired W-BUFFER DEPTH row");
@@ -1915,6 +1917,7 @@ extern "C" int P3DS_AmbientWeatherCfg(void) {
     return ambientWeatherV;
 }
 static int menuGet(int i){
+ if(i==kTerminalItem)return P3DS_CfgInt(mItems[i].key,0)!=0;
  if(i==kXmasItem)return P3DS_CfgInt("xmas",1)!=0;
  if(i==kTownShowerItem)return P3DS_CfgInt(mItems[i].key,0)!=0;
  if(i==kBottomSizeItem)return bottom1xCfg();
@@ -1962,6 +1965,7 @@ static int menuGet(int i){
  case 16:return P3DS_FollowerSlotCfg();case 17:return P3DS_FollowerTalkCfg();case 18:return menuAudioCfg();case 19:return gcStereoCfg();case 20:return stereo2dCfg();case 21:return P3DS_WideHazeCfg();case 22:return fastTextIdx(P3DS_FastTextCfg());case 23:return P3DS_ReusableTMsCfg();case 24:return P3DS_CheatNoEncCfg();case 25:return repelPrompt();case 26:return sumIvCfg();}return 0;}
 extern "C" int P3DS_SaveExport(void);
 static void menuSet(int i,int v){
+ if(i==kTerminalItem){P3DS_CfgWrite(mItems[i].key,v!=0);PSPNativeMemLog("[GDS] global_terminal=%d from settings",v!=0);return;}
  if(i==kXmasItem){P3DS_CfgWrite("xmas",v);return;}
  if(i==kTownShowerItem){P3DS_CfgWrite(mItems[i].key,v);return;}
  if(i==kBottomSizeItem){
@@ -2223,7 +2227,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {kBAlphaItem,"Battle menu on GPU","Draws the see-through battle menu on the touch screen with the GPU instead of the CPU, which saves about 12 ms per frame in battle. Same colours as the CPU, pixel for pixel. OFF uses the CPU. Default ON."},
      {kDexNavItem,"DexNav search","Pokedex finder card on the JOHTO map: tap SEARCH and that Pokemon steps out where it lives. Sneak up (no running or biking close by), battle or catch it to build a chain: better shiny odds, perfect IVs and egg moves. Chain kept in dexnav.txt, never the save."},
      {kB2Item,"Black 2 sprites","Every Pokemon uses its animated Black 2 / White 2 sprite, in battle and on the summary and other big pictures. Needs b2sprites.bin (builder: tick Black 2 sprites). Battles switch at the next battle. Default OFF."}}},
- {14,{{23,"Reusable TMs","TMs are not used up when you teach a move."},
+ {15,{{23,"Reusable TMs","TMs are not used up when you teach a move."},
      {50,"Field moves w/o HM","Field moves like Cut and Surf work without a Pokemon that knows them."},
      {25,"Repel prompt","When a Repel runs out, asks if you want to use another."},
      {24,"No wild battles","Cheat: random wild encounters never happen."},
@@ -2237,7 +2241,8 @@ static const SAppTab kTabs[kTotalTabs]={
      {kXmasItem,"Christmas","Christmas in Johto 2026: the gift attendant in Goldenrod, hidden ornaments and the tree in the Pokegear. OFF hides all of it; your progress is kept."},
      {kTasksItem,"Daily tasks","Daily and weekly goals pay bag items. ON saves steps in the background. TEST gives tiny goals. SYNC writes every step and can cause stutter."},
      {kTownLifeItem,"Town life","Poke Marts close 10 PM to 4 AM, your partner reacts to weather and places and finds items, festival days bring guests and fireworks. Pick one part or ALL."},
-     {kWildMixItem,"Wild mix","Hoenn and Sinnoh Pokemon join the wild in grass, caves and water, picked to fit each place. A few rare ones come after the Hall of Fame. Never the Safari Zone or Bug Contest. Default OFF."}}},
+     {kWildMixItem,"Wild mix","Hoenn and Sinnoh Pokemon join the wild in grass, caves and water, picked to fit each place. A few rare ones come after the Hall of Fame. Never the Safari Zone or Bug Contest. Default OFF."},
+     {kTerminalItem,"Global Terminal","Experimental, online. Opens the Goldenrod Global Terminal counters: Battle Videos, Box Data, Dress-Up and Rankings, on the community server. Needs Wi-Fi and cheats off. Default OFF."}}},
  {6,{{76,"Bottom menu","Johto touch menu on the bottom screen. OFF = the stock touch screen."},
      {114,"Auto run","Run by default; B walks instead. ZL or the RUN tile still flip it."},
      {109,"Export save","Press A, then close this menu: copies your save to the SD export folder."},

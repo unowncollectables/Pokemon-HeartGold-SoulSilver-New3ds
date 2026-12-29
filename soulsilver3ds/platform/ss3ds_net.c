@@ -330,6 +330,21 @@ static int ghResolve(const char *host, in_addr_t *out, in_addr_t *resolver)
     return -6;
 }
 
+/* Global Terminal server (ss3ds_gds.c), candidate `which`: 0 = Nintendo's name through the community DNS, as for the GTS; 1 = the
+ * Poke Classic Network's own host, tried when 0 is unknown or unreachable, but never while the other GTS server is the one picked.
+ * 0 = address found, -1 = name not known, 1 = no such candidate. */
+int P3DS_GdsResolve(int which, uint32_t *addr)
+{
+    static const char *const hosts[] = { "pkgdsprod.nintendo.co.jp", "pkmnclassic.net" };
+    if (which >= (P3DS_GtsStarMeSelected() ? 1 : 2)) return 1;
+    in_addr_t a = 0;
+    int r = ghResolve(hosts[which], &a, NULL);
+    PSPNativeMemLog("[GDS] %s: %s (%d)", hosts[which], r == 0 ? inet_ntoa(*(struct in_addr *)&a) : "not known to this DNS", r);
+    if (r != 0) return -1;
+    *addr = a;
+    return 0;
+}
+
 /* A separate cache keeps the most recent server-confirmed status across soft
  * resets. Store only the display fields, keyed to the save's trainer ID. */
 void P3DS_GtsPreviewTrainer(unsigned trainerId)
