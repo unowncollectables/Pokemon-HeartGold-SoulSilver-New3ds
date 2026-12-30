@@ -19,7 +19,8 @@ def hue(c):
     if g >= 12 and g > r + 3 and g > b + 3: return 'green'
     return 'other'
 NEED = {'santa': {'red': 60, 'white': 12, 'gold': 0.1}, 'elf': {'green': 60, 'red': 8, 'gold': 1.5}, 'snow': {'white': 25, 'red': 25},
-        'sweet': {'pink': 12}, 'royal': {'red': 8, 'gold': 5}, 'cupid': {'white': 20, 'gold': 8}}
+        'sweet': {'pink': 12}, 'royal': {'red': 8, 'gold': 5}, 'cupid': {'white': 20, 'gold': 8},
+        'devil': {'red': 20}}
 bad = 0; rows = []
 for mid, pal, pix, nfr in re.findall(r'\{ \d+, (\d+), (kXoPal_\w+), (kXoPix_\w+), (\d+) \}', src):
     name, r, i = pix[7:], arr[pix], 0; frames = []; head = body = 0; worst = []; have = {}; kept = figure = 0

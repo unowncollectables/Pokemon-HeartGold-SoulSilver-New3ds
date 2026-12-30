@@ -3,13 +3,23 @@
    Shows how many ornaments were found, the next reward and the outfits; the tree fills up with the count. It never says WHERE an
    ornament is. Read-only (P3DS_XmasViewGet copies the state), drawn only when the panel is redrawn: nothing here runs per frame
    except the cheap compare in xtFrame. Title, card names and rewards come from the event table (event_defs.h); the picture, the sky and the
-   chip are per event: kXtLook. Pictures: ss3ds_xmas_art.h (make_tree.py), ss3ds_val_art.h (make_valentine.py). */
+   chip are per event: kXtLook. Pictures: ss3ds_xmas_art.h (make_tree.py), ss3ds_val_art.h (make_valentine.py), ss3ds_eas_art.h and ss3ds_hal_art.h (make_seasons.py). */
 #pragma once
 #include "xmas.h"
 #include "ss3ds_xmas_art.h"
 #define SS3DS_VAL_PAGE
 #include "ss3ds_val_art.h"
 #undef SS3DS_VAL_PAGE
+/* a page picture that is only data (tools/xmas_art/make_seasons.py): six layers of w x h in one palette, 0 = clear. Layer 0 = behind everything and 5 = in front
+   of everything once all are found, 1 = the picture, 2, 3, 4 = from a quarter, a half and three quarters on. Found things (glyph, three palettes) fill the
+   slots between 3 and 4, in slot order. */
+struct XtPic { int w, h; const uint32_t *pal; const uint8_t *lay[6]; const uint8_t (*slot)[3]; int slots; const char *const *glyph; int gh; const uint32_t (*gpal)[5]; };
+#define SS3DS_EAS_PAGE
+#include "ss3ds_eas_art.h"
+#undef SS3DS_EAS_PAGE
+#define SS3DS_HAL_PAGE
+#include "ss3ds_hal_art.h"
+#undef SS3DS_HAL_PAGE
 
 static XmasView gXt;
 static bool gXtTap; /* an outfit was tapped since the page opened: the title says when it shows (the avatar model is only read on a map load) */
@@ -24,11 +34,13 @@ static void xtFrame(SPg &p) {
 /* the chip beside the achievements folder: same 16x12 button, a small picture on it. Call after pgDots (it sets the folder's place). */
 static void xtChip(uint32_t *b, SPg &p) {
   static const char *const heart[9] = { ".........", ".rr...rr.", "rwrr.rrrr", "rwrrrrrrR", "rrrrrrrrR", ".rrrrrrR.", "..rrrrR..", "...rrR...", "....R...." };
+  static const char *const egg[9] = { "...pp....", "..pwpp...", ".pwpppp..", ".yyyyyy..", "ppypypyp.", "pppppppP.", ".yyyyyP..", "..pppP...", "........." };
+  static const char *const lantern[9] = { "....g....", "..oogoo..", ".ooooooo.", "ooyoooyoO", "oyyyoyyyO", "ooooooooO", ".yoyoyoO.", "..yyyyO..", "........." };
   static const char *const tree[9] = { "....y....", "...ggg...", "..gwggg..", "...ggG...", "..gggrG..", ".gwggggG.", "..ggwgG..", ".rggggGG.", "....t...." };
   p.xtX1 = p.achX0 - 4; p.xtX0 = p.xtX1 - 16; p.xtY0 = p.achY0; p.xtY1 = p.achY1;
-  pgChip(b, p.xtX0, p.xtY0, p.xtX1, p.xtY1, p.xtOpen); const char *const *g = gXt.ev == EV_VALENTINE ? heart : tree;
+  pgChip(b, p.xtX0, p.xtY0, p.xtX1, p.xtY1, p.xtOpen); const char *const *g = gXt.ev == EV_VALENTINE ? heart : gXt.ev == EV_EASTER ? egg : gXt.ev == EV_HALLOWEEN ? lantern : tree;
   for (int y = 0; y < 9; y++) for (int x = 0; x < 9; x++) { const char c = g[y][x]; if (c != '.')
-    suiPx(b, p.xtX0 + 3 + x, p.xtY0 + 1 + y, c == 'g' ? (p.xtOpen ? SUI_RGB(214, 255, 226) : SUI_RGB(28, 128, 68)) : c == 'G' ? (p.xtOpen ? SUI_RGB(150, 226, 178) : SUI_RGB(14, 84, 52)) : c == 'w' ? SUI_RGB(255, 236, 140) : c == 'r' ? SUI_RGB(226, 48, 40) : c == 'R' ? SUI_RGB(160, 24, 52) : c == 'y' ? SUI_RGB(240, 180, 30) : SUI_RGB(120, 74, 40)); } }
+    suiPx(b, p.xtX0 + 3 + x, p.xtY0 + 1 + y, c == 'g' ? (p.xtOpen ? SUI_RGB(214, 255, 226) : SUI_RGB(28, 128, 68)) : c == 'G' ? (p.xtOpen ? SUI_RGB(150, 226, 178) : SUI_RGB(14, 84, 52)) : c == 'w' ? SUI_RGB(255, 236, 140) : c == 'r' ? SUI_RGB(226, 48, 40) : c == 'R' ? SUI_RGB(160, 24, 52) : c == 'y' ? SUI_RGB(240, 180, 30) : c == 'p' ? SUI_RGB(244, 128, 176) : c == 'P' ? SUI_RGB(196, 72, 128) : c == 'o' ? SUI_RGB(236, 122, 32) : c == 'O' ? SUI_RGB(184, 74, 20) : SUI_RGB(120, 74, 40)); } }
 
 /* baubles on the tree for c of n: at least one for the first ornament, the last slot only for the whole set */
 static int xtSlots(unsigned c, unsigned n) {
@@ -90,11 +102,30 @@ static void xvWreath(uint32_t *b, int ox, int oy, const XmasView &v) {
   for (int i = 0; i < n && i < kVtSlots; i++) xvHeart(b, ox + kVtSlot[i][0], oy + kVtSlot[i][1], kVtSlot[i][2]);
   if (v.earned & 4) { xtPresent(b, ox + 6, oy + kVtH, 20, 12, SUI_RGB(236, 88, 116), SUI_RGB(188, 44, 80), SUI_RGB(255, 236, 170)); xtPresent(b, ox + 64, oy + kVtH, 18, 14, SUI_RGB(255, 226, 232), SUI_RGB(232, 176, 196), SUI_RGB(206, 44, 72)); } }
 
+/* Easter and Halloween, and what a new event should use: everything comes from the event's XtPic */
+static void xpLayer(uint32_t *b, int ox, int oy, const XtPic &p, int i) {
+  const uint8_t *r = p.lay[i]; if (!r) return;
+  for (int y = 0; y < p.h; y++) { int x = 0; while (*r) { const int n = r[0], c = r[1]; r += 2; if (c) for (int k = 0; k < n; k++) suiPx(b, ox + x + k, oy + y, p.pal[c]); x += n; } r++; } }
+static void xpDraw(uint32_t *b, int ox, int oy, const XtPic &p, const XmasView &v) {
+  const bool full = v.total && v.count >= v.total;
+  if (full) xpLayer(b, ox, oy, p, 0);
+  xpLayer(b, ox, oy, p, 1); if (v.earned & 1) xpLayer(b, ox, oy, p, 2); if (v.earned & 2) xpLayer(b, ox, oy, p, 3);
+  const int n = !v.total ? 0 : full ? p.slots : (int)(v.count * p.slots / v.total);
+  for (int i = 0; i < n; i++) for (int y = 0; y < p.gh; y++) for (int x = 0; p.glyph[y][x]; x++) { const char c = p.glyph[y][x]; if (c == '.') continue; /* h = highlight (egg band, face), s = stalk */
+    suiPx(b, ox + p.slot[i][0] - 3 + x, oy + p.slot[i][1] - p.gh / 2 + y, c == 's' ? SUI_RGB(92, 130, 60) : p.gpal[p.slot[i][2]][c == 'h' ? 4 : c - '0']); }
+  if (v.earned & 4) xpLayer(b, ox, oy, p, 4);
+  if (full) xpLayer(b, ox, oy, p, 5); }
+static void xpEaster(uint32_t *b, int ox, int oy, const XmasView &v) { xpDraw(b, ox, oy, kEasPic, v); }
+static void xpHalloween(uint32_t *b, int ox, int oy, const XmasView &v) { xpDraw(b, ox, oy, kHalPic, v); }
+
 /* what changes on the page from event to event, besides the table's texts */
 struct XtLook { uint32_t sky0, sky1, gr0, gr1, fleck0, fleck1, shadow; int w, h; void (*pic)(uint32_t *, int, int, const XmasView &); };
 static const XtLook kXtLook[EV_COUNT] = {
   { SUI_RGB(24, 34, 78), SUI_RGB(78, 112, 164), SUI_RGB(240, 247, 255), SUI_RGB(190, 212, 236), SUI_RGB(176, 196, 232), SUI_RGB(255, 255, 255), SUI_RGB(168, 192, 226), kXtW, kXtH, xtTree },
-  { SUI_RGB(92, 44, 104), SUI_RGB(240, 150, 160), SUI_RGB(255, 226, 226), SUI_RGB(240, 184, 196), SUI_RGB(244, 172, 196), SUI_RGB(255, 226, 234), SUI_RGB(224, 158, 176), kVtW, kVtH, xvWreath } };
+  { SUI_RGB(92, 44, 104), SUI_RGB(240, 150, 160), SUI_RGB(255, 226, 226), SUI_RGB(240, 184, 196), SUI_RGB(244, 172, 196), SUI_RGB(255, 226, 234), SUI_RGB(224, 158, 176), kVtW, kVtH, xvWreath },
+  { SUI_RGB(120, 184, 238), SUI_RGB(214, 240, 255), SUI_RGB(150, 208, 112), SUI_RGB(98, 172, 84), SUI_RGB(255, 214, 230), SUI_RGB(255, 255, 255), SUI_RGB(78, 146, 72), 88, 124, xpEaster },
+  { SUI_RGB(30, 18, 62), SUI_RGB(112, 56, 116), SUI_RGB(66, 62, 74), SUI_RGB(40, 38, 54), SUI_RGB(150, 130, 190), SUI_RGB(255, 236, 170), SUI_RGB(32, 28, 44), 88, 124, xpHalloween },
+  { SUI_RGB(24, 34, 78), SUI_RGB(78, 112, 164), SUI_RGB(240, 247, 255), SUI_RGB(190, 212, 236), SUI_RGB(176, 196, 232), SUI_RGB(255, 255, 255), SUI_RGB(168, 192, 226), kXtW, kXtH, xtTree } };
 
 /* a tick or an empty ring, so a reward's state does not depend on colour */
 static void xtMark(uint32_t *b, int x, int y, bool on) {
@@ -107,7 +138,7 @@ static void xtPage(uint32_t *b, const SUiText &T, int X0, int Y0, int X1, int Y1
   const int top = Y0 + kPgOvBand + 1, colX = X1 - 84, ground = Y1 - 17;
   for (int y = top; y < Y1; y++) suiFill(b, X0, y, X1, y + 1, y < ground ? suiMix(k.sky0, k.sky1, y - top, ground - top) : suiMix(k.gr0, k.gr1, y - ground, Y1 - ground));
   for (int x = X0; x < X1; x++) { const int q = (x * 7 % 46), h = q < 23 ? q / 8 : (46 - q) / 8; suiFill(b, x, ground - h, x + 1, ground, k.gr0); }
-  for (int i = 0; i < 60; i++) { const unsigned h = (unsigned)(i + 1) * 2654435761u; const int x = X0 + 2 + (int)((h >> 20) % (unsigned)(X1 - X0 - 4)), y = top + 3 + (i * (ground - top - 12)) / 60 + (int)(h >> 9 & 7); suiPx(b, x, y, i % 3 ? k.fleck0 : k.fleck1); if (i % 5 == 0) suiPx(b, x + 1, y, v.ev == EV_XMAS ? SUI_RGB(214, 226, 248) : k.fleck1); }
+  for (int i = 0; i < 60; i++) { const unsigned h = (unsigned)(i + 1) * 2654435761u; const int x = X0 + 2 + (int)((h >> 20) % (unsigned)(X1 - X0 - 4)), y = top + 3 + (i * (ground - top - 12)) / 60 + (int)(h >> 9 & 7); suiPx(b, x, y, i % 3 ? k.fleck0 : k.fleck1); if (i % 5 == 0) suiPx(b, x + 1, y, v.ev == EV_XMAS || v.ev == EV_NOEL ? SUI_RGB(214, 226, 248) : k.fleck1); }
   pgBand(b, X0, Y0, X1, Y0 + kPgOvBand);
   T.draw(b, X0 + 4, Y0 + 1, ev.title, white, kBlSelO);
   /* the widened panel (side column slid away) keeps the tree centred in the space left of the cards */

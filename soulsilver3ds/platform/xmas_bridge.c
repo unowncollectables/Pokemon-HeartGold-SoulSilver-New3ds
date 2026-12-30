@@ -34,7 +34,7 @@ static void persist(const char *why) {
 /* events on at all (Settings > PLAY > EVENTS; key still "xmas", from the first event; default ON; every event is date-gated anyway) */
 int P3DS_XmasCfg(void) { return P3DS_CfgInt("xmas", 1) != 0; }
 /* gifts this save got from any event, for the summary picture: it must not go away when another event runs */
-#define MAX_OLD 16
+#define MAX_OLD 64 /* four gifts a year */
 static struct { unsigned pid, ot; int ev; } oldGift[MAX_OLD];
 static int oldN;
 static int eventToday(int *edition) { /* first event of the table whose dates include today, -1 = none */
@@ -120,8 +120,11 @@ int P3DS_XmasOffer(void) {
  * Each event has two pieces: 0 = the thing beside the store door, 1 = one tile of the string above it. */
 #include "../../tools/xmas_art/xmas_deco.inc"
 #include "../../tools/xmas_art/val_deco.inc"
+#include "../../tools/xmas_art/eas_deco.inc"
+#include "../../tools/xmas_art/hal_deco.inc"
 static const struct { const unsigned char *h; const unsigned short *n, (*rect)[6]; } kDeco[EV_COUNT] = {
-  { kXmasDecoH, kXmasDecoN, kXmasDecoRect }, { kValDecoH, kValDecoN, kValDecoRect } };
+  { kXmasDecoH, kXmasDecoN, kXmasDecoRect }, { kValDecoH, kValDecoN, kValDecoRect },
+  { kEasDecoH, kEasDecoN, kEasDecoRect }, { kHalDecoH, kHalDecoN, kHalDecoRect }, { kXmasDecoH, kXmasDecoN, kXmasDecoRect } }; /* later Christmases use the first one's art */
 static int decoEv = -1;
 int P3DS_XmasDecoOn(void) {
   static unsigned n; int ed;
@@ -259,8 +262,11 @@ int P3DS_XmasToggleOutfit(int out) {
    Same file size and TEX0 layout, so nothing else changes. */
 #include "ss3ds_xmas_outfits.h"
 #include "ss3ds_val_outfits.h"
+#include "ss3ds_eas_outfits.h"
+#include "ss3ds_hal_outfits.h"
 #define XO_TAB(t) { t, (int)(sizeof t / sizeof t[0]) }
-static const struct { const XoEntry *t; int n; } kEvOutfits[EV_COUNT] = { [EV_XMAS] = XO_TAB(kXoTab), [EV_VALENTINE] = XO_TAB(kXoTabVal) }; /* an event without clothes stays empty */
+static const struct { const XoEntry *t; int n; } kEvOutfits[EV_COUNT] = { [EV_XMAS] = XO_TAB(kXoTab), [EV_VALENTINE] = XO_TAB(kXoTabVal),
+  [EV_EASTER] = XO_TAB(kXoTabEas), [EV_HALLOWEEN] = XO_TAB(kXoTabHal), [EV_NOEL] = XO_TAB(kXoTab) }; /* an event without clothes stays empty */
 static unsigned u16le(const unsigned char *p) { return p[0] | (p[1] << 8); }
 static unsigned u32le(const unsigned char *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned)p[3] << 24); }
 void P3DS_XmasOutfitApply(unsigned mid, unsigned char *buf, unsigned size) {

@@ -5,7 +5,7 @@ Short on purpose. The old running notes (920 lines of per-run test results, 2026
 
 ## Seasonal events (2026-12-29, patch 0361, unbuilt)
 
-The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it. Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
+The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it; Easter, Halloween and a yearly Christmas followed as data and art only. Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
 
 ## Global Terminal (2026-12-29, patch and hook 0370, never run on a console)
 

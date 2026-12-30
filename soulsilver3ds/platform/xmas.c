@@ -10,9 +10,15 @@ static int gEv, gEdition = 2026;
 const EvDef *Ev_Get(int i) { return i >= 0 && i < EV_COUNT ? &kEv[i] : 0; }
 int Ev_Index(void) { return gEv; }
 void Ev_Use(int i, int edition) { if (Ev_Get(i)) { gEv = i; gEdition = edition; } }
+/* Easter Sunday as a day of March (22 = March 22, 32 = April 1; Gregorian, any year) */
+int Ev_EasterDay(int y) {
+  const int a = y % 19, b = y / 100, c = y % 100, h = (19 * a + b - b / 4 - (b - (b + 8) / 25 + 1) / 3 + 15) % 30, l = (32 + 2 * (b % 4) + 2 * (c / 4) - h - c % 4) % 7;
+  return 22 + h + l - 7 * ((a + 11 * h + 22 * l) / 451);
+}
 int Ev_Edition(const EvDef *e, int y, int m, int d) {
   const int t = m * 100 + d, a = e->m0 * 100 + e->d0, b = e->m1 * 100 + e->d1; int ed = 0;
-  if (a <= b) { if (t >= a && t <= b) ed = y; }
+  if (e->easter) { const int o = m == 3 ? d : m == 4 ? 31 + d : m == 5 ? 61 + d : -99, s = y > 0 ? Ev_EasterDay(y) : 999; if (o >= s - e->d0 && o <= s + e->d1) ed = y; }
+  else if (a <= b) { if (t >= a && t <= b) ed = y; }
   else if (t >= a) ed = y;
   else if (t <= b) ed = y - 1;          /* over New Year: January belongs to the year before */
   return ed && (e->year ? ed == e->year : ed >= e->firstYear) ? ed : 0;

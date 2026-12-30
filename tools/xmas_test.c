@@ -23,7 +23,12 @@ static void events(void) {
   CK(Ev_Edition(x, 2026, 12, 24) == 2026 && Ev_Edition(x, 2027, 1, 1) == 2026 && !Ev_Edition(x, 2027, 1, 2) && !Ev_Edition(x, 2026, 1, 1) && !Ev_Edition(x, 2027, 12, 25));
   CK(!Ev_Edition(v, 2027, 2, 7) && Ev_Edition(v, 2027, 2, 8) == 2027 && Ev_Edition(v, 2027, 2, 14) == 2027 && Ev_Edition(v, 2027, 2, 16) == 2027 && !Ev_Edition(v, 2027, 2, 17));
   CK(Ev_Edition(v, 2031, 2, 14) == 2031 && !Ev_Edition(v, 2026, 2, 14) && !Ev_Edition(v, 0, 0, 0));
-  for (i = 2026; i < 2030; i++) for (j = 1; j <= 12; j++) for (d = 1; d <= dim[j]; d++) { int on = 0; for (e = 0; e < EV_COUNT; e++) on += Ev_Edition(Ev_Get(e), i, j, d) != 0; if (on > 1) CK(!"two events on one day"); }
+  { static const int es[][3] = { { 2027, 3, 28 }, { 2028, 4, 16 }, { 2029, 4, 1 }, { 2030, 4, 21 }, { 2035, 3, 25 }, { 2038, 4, 25 }, { 2285, 3, 22 } }; const EvDef *q = Ev_Get(EV_EASTER);
+    for (i = 0; i < 7; i++) { CK(Ev_EasterDay(es[i][0]) == es[i][2] + (es[i][1] == 4 ? 31 : 0)); CK(Ev_Edition(q, es[i][0], es[i][1], es[i][2]) == es[i][0]); }
+    CK(!Ev_Edition(q, 2027, 3, 20) && Ev_Edition(q, 2027, 3, 21) && Ev_Edition(q, 2027, 3, 29) && !Ev_Edition(q, 2027, 3, 30) && !Ev_Edition(q, 2026, 4, 5) && Ev_Edition(q, 2029, 3, 25) && Ev_Edition(q, 2029, 4, 2) && !Ev_Edition(q, 2029, 4, 3)); }
+  { const EvDef *h = Ev_Get(EV_HALLOWEEN), *n = Ev_Get(EV_NOEL); CK(!Ev_Edition(h, 2027, 10, 23) && Ev_Edition(h, 2027, 10, 24) && Ev_Edition(h, 2027, 11, 1) && !Ev_Edition(h, 2027, 11, 2));
+    CK(!Ev_Edition(n, 2026, 12, 25) && !Ev_Edition(n, 2027, 1, 1) && Ev_Edition(n, 2027, 12, 24) == 2027 && Ev_Edition(n, 2028, 1, 1) == 2027 && !Ev_Edition(n, 2028, 1, 2)); }
+  for (i = 2026; i < 2060; i++) for (j = 1; j <= 12; j++) for (d = 1; d <= dim[j]; d++) { int on = 0; for (e = 0; e < EV_COUNT; e++) on += Ev_Edition(Ev_Get(e), i, j, d) != 0; if (on > 1) CK(!"two events on one day"); }
   for (e = 0; e < EV_COUNT; e++) {
     const EvDef *q = Ev_Get(e); int hunt = 0;
     CK(strlen(q->key) <= 12); for (i = 0; i < e; i++) CK(strcmp(q->key, Ev_Get(i)->key));

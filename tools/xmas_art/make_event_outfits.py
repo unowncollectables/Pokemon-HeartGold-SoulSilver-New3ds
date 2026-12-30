@@ -25,12 +25,11 @@ EVENTS = {
    ('sweet', dict(arm=('a84878', 'f088b0'), tie='f8f8f8', ethan=suit('formal pink', 'formal bottoms m pink', 'flower red'), lyra=suit('formal pink', 'ribbon skirt pink', 'ribbon'))),
    ('royal', dict(arm=('8c1428', 'cc2430'), tie='f8d048', ethan=suit('lord suit top red', 'lord suit pants', 'crown gold'), lyra=suit('lord suit top red', 'long skirt pink', 'crown gold'))),
    ('cupid', dict(arm=('b8b8d0', 'f8f8f8'), wings=1, ethan=suit('t-shirt white', 'shorts white'), lyra=suit('t-shirt white', 'ribbon skirt pink'))) ]),
- # ideas, NOT in the game: every part is ready in the pack, so an event only needs its table entry (docs/EVENTS.md)
- 'halloween': dict(tab='kXoTabHalloween', out=[
-   ('devil', dict(arm=('8c1428', 'cc2430'), tie='d83038', ethan=suit('trenchcoat red', 'pants and boots black', 'devil'), lyra=suit('classy top f black', 'ribbon skirt red', 'devil'))),
+ 'hal': dict(tab='kXoTabHal', out=[
    ('cat', dict(arm=('282830', '505060'), tie='986090', ethan=suit('hoodie black', 'jeans black', 'cat'), lyra=suit('school top f dark', 'long skirt  black', 'cat'))),
+   ('devil', dict(arm=('8c1428', 'cc2430'), tie='d83038', ethan=suit('trenchcoat red', 'pants and boots black', 'devil'), lyra=suit('classy top f black', 'ribbon skirt red', 'devil'))),
    ('vampire', dict(arm=('503060', '805090'), tie='805090', ethan=suit('lord suit top purple', 'lord suit pants'), lyra=suit('lord suit top purple', 'long skirt purple'))) ]),
- 'easter': dict(tab='kXoTabEaster', out=[
+ 'eas': dict(tab='kXoTabEas', out=[
    ('bonnet', dict(arm=('3060a0', '78a8e8'), tie='f8f8f8', ethan=suit('v-neck yellow', 'jeans light blue', 'straw hat'), lyra=suit('collared shirt light blue', 'ribbon skirt blue', 'bonnet'))),
    ('garden', dict(arm=('186030', '58a868'), tie='f8d048', ethan=suit('t-shirt green', 'shorts white', 'sun hat'), lyra=suit('collared shirt white', 'ribbon skirt green', 'straw hat'))),
    ('flower', dict(arm=('a07818', 'f8d048'), tie='5078d0', ethan=suit('collared shirt white', 'formal bottoms m blue', 'flower blue'), lyra=suit('v-neck yellow', 'ribbon skirt green', 'flower blue'))) ]),
