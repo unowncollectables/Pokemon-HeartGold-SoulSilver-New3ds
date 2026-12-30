@@ -95,7 +95,7 @@ static PK4 Model(ushort species, byte level, Nature nature, int abilityBit, bool
         Version = GameVersion.SS, Language = (int)LanguageID.English, Ball = (byte)Ball.Poke };
     var rnd = new Random(2026);
     do pk.PID = (uint)rnd.NextInt64(1, 1L << 32);
-    while (pk.PID % 25 != (uint)nature || (pk.PID & 1) != abilityBit || pk.IsShiny != shiny);
+    while (pk.PID % 25 != (uint)nature || (pk.PID & 1) != abilityBit || pk.IsShiny != shiny || !PidOk(species, pk.PID));
     pk.Gender = EntityGender.GetFromPID(species, pk.PID);
     pk.RefreshAbility(abilityBit);
     pk.IV_HP = 21; pk.IV_ATK = 17; pk.IV_DEF = 9; pk.IV_SPA = 14; pk.IV_SPD = 26; pk.IV_SPE = 30;
@@ -109,6 +109,8 @@ static PK4 Model(ushort species, byte level, Nature nature, int abilityBit, bool
     pk.ResetPartyStats(); pk.RefreshChecksum();
     return pk;
 }
+// same rule as Ev_PidOk in platform/xmas.c, which the game uses for the real gift
+static bool PidOk(ushort species, uint pid) => species switch { 478 or 413 => (pid & 0xFF) < 127, 475 or 414 => (pid & 0xFF) >= 127, 416 => (pid & 0xFF) < 31, _ => true };
 static int LevelOneVerdict() => new LegalityAnalysis(Model(133, 36, Nature.Timid, 1, true, 229, [273, 281, 226, 216], 1)).Valid ? 0 : 1;
 static int Check(string name, PKM pk)
 {

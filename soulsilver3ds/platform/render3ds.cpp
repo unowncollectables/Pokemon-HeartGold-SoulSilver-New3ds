@@ -736,8 +736,14 @@ static int sumIvCfg(void);static void drawSumIV(u32*img,int eye=0){int cfg=sumIv
 #define SS3DS_VAL_SUM
 #include "ss3ds_val_art.h"
 #undef SS3DS_VAL_SUM
+#define SS3DS_EAS_SUM
+#include "ss3ds_eas_art.h"
+#undef SS3DS_EAS_SUM
+#define SS3DS_HAL_SUM
+#include "ss3ds_hal_art.h"
+#undef SS3DS_HAL_SUM
 extern "C" volatile int P3DS_SumGift; /* 0 = not a gift, else 1 + the event it came from (EV_* in xmas.h) */
-static const struct{const uint16_t*pal;const uint8_t*rle;const uint16_t*badge;}kEvSum[EV_COUNT]={{kXsPal,kXsRle,kXbPix},{kVsPal,kVsRle,kVbPix}};
+static const struct{const uint16_t*pal;const uint8_t*rle;const uint16_t*badge;}kEvSum[EV_COUNT]={{kXsPal,kXsRle,kXbPix},{kVsPal,kVsRle,kVbPix},{kEasSumPal,kEasSumRle,kEasBadge},{kHalSumPal,kHalSumRle,kHalBadge},{kXsPal,kXsRle,kXbPix}};
 static u32 xsConv(u16 c){unsigned r=c&31,g=(c>>5)&31,b=(c>>10)&31;return 0xFF000000u|((b<<3|b>>2)<<16)|((g<<3|g>>2)<<8)|(r<<3|r>>2);}
 static void drawSumXmas(u32*img,int eye=0){(void)eye;const int gev=P3DS_SumGift-1;if(!img||!P3DS_SumOpen||gev<0||gev>=EV_COUNT)return;const auto&art=kEvSum[gev];
  const int xx=184,yy=48,bx=236,by=50;
@@ -2256,7 +2262,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {22,"Fast text","Speeds up text boxes: 2X, 4X, or instant. Never skips a prompt."},
      {69,"Hold B skips text","Holding B prints text instantly and moves on. Never picks a choice."},
      {70,"Auto-advance text","Text boxes move on by themselves after a moment."},
-     {kXmasItem,"Seasonal events","Christmas, Valentine's and later ones, by the date: a gift in Goldenrod, a hunt and a page on the map panel. OFF hides all of it; your progress is kept."},
+     {kXmasItem,"Seasonal events","Christmas, Valentine's, Easter and Halloween, by the date: a gift in Goldenrod, a hunt and a page on the map panel. OFF hides all of it; your progress is kept."},
      {kTasksItem,"Daily tasks","Daily and weekly goals pay bag items. ON saves steps in the background. TEST gives tiny goals. SYNC writes every step and can cause stutter."},
      {kTownLifeItem,"Town life","Poke Marts close 10 PM to 4 AM, your partner reacts to weather and places and finds items, festival days bring guests and fireworks. Pick one part or ALL."},
      {kWildMixItem,"Wild mix","Hoenn and Sinnoh Pokemon join the wild in grass, caves and water, picked to fit each place. A few rare ones come after the Hall of Fame. Never the Safari Zone or Bug Contest. Default OFF."},

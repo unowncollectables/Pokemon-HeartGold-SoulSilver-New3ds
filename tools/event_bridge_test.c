@@ -7,6 +7,8 @@
 #include <time.h>
 #include "ss3ds_xmas_outfits.h"
 #include "ss3ds_val_outfits.h"
+#include "ss3ds_eas_outfits.h"
+#include "ss3ds_hal_outfits.h"
 static int fails, checks, cfg = 1; static time_t clk;
 #define CK(c) do { checks++; if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 time_t time(time_t *t) { if (t) *t = clk; return clk; }
@@ -35,6 +37,15 @@ static int wears(const XoEntry *e) { int i, k, px = 0, bad = 0; const unsigned c
   for (i = 0; i < e->nfr; i++) for (px = 0; px < 1024; r += 2) for (k = 0; k < r[0]; k++, px++) bad += (file[0x1000 + 512 * i + px / 2] >> (px & 1) * 4 & 15) != r[1]; return !bad; }
 static void clothes(const XoEntry *t, int n) { int o, i, seen = 0; for (o = 1; o <= 3; o++) { CK(P3DS_XmasToggleOutfit(o) == o); for (i = 0; i < n; i++) if (t[i].outfit == o) { blank(t[i].nfr); P3DS_XmasOutfitApply(t[i].mid, file, sizeof file); CK(wears(&t[i])); seen++; } CK(P3DS_XmasToggleOutfit(o) == 0); blank(4); P3DS_XmasOutfitApply(73, file, sizeof file); CK(!file[0x902]); } CK(seen == 48); }
 #define TAB(t) t, (int)(sizeof t / sizeof t[0])
+/* one whole run of an event: gift, hunt, rewards, clothes, then the day after */
+static void season(int ev, int y, int m, int d, int y2, int m2, int d2, int n, const XoEntry *t, int nt) {
+  XmasView v; int i, q = 0, ms, it, k; const char *s; const unsigned pid = 5000 + ev;
+  CK(boot(y, m, d)); CK(P3DS_EvCurrent() == ev && P3DS_XmasOffer() == 1 && !P3DS_XmasEnrolled()); deco(1); CK(SS3DS_XmasOrnTotal() == n);
+  CK(P3DS_XmasBegin(3, pid, 77)); P3DS_XmasGranted(); save(); CK(P3DS_XmasIsGift(pid, 77) == 1 + ev && P3DS_XmasOffer() == 0);
+  for (i = 0; i < 72; i++) if (active((unsigned)i)) { CK(P3DS_XmasCollect((unsigned)i, n)); if (P3DS_XmasRewardPending(&ms)) { CK(ms == 2 * q++); CK(P3DS_EvReward(ms, &it, &k, &s) && it && k && s[0]); P3DS_XmasRewardGranted(ms); save(); } }
+  CK(q == 2 && P3DS_XmasViewGet(&v) && v.percent == 100 && v.outfits == 15 && v.ev == ev); clothes(t, nt);
+  CK(boot(y, m, d)); CK(P3DS_XmasOffer() == 0 && P3DS_XmasCount(n) == (unsigned)n);
+  CK(boot(y2, m2, d2)); CK(P3DS_EvCurrent() == EV_XMAS && P3DS_XmasIsGift(pid, 77) == 1 + ev && P3DS_XmasIsGift(1001, 77) == 1 + EV_XMAS && P3DS_XmasCount(68) == 1); deco(0); }
 int main(void) {
   XmasView v; unsigned pid, ot; int ms, it, q, i; const char *m; unsigned short g[13];
   /* before, during and after Christmas: as in the first release */
@@ -58,6 +69,8 @@ int main(void) {
   /* over: back to Christmas, both gifts keep their pictures; next year a fresh Valentine's */
   CK(boot(2027, 2, 17)); CK(P3DS_EvCurrent() == EV_XMAS && P3DS_XmasCount(68) == 1 && P3DS_XmasOutfitActive() == 0); /* Cupid stays in February */ CK(P3DS_XmasIsGift(2002, 77) == 1 + EV_VALENTINE && P3DS_XmasIsGift(1001, 77) == 1 + EV_XMAS && !P3DS_XmasIsGift(1001, 78));
   CK(boot(2028, 2, 10)); CK(P3DS_EvCurrent() == EV_VALENTINE && P3DS_XmasOffer() == 1 && P3DS_XmasCount(14) == 0); CK(P3DS_XmasIsGift(2002, 77) == 1 + EV_VALENTINE);
+  season(EV_EASTER, 2027, 3, 28, 2027, 3, 30, 18, TAB(kXoTabEas)); season(EV_HALLOWEEN, 2027, 10, 31, 2027, 11, 2, 13, TAB(kXoTabHal)); season(EV_NOEL, 2027, 12, 31, 2028, 1, 2, 68, TAB(kXoTab));
+  season(EV_EASTER, 2028, 4, 17, 2028, 4, 18, 18, TAB(kXoTabEas)); /* another date, a fresh file */
   CK(boot(2027, 1, 20)); for (i = 0; i < 72; i++) if (active((unsigned)i)) P3DS_XmasCollect((unsigned)i, 68); clothes(TAB(kXoTab));
   CK(boot(2028, 2, 10)); cfg = 0; CK(P3DS_XmasOffer() == 0 && !P3DS_XmasEnrolled() && !P3DS_XmasIsGift(2002, 77)); deco(0); cfg = 1;
   printf("bridge: %d checks, %d failed\n", checks, fails); return fails != 0;

@@ -20,13 +20,16 @@ if s.count(bss) != 1:
 # the window (run on bb6024d failed this assert). The log ring (logring.c,
 # 640 KiB of plain native buffers: ring + detail ring) now goes above the
 # gap too. That leaves several hundred KiB of room below the window.
-# 2026-12-30: the Valentine's art (PR 663) used up that room and main stopped
-# linking, about 30 KiB over. The local wireless peer table (wm_uds.o,
-# 270 KiB, plain native memory) moves above the gap as well.
-s = s.replace(bss, '''*(EXCLUDE_FILE (*g2d_NOB_load.c.o *g2d_NCL_load.c.o */full/build/logring.o */full/build/wm_uds.o) .bss.*)
+s = s.replace(bss, '''*(EXCLUDE_FILE (*g2d_NOB_load.c.o *g2d_NCL_load.c.o */full/build/logring.o) .bss.*)
         __ss_low_bss_end = ABSOLUTE(.);
         . = MAX(ABSOLUTE(.), 0x02800000);
         *(.bss.*)''')
+# 2026-12-30: the seasonal events' outfit tables (PR 665, ~540 KiB of code data)
+# push the low half up again. Two more plain native buffers go above the gap:
+# the ROM read cache (romfs.o, 513 KiB) and the wide screen work area
+# (widecomp.o, 432 KiB). The room left below the window is unused memory, so
+# do not move more than a build needs.
+s = s.replace('*/full/build/logring.o', '*/full/build/logring.o */full/build/widecomp.o *romfs.o', 1)
 s += '''
 ASSERT(__ss_low_bss_end <= 0x027ffc00,
        "BSS overlaps DS system RAM; move more buffers above 0x02800000 in mkld_ss.py")

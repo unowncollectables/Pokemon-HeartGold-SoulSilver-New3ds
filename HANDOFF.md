@@ -10,9 +10,10 @@ Short on purpose. The old running notes (920 lines of per-run test results, 2026
 - **Party Exp. Share** (`exp_share_all`, 0 OFF, 1 FULL, 2 HALF, 0362). `Task_GetExp` only. Log `[EXPALL]`.
 - **Catch swap** (`catch_swap`, default OFF, 0364). The catch is saved to the PC first, as always. The swap runs after the battle, when the party is written back, and changes the two places: the old party member lands in the box slot the catch had. If anything does not match, nothing is moved and the catch stays in the PC. Holders of Mail or a Ball Capsule are refused. Log `[SWAP]`. Test this one on a save you have a copy of first.
 - 0364 changes `call-retargets.json` and `seeds.json`, so the first build after it recompiles the whole game once.
-## Seasonal events (2026-12-29, patch 0361, unbuilt)
 
-The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it. Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
+## Seasonal events (2026-12-29, patches 0361 and 0371, unbuilt)
+
+The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it; Easter, Halloween and a yearly Christmas followed as data and art, plus patch 0371 (hook 0348 v12: the PID of an evolved gift such as Froslass matches its gender). Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
 
 ## Global Terminal (2026-12-29, patch and hook 0370, never run on a console)
 
