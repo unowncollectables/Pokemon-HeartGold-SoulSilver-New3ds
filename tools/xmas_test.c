@@ -40,8 +40,8 @@ static void events(void) {
   sprintf(d2, "%s/", dir);
   Ev_Use(EV_XMAS, 2026); Xmas_Init(&s, 7); CK(Xmas_GiftBegin(&s, 2026, 12, 25, 1, 11, 22)); CK(Xmas_SaveDone(&s)); CK(Xmas_Save(&s, d2));
   Ev_Use(EV_VALENTINE, 2027); CK(!Xmas_InWindow(2026, 12, 25) && Xmas_InWindow(2027, 2, 14) && !Xmas_InWindow(2028, 2, 14));
-  CK(Xmas_Load(&t, d2, 7) == 0 && t.choice == 0); CK(Xmas_GiftBegin(&t, 2027, 2, 14, 3, 33, 22)); CK(Xmas_SaveDone(&t)); CK(t.outfitsUnlocked == 1); CK(Xmas_Save(&t, d2));
-  { int m = -1, got = 0; for (i = 0; i < 14; i++) { CK(Xmas_Collect(&t, (unsigned)i, 14)); if (Xmas_NextReward(&t, &m)) { CK(m == got); got++; CK(Xmas_RewardGranted(&t, m)); CK(Xmas_SaveDone(&t)); } } CK(got == 4); CK(!Xmas_NextReward(&t, &m)); CK(t.outfitsUnlocked == 1); }
+  CK(Xmas_Load(&t, d2, 7) == 0 && t.choice == 0); CK(Xmas_GiftBegin(&t, 2027, 2, 14, 3, 33, 22)); CK(!Xmas_SetOutfit(&t, 1)); CK(Xmas_SaveDone(&t)); CK(t.outfitsUnlocked == 3); CK(Xmas_Save(&t, d2)); /* the gift brings the first outfit */
+  { int m = -1, got = 0; for (i = 0; i < 14; i++) { CK(Xmas_Collect(&t, (unsigned)i, 14)); if (Xmas_NextReward(&t, &m)) { CK(m == 2 * got); got++; CK(Xmas_RewardGranted(&t, m)); CK(Xmas_SaveDone(&t)); } } CK(got == 2); CK(!Xmas_NextReward(&t, &m)); CK(t.outfitsUnlocked == 15); }
   Ev_Use(EV_VALENTINE, 2028); CK(Xmas_Load(&t, d2, 7) == 0 && t.choice == 0);
   Ev_Use(EV_VALENTINE, 2027); CK(Xmas_Load(&t, d2, 7) == 1 && t.giftPid == 33);
   Ev_Use(EV_XMAS, 2026); CK(Xmas_Load(&t, d2, 7) == 1 && t.giftPid == 11);

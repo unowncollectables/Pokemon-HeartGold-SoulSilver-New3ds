@@ -38,7 +38,7 @@ static const EvDef kEv[EV_COUNT] = {
       { 175, 36, NAT_MODEST, 1, 0, 107 /* Shiny Stone */, { 417, 0, 0 }, { 417, 273, 53, 247 } },       /* Togepi: Nasty Plot, Wish, Flamethrower, Shadow Ball */
       { 280, 36, NAT_MODEST, 1, 1, 218 /* Soothe Bell */, { 194, 261, 0 }, { 194, 261, 94, 85 } } },  /* shiny Ralts: Destiny Bond, Will-O-Wisp, Psychic, Thunderbolt */
     .bonusItem = 496, /* Love Ball */
-    .giftOutfit = 0,
+    .giftOutfit = 1, /* Sweetheart */
     .text = {
       [EVT_GREET] = "Happy Valentine's Day, Trainer!\nI have three gifts to share.",
       [EVT_BYE] = "Come back any time before\nValentine's week is over!",
@@ -50,7 +50,7 @@ static const EvDef kEv[EV_COUNT] = {
       [EVT_REVEALB] = "Level 36, Timid nature,\nability Swift Swim.", "Level 36, Modest nature,\nability Serene Grace.", "Level 36, Modest nature,\nability Trace.",
       [EVT_MOVES] = "It knows Aqua Jet, Aqua Ring,\nIce Beam and Sweet Kiss.", "It knows Nasty Plot, Wish,\nFlamethrower and Shadow Ball.", "It knows Destiny Bond, Will-O-Wisp,\nPsychic and Thunderbolt." },
     .huntAll = 0, .hunt = EV_HUNT_VALENTINE,
-    .reward = { { 93, 5, 0, "Heart Scales", "A quarter of the hearts!\nYou got 5 Heart Scales." }, { 51, 3, 0, "3 PP Up", "Half of the hearts!\nYou got 3 PP Ups." },
-                { 50, 3, 0, "3 Rare Candy", "Three quarters of them!\nYou got 3 Rare Candy." }, { 53, 1, 0, "PP Max", "You found every heart!\nYou got a PP Max." } },
-    .things = "HEARTS", .complete = "Your wreath is", .outfit = { 0, 0, 0 } },
+    .reward = { { 93, 5, 0, "Heart Scales", "A quarter of the hearts!\nYou got 5 Heart Scales." }, { 0, 0, 2, "Royal outfit", 0 },
+                { 53, 1, 0, "PP Max", "Three quarters of them!\nYou got a PP Max." }, { 0, 0, 3, "Cupid outfit", 0 } },
+    .things = "HEARTS", .complete = "Your wreath is", .outfit = { "Sweetheart", "Royal", "Cupid" } },
 };

@@ -504,6 +504,8 @@ static const struct { const char *key; int def; } kCfgDefaults[] = {
     { "battle_area", 0 },
     /* 2026-12-24 Battle layout (render3ds.cpp row 108, gpuscale.c gOy, widecomp.c WC_ComposeObjOuter): NATIVE (1) lays battles out for 400x240; DS (0) is the old layout. */
     { "battle_boxes", 0 },
+    /* 2026-12-29 Goldenrod Global Terminal counters (hook 0370, ss3ds_gds.c). */
+    { "global_terminal", 0 },
 };
 /* The default a missing key gets: this table if it lists the key, else the caller's `def`. logring.c reports with it, so the two cannot drift. */
 int P3DS_CfgDefault(const char *key, int def) { for (unsigned i = 0; i < sizeof kCfgDefaults / sizeof kCfgDefaults[0]; i++) if (!strcmp(key, kCfgDefaults[i].key)) return kCfgDefaults[i].def; return def; }

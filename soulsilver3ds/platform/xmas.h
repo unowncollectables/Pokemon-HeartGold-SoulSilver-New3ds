@@ -10,7 +10,7 @@ extern "C" {
 #define XMAS_MAX_ORN 128                 /* bitset capacity; manifest size N must be 1..XMAS_MAX_ORN */
 enum { XMAS_GIFT_NONE = 0, XMAS_GIFT_DELIBIRD = 1, XMAS_GIFT_STANTLER = 2, XMAS_GIFT_EEVEE = 3 };
 enum { XMAS_TXN_NONE = 0, XMAS_TXN_PENDING = 1, XMAS_TXN_COMMITTED = 2, XMAS_TXN_AMBIGUOUS = 3 };
-enum { XMAS_OUT_NORMAL = 0, XMAS_OUT_SANTA = 1, XMAS_OUT_ELF = 2, XMAS_OUT_SNOWMAN = 3 };
+enum { XMAS_OUT_NORMAL = 0, XMAS_OUT_SANTA = 1, XMAS_OUT_ELF = 2, XMAS_OUT_SNOWMAN = 3 }; /* another event has its own three under the same numbers (EvDef.outfit) */
 /* ---- the event table ---- */
 enum { EV_XMAS, EV_VALENTINE, EV_COUNT };                /* index = art slot too: append only */
 /* line numbers of EvDef.text; hook 0348 has the same list (three lines from EVT_PICK on: one per gift) */

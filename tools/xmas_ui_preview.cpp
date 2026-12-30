@@ -30,11 +30,11 @@ int main(int argc, char **argv) {
     snprintf(p, sizeof p, "%s_%u.ppm", argv[1], c); compose(p, T, m, 0, 0, 0, 0);
     printf("info %u: %d strings drawn, %d of them sharp\n", c, gRec.n, gList.n); }
   host.outfits = 14; gXtTap = true; for (int w = 1; w <= 3; w++) { host.outfitActive = w; xtFrame(gPg); snprintf(p, sizeof p, "%s_worn%d.ppm", argv[1], w); compose(p, T, m, 0, 0, 0, 0); }
-  /* Valentine's: 14 hearts, four item rewards, no outfits */
+  /* Valentine's: 14 hearts, two items, three outfits */
   host = XmasView(); host.ev = EV_VALENTINE; host.total = 14; gXtTap = false; prev = -1;
-  for (unsigned c : { 0u, 1u, 4u, 7u, 11u, 13u, 14u }) { host.count = c; host.percent = Xmas_Percent(c, 14); host.earned = Xmas_MilestoneCount(c, 14); host.paid = c == 7 ? 1 : host.earned;
+  for (unsigned c : { 0u, 1u, 4u, 7u, 11u, 13u, 14u }) { host.count = c; host.percent = Xmas_Percent(c, 14); host.earned = Xmas_MilestoneCount(c, 14); host.paid = host.earned & 5; host.outfits = 3 | (host.earned & 2 ? 4 : 0) | (host.earned & 8 ? 8 : 0); host.outfitActive = c == 14 ? 3 : c >= 7 ? 1 : 0;
     xtFrame(gPg); snprintf(p, sizeof p, "%s_val%u.ppm", argv[1], c); compose(p, T, m, 0, 0, 0, 0); printf("info valentine %u: %d strings drawn, %d of them sharp\n", c, gRec.n, gList.n); }
-  expect(gXtRow[0][0] < 0, "no outfits: nothing to tap on the page");
+  expect(gXtRow[2][0] >= 0, "the outfits can be tapped");
   gPg.xtOpen = false; snprintf(p, sizeof p, "%s_valmap.ppm", argv[1]); compose(p, T, m, 0, 0, 0, 0); gPg.xtOpen = true;
   hostOn = 0; xtFrame(gPg); expect(!gPg.xtOpen, "turned off in Settings: the page closes");
   return fails ? 1 : 0; }

@@ -371,7 +371,7 @@ def main():
                         h.write(' %s,\n'%', '.join(map(str,runs)))
                     h.write('};\n'); tab.append((o,mid[w],nm,n)); rows.append((px,cols))
         h.write('/* outfit (1 Santa, 2 Elf, 3 Snowman), mmodel member id, palette, pixel runs (frames 1..n in order), n */\n')
-        h.write('static const struct { uint8_t outfit; uint16_t mid; const uint16_t *pal; const uint8_t *pix; uint8_t nfr; } kXoTab[] = {\n')
+        h.write('typedef struct { uint8_t outfit; uint16_t mid; const uint16_t *pal; const uint8_t *pix; uint8_t nfr; } XoEntry;\nstatic const XoEntry kXoTab[] = {\n')
         for o,mid,nm,n in tab: h.write('  { %d, %d, kXoPal_%s, kXoPix_%s, %d },\n'%(o,mid,nm,nm,n))
         h.write('};\n')
     print('wrote',out,os.path.getsize(out),'bytes')

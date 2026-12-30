@@ -562,6 +562,12 @@ daily_tasks=1  (2026-12-08, Settings > Play > Daily tasks, hook 0312 + platform 
   Honey, Pearl, Heart Scale, Potion...) into the bag (full bag = nothing). FESTIVALS (0311): real holidays (New Year, Valentine, Halloween, Christmas) and
   the weekend of each weekly season bring a toast on entering a town, confetti, summer/New Year night fireworks, and limited-time guest Pokemon among the
   visible wilds and town residents. Logs [SHOP] [PARTNER] [EVENT] [TOWNLIFE].
+global_terminal=0  L+R+Y > PLAY > Global Terminal (2026-12-29, hook 0370). Experimental.
+  ON opens the counters of the Goldenrod Global Terminal: Battle Videos (3F), Box Data
+  and Dress-Up (2F), Trainer and Battle Video Rankings (1F), on the community server
+  the GTS desk uses. Needs Wi-Fi and every cheat off. What you send there (a video, a box,
+  a dress-up photo, your trainer name) is public. OFF (default): a toast says how to turn it on.
+  Log lines: [GDS]. The Wi-Fi Plaza stays closed.
 battle_area=0      L+R+Y > DEBUG > Battle area (press SELECT in the menu to show
   the DEBUG tab). Press B to save. (2026-12-18, hook 0340; moved from BATTLE
   to DEBUG on 2026-12-19 at Nathan's ask; ART removed 2026-12-19, a saved 2

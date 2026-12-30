@@ -255,23 +255,27 @@ int P3DS_XmasToggleOutfit(int out) {
   return r;
 }
 /* ---- Christmas outfits: swap the avatar's texels + palette in place after the game read the mmodel member (hook 0352) ----------------------------
-   Table-driven (ss3ds_xmas_outfits.h, made by tools/xmas_art/make_outfits.py). A state with no entry, or an outfit not drawn for it, stays stock.
+   Table-driven, one table per event (made by tools/xmas_art/make_outfits.py and make_event_outfits.py). A state with no entry, or an outfit not drawn for it, stays stock.
    Same file size and TEX0 layout, so nothing else changes. */
 #include "ss3ds_xmas_outfits.h"
+#include "ss3ds_val_outfits.h"
+#define XO_TAB(t) { t, (int)(sizeof t / sizeof t[0]) }
+static const struct { const XoEntry *t; int n; } kEvOutfits[EV_COUNT] = { [EV_XMAS] = XO_TAB(kXoTab), [EV_VALENTINE] = XO_TAB(kXoTabVal) }; /* an event without clothes stays empty */
 static unsigned u16le(const unsigned char *p) { return p[0] | (p[1] << 8); }
 static unsigned u32le(const unsigned char *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned)p[3] << 24); }
 void P3DS_XmasOutfitApply(unsigned mid, unsigned char *buf, unsigned size) {
-  unsigned char *t = 0, *dict, *names, *ent; unsigned texoff, tdo, palinfo, pdo, cnt, p, dsz; int worn, e, n, i;
+  unsigned char *t = 0, *dict, *names, *ent; unsigned texoff, tdo, palinfo, pdo, cnt, p, dsz; int worn, e, n, i, ev, ne; const XoEntry *tab;
   if (mid != 69 && mid != 70 && (mid < 71 || mid > 90) && mid != 207 && mid != 208) return;
-  worn = P3DS_XmasOutfitActive(); if (worn < 1 || worn > 3) return;
-  for (e = 0; e < (int)(sizeof kXoTab / sizeof kXoTab[0]); e++) if (kXoTab[e].mid == mid && kXoTab[e].outfit == worn) break;
-  if (e == (int)(sizeof kXoTab / sizeof kXoTab[0])) return;
+  LK(); worn = (bound && S.enrolled && P3DS_XmasCfg()) ? (int)S.outfitActive : 0; ev = Ev_Index(); UK(); if (worn < 1 || worn > 3) return;
+  tab = kEvOutfits[ev].t; ne = kEvOutfits[ev].n;
+  for (e = 0; e < ne; e++) if (tab[e].mid == mid && tab[e].outfit == worn) break;
+  if (e == ne) return;
   for (i = 0; i + 4 < (int)size; i++) if (buf[i] == 'T' && buf[i + 1] == 'E' && buf[i + 2] == 'X' && buf[i + 3] == '0') { t = buf + i; break; }
   if (!t) return;
   texoff = u16le(t + 0x0E); tdo = u32le(t + 0x14); palinfo = u16le(t + 0x34); pdo = u32le(t + 0x38);
   cnt = t[palinfo + 1]; p = palinfo + 4 + 8 + 4 * cnt; dsz = u16le(t + p); p += 4;
-  { unsigned po = u16le(t + p) * 8; for (i = 0; i < 16; i++) { t[pdo + po + 2 * i] = kXoTab[e].pal[i] & 255; t[pdo + po + 2 * i + 1] = kXoTab[e].pal[i] >> 8; } }
-  { const uint8_t *fr[256]; const uint8_t *r = kXoTab[e].pix; int nf = kXoTab[e].nfr;
+  { unsigned po = u16le(t + p) * 8; for (i = 0; i < 16; i++) { t[pdo + po + 2 * i] = tab[e].pal[i] & 255; t[pdo + po + 2 * i + 1] = tab[e].pal[i] >> 8; } }
+  { const uint8_t *fr[256]; const uint8_t *r = tab[e].pix; int nf = tab[e].nfr;
     for (int f = 1; f <= nf && f < 256; f++) { fr[f] = r; int px = 0; while (px < 1024) { px += r[0]; r += 2; } }
     cnt = t[texoff + 1]; p = texoff + 4 + 8 + 4 * cnt; dsz = u16le(t + p); p += 4;
     dict = t + p; names = dict + cnt * dsz;
@@ -283,5 +287,5 @@ void P3DS_XmasOutfitApply(unsigned mid, unsigned char *buf, unsigned size) {
       { unsigned char *tex = t + tdo + u16le(ent) * 8; const uint8_t *q = fr[fno]; int px = 0;
         while (px < 1024) { int len = q[0], v = q[1]; q += 2;
           for (; len > 0; len--, px++) if (v != kXoKeep) { unsigned char *b = tex + (px >> 5) * 16 + ((px & 31) >> 1); if (px & 1) *b = (*b & 0x0F) | (v << 4); else *b = (*b & 0xF0) | v; } } } } }
-  PSPNativeMemLog("[XMAS] outfit %d applied to mmodel %u", worn, mid);
+  PSPNativeMemLog("[XMAS] %s outfit %d applied to mmodel %u", Ev_Get(ev)->key, worn, mid);
 }

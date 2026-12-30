@@ -9,5 +9,5 @@ Per-file credits are in the file headers; this is the overview.
 - ZallaxDev/pokeemerald-3Ds-dualscreen: idea for the touch-screen Start menu (`bottom_menu`); no code used.
 - Claude (Anthropic): AI pair-programmer that wrote much of this port's platform code and patches; credited on the boot splash.
 
-## Christmas outfit art
-The Santa, Elf and Snowman avatar frames (`soulsilver3ds/platform/ss3ds_xmas_outfits.h`) are made by `tools/xmas_art/make_outfits.py` from "Trainer battlers - Character Customization Resources (Gen 4)" by Poltergeist (Coffee Cup), https://eeveeexpo.com/resources/317/. The author allows free editing, use and sharing. Hats, trims, scarf, ears, pigtails and fishing rod were added by this project. The pack itself is not in this repository.
+## Event outfit art
+The Santa, Elf and Snowman avatar frames (`soulsilver3ds/platform/ss3ds_xmas_outfits.h`) are made by `tools/xmas_art/make_outfits.py` from "Trainer battlers - Character Customization Resources (Gen 4)" by Poltergeist (Coffee Cup), https://eeveeexpo.com/resources/317/. The Valentine's frames (`ss3ds_val_outfits.h`: Sweetheart, Royal, Cupid) are put together from the same pack by `tools/xmas_art/make_event_outfits.py`. The author allows free editing, use and sharing. Hats, trims, scarf, ears, pigtails, fishing rod, and Cupid's wings, halo and heart were added by this project. The pack itself is not in this repository.
