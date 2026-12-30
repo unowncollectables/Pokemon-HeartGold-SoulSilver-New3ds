@@ -52,7 +52,7 @@ No finished holiday outfits for Ethan and Lyra with bike, surf and fishing frame
 - Gift giver, store decorations and their tiles are fixed in hooks 0348 and 0353 (Goldenrod). Another place or another giver does need a hook change.
 
 ## State (2026-12-29)
-Checked on a PC: the rules (the 201 Christmas checks from before this change pass unchanged), event choice across boots, PKHeX for all six gifts, every outfit frame (48 avatar files, applied to a stand-in avatar file and read back), both pages (the 15 Christmas preview pictures are pixel-identical to the ones before), the hooks' upgrade of an already built tree and a type check of their C against stand-in headers. `xmas.c` and `xmas_bridge.c` compile with devkitARM. **The whole game has not been built with this and it has not run in an emulator or on a 3DS.**
+Checked on a PC: the rules (the 201 Christmas checks from before this change pass unchanged), event choice across boots, PKHeX for all six gifts, every outfit frame (48 avatar files, applied to a stand-in avatar file and read back), both pages (the 15 Christmas preview pictures are pixel-identical to the ones before), the hooks' upgrade of an already built tree and a type check of their C against stand-in headers. `xmas.c` and `xmas_bridge.c` compile with devkitARM; `render3ds.cpp` and `g3soft.cpp` (checked against stand-in game headers) give no compile error that main does not give. **The whole game has not been built with this and it has not run in an emulator or on a 3DS.**
 
 ### Test card for Valentine's (use a copy of the save)
 1. Set the 3DS date to Feb 14 2027. Goldenrod, Department Store: two heart-shaped rose bushes, a string of hearts, the girl right of the door. Take a gift, save.
