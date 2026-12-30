@@ -3,6 +3,10 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
+## Seasonal events (2026-12-29, patch 0361, unbuilt)
+
+The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it. Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
+
 ## Global Terminal (2026-12-29, patch and hook 0370, never run on a console)
 
 - L+R+Y > PLAY > Global Terminal (`global_terminal`, default OFF) opens the Goldenrod counters behind ScrCmd_662: Battle Videos (3F), Box Data and Dress-Up (2F), Trainer and Battle Video Rankings (1F). The GTS desk is a different path and is not touched. OFF, a cheat, or no Wi-Fi: a toast with the reason and the script's own "no connection" result.

@@ -1,11 +1,26 @@
-/* Christmas in Johto 2026 (see xmas.h and docs/CHRISTMAS.md). */
+/* Seasonal events (see xmas.h, event_defs.h and docs/EVENTS.md). */
 #include "xmas.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #define XM_MAGIC 0x53584A43u /* "CJXS" little-endian bytes C J X S */
 #define XM_LEN 112u
-int Xmas_InWindow(int y, int m, int d) { return (y == 2026 && m == 12 && d >= 24 && d <= 31) || (y == 2027 && m == 1 && d == 1); }
+#include "event_defs.h"
+static int gEv, gEdition = 2026;
+const EvDef *Ev_Get(int i) { return i >= 0 && i < EV_COUNT ? &kEv[i] : 0; }
+int Ev_Index(void) { return gEv; }
+void Ev_Use(int i, int edition) { if (Ev_Get(i)) { gEv = i; gEdition = edition; } }
+int Ev_Edition(const EvDef *e, int y, int m, int d) {
+  const int t = m * 100 + d, a = e->m0 * 100 + e->d0, b = e->m1 * 100 + e->d1; int ed = 0;
+  if (a <= b) { if (t >= a && t <= b) ed = y; }
+  else if (t >= a) ed = y;
+  else if (t <= b) ed = y - 1;          /* over New Year: January belongs to the year before */
+  return ed && (e->year ? ed == e->year : ed >= e->firstYear) ? ed : 0;
+}
+unsigned Ev_ItemMask(const EvDef *e) { unsigned i, m = 0; for (i = 0; i < 4; i++) if (e->reward[i].item) m |= 1u << i; return m; }
+int Ev_InHunt(const EvDef *e, unsigned id) { return id < XMAS_MAX_ORN && (e->huntAll || (e->hunt[id >> 3] >> (id & 7) & 1)); }
+int Xmas_InWindow(int y, int m, int d) { const int ed = Ev_Edition(&kEv[gEv], y, m, d); return ed != 0 && ed == gEdition; }
+static void giftOutfit(XmasState *s) { if (kEv[gEv].giftOutfit) s->outfitsUnlocked |= 1u << kEv[gEv].giftOutfit; }
 int Xmas_MilestoneCount(unsigned c, unsigned n) {
   int m = 0;
   if (n == 0 || n > XMAS_MAX_ORN || c > n) return 0;
@@ -52,7 +67,7 @@ int Xmas_GiftBegin(XmasState *s, int y, int m, int d, int choice, unsigned pid, 
 int Xmas_GiftGranted(XmasState *s) { return s->txn == XMAS_TXN_PENDING; }
 int Xmas_SaveDone(XmasState *s) {
   int ch = 0; unsigned ram = (s->milestonePaid >> 8) & 0xFu;
-  if (s->txn == XMAS_TXN_PENDING) { s->txn = XMAS_TXN_COMMITTED; s->outfitsUnlocked |= 1u << XMAS_OUT_SANTA; ch = 1; }
+  if (s->txn == XMAS_TXN_PENDING) { s->txn = XMAS_TXN_COMMITTED; giftOutfit(s); ch = 1; }
   if (ram) { s->milestonePaid = (s->milestonePaid & 0xFu) | ram; s->milestonePaid &= 0xFu; ch = 1; } /* RAM grants become PAID only now */
   if (ch) s->seq++;
   return ch;
@@ -60,15 +75,14 @@ int Xmas_SaveDone(XmasState *s) {
 int Xmas_Reconcile(XmasState *s, int found) {
   if (s->txn != XMAS_TXN_PENDING) return 0;
   s->milestonePaid &= 0xFu; /* an unsaved RAM grant was lost with the RAM: the item is owed again */
-  if (found == 1) { s->txn = XMAS_TXN_COMMITTED; s->outfitsUnlocked |= 1u << XMAS_OUT_SANTA; s->seq++; return 1; }
+  if (found == 1) { s->txn = XMAS_TXN_COMMITTED; giftOutfit(s); s->seq++; return 1; }
   if (found == -1) { s->txn = XMAS_TXN_AMBIGUOUS; s->seq++; return 1; } /* fail closed: no second gift */
   return 0; /* not found: stays PENDING; a regrant must reuse giftPid */
 }
 static void earn(XmasState *s, unsigned n) {
   int m = Xmas_MilestoneCount(Xmas_Count(s, n), n);
   s->milestoneEarned |= (unsigned)m;
-  if (m & 2) s->outfitsUnlocked |= 1u << XMAS_OUT_ELF;
-  if (m & 8) s->outfitsUnlocked |= 1u << XMAS_OUT_SNOWMAN;
+  { int i; for (i = 0; i < 4; i++) if ((m >> i & 1) && kEv[gEv].reward[i].outfit) s->outfitsUnlocked |= 1u << kEv[gEv].reward[i].outfit; }
 }
 int Xmas_Collect(XmasState *s, unsigned id, unsigned n) {
   if (n == 0 || n > XMAS_MAX_ORN || !Xmas_IsActive(id, n) || !s->enrolled) return 0;
@@ -77,9 +91,9 @@ int Xmas_Collect(XmasState *s, unsigned id, unsigned n) {
   return 1;
 }
 int Xmas_NextReward(const XmasState *s, int *milestone) {
-  int i; /* only milestones 0 (PP Max) and 2 (Rare Candy x5) pay a bag item; 1 and 3 are outfits */
-  for (i = 0; i < 4; i += 2)
-    if ((s->milestoneEarned & (1u << i)) && !(s->milestonePaid & (0x101u << i))) { if (milestone) *milestone = i; return 1; }
+  int i; const unsigned pays = Ev_ItemMask(&kEv[gEv]); /* the others are outfits */
+  for (i = 0; i < 4; i++)
+    if ((pays >> i & 1) && (s->milestoneEarned & (1u << i)) && !(s->milestonePaid & (0x101u << i))) { if (milestone) *milestone = i; return 1; }
   return 0;
 }
 int Xmas_RewardGranted(XmasState *s, int ms) {
@@ -126,7 +140,9 @@ int Xmas_Decode(XmasState *s, const unsigned char *in, unsigned n) {
 static int readAll(const char *path, unsigned char *b, unsigned n) { FILE *f = fopen(path, "rb"); unsigned got; if (!f) return 0; got = (unsigned)fread(b, 1, n + 1, f); fclose(f); return got == n; }
 static int exists(const char *path) { FILE *f = fopen(path, "rb"); if (!f) return 0; fclose(f); return 1; }
 static void names(char *a, char *t, char *bk, const char *dir, unsigned binding) {
-  sprintf(a, "%sxmas_%08x.bin", dir, binding); sprintf(t, "%sxmas_%08x.tmp", dir, binding); sprintf(bk, "%sxmas_%08x.bak", dir, binding);
+  char k[24]; /* a yearly event has one file per year: val2027_<hash>.bin */
+  if (kEv[gEv].year) sprintf(k, "%.12s", kEv[gEv].key); else sprintf(k, "%.12s%d", kEv[gEv].key, gEdition);
+  sprintf(a, "%s%s_%08x.bin", dir, k, binding); sprintf(t, "%s%s_%08x.tmp", dir, k, binding); sprintf(bk, "%s%s_%08x.bak", dir, k, binding);
 }
 int Xmas_Load(XmasState *s, const char *dir, unsigned binding) {
   char a[300], t[300], bk[300]; unsigned char b[XM_LEN]; XmasState x;
@@ -137,7 +153,7 @@ int Xmas_Load(XmasState *s, const char *dir, unsigned binding) {
   if (!exists(a) && !exists(bk)) return 0; /* this save never started the event */
   /* A record existed but cannot be read: the gift may already be claimed, so never offer another one and never pay the item
    * milestones again. The hunt and the outfits (nothing in the save) stay usable. */
-  s->enrolled = 1; s->txn = XMAS_TXN_AMBIGUOUS; s->milestonePaid = 5; s->outfitsUnlocked |= 1u << XMAS_OUT_SANTA;
+  s->enrolled = 1; s->txn = XMAS_TXN_AMBIGUOUS; s->milestonePaid = Ev_ItemMask(&kEv[gEv]); giftOutfit(s);
   return -1;
 }
 int Xmas_Save(XmasState *s, const char *dir) {

@@ -300,6 +300,9 @@ extern "C" void P3DS_WildFree(int sl){
 
 /* ss3ds xmas: the Christmas ornament is drawn by the field hook as one textured quad (0x7FFB8 = frame slot 8), from the original art in tools/xmas_art */
 #include "../../tools/xmas_art/xmas_ornament.inc"
+#include "../../tools/xmas_art/val_ornament.inc"
+extern "C" int P3DS_EvCurrent(void); /* xmas_bridge.c: event_defs.h index, picks the art of the thing to find (docs/EVENTS.md) */
+static const struct{const u8*pix;const u16(*pal)[16];}kEvOrn[]={{kXmasOrnPix,kXmasOrnPal},{kValOrnPix,kValOrnPal}};
 extern "C" int P3DS_XmasOrnLoad(int pal){
  static int cur=-1;if(pal<0||pal>2)pal=0;if(cur==pal&&folTex[64].px)return 1;
  Tex&t=folTex[8*8];gtDrainIfBusy(3);if(!t.px)t.px=(u32*)malloc(32*32*4);if(!t.px)return 0;
@@ -307,7 +310,7 @@ extern "C" int P3DS_XmasOrnLoad(int pal){
  texFree(t.gt);t.gt=nullptr;t.off=0x7FFF8-8*8;t.pal=0x1FF00;t.fmt=3;t.w=32;t.h=32;t.c0=1;t.gen=0;t.raw=nullptr;t.rawN=0;cur=pal;
  PSPNativeMemLog("[XMAS] ornament texture loaded, palette %d",pal);return 1;}
 extern "C" int P3DS_XmasOrnPixel(int pal,int x,int y){ /* RGB555 of one art pixel, -1 = clear */
- if(pal<0||pal>2||x<0||x>31||y<0||y>31)return -1;unsigned i=y*32+x,ix=(kXmasOrnPix[i>>1]>>((i&1)*4))&15;return ix?(int)kXmasOrnPal[pal][ix]:-1;}
+ if(pal<0||pal>2||x<0||x>31||y<0||y>31)return -1;const int ev=P3DS_EvCurrent();const auto&a=kEvOrn[ev>=0&&ev<(int)(sizeof kEvOrn/sizeof kEvOrn[0])?ev:0];unsigned i=y*32+x,ix=(a.pix[i>>1]>>((i&1)*4))&15;return ix?(int)a.pal[pal][ix]:-1;}
 static inline Tex*folLookup(const G3SIM_TexImageParam_t&p){if(p.textureOffset>0x7FFF8||p.textureOffset<0x7FFB8||p.textureFormat!=3||(s_texPlttBase&~0x70u)!=0x1FF00)return nullptr;Tex*t=&folTex[((0x7FFF8-p.textureOffset)/8)*8+((s_texPlttBase>>4)&7)];return t->px?t:nullptr;}
 /* ss3ds 0298 Black 2 battle sprites (b2sprites.c): one port-side texture per battler slot. The game hook draws them with
    format 3, offset 0x7FF80 + 8 * slot and palette base 0x1FE80, a pair no real texture uses. */

@@ -10,9 +10,53 @@ typedef struct { int mon, ball, ppmax, candy; } Nat;
 static Nat ram, disk;
 static void nsave(void) { disk = ram; }
 static void ncrash(void) { ram = disk; }
-int main(void) {
+/* the event table (event_defs.h): dates, texts that the game's converter and message box can take, sane data */
+static void line(const char *t, int lines, int cap) { /* printable, at most `lines` lines of 40 characters, fits the hook's buffer */
+  int n = 0, l = 1, i; CK(t != 0 && t[0]); if (!t) return;
+  for (i = 0; t[i]; i++) { if (t[i] == '\n') { l++; n = 0; continue; } n++; CK(n <= 40); CK((t[i] >= '0' && t[i] <= '9') || (t[i] >= 'A' && t[i] <= 'Z') || (t[i] >= 'a' && t[i] <= 'z') || strchr(" .,!?'-:/", t[i])); }
+  CK(l <= lines); CK(i < cap);
+}
+static void events(void) {
+  int e, i, j, d; char dir[] = "/tmp/evXXXXXX", d2[64]; XmasState s, t; const EvDef *v = Ev_Get(EV_VALENTINE), *x = Ev_Get(EV_XMAS);
+  static const int dim[13] = { 0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+  CK(!Ev_Get(-1) && !Ev_Get(EV_COUNT));
+  CK(Ev_Edition(x, 2026, 12, 24) == 2026 && Ev_Edition(x, 2027, 1, 1) == 2026 && !Ev_Edition(x, 2027, 1, 2) && !Ev_Edition(x, 2026, 1, 1) && !Ev_Edition(x, 2027, 12, 25));
+  CK(!Ev_Edition(v, 2027, 2, 7) && Ev_Edition(v, 2027, 2, 8) == 2027 && Ev_Edition(v, 2027, 2, 14) == 2027 && Ev_Edition(v, 2027, 2, 16) == 2027 && !Ev_Edition(v, 2027, 2, 17));
+  CK(Ev_Edition(v, 2031, 2, 14) == 2031 && !Ev_Edition(v, 2026, 2, 14) && !Ev_Edition(v, 0, 0, 0));
+  for (i = 2026; i < 2030; i++) for (j = 1; j <= 12; j++) for (d = 1; d <= dim[j]; d++) { int on = 0; for (e = 0; e < EV_COUNT; e++) on += Ev_Edition(Ev_Get(e), i, j, d) != 0; if (on > 1) CK(!"two events on one day"); }
+  for (e = 0; e < EV_COUNT; e++) {
+    const EvDef *q = Ev_Get(e); int hunt = 0;
+    CK(strlen(q->key) <= 12); for (i = 0; i < e; i++) CK(strcmp(q->key, Ev_Get(i)->key));
+    CK((q->year != 0) != (q->firstYear != 0)); CK(q->bonusItem != 0);
+    for (i = 0; i < EVT_COUNT; i++) line(q->text[i], i == EVT_PICK || i == EVT_PICK + 1 || i == EVT_PICK + 2 ? 1 : 2, i == EVT_PROGRESS || i == EVT_FOUND ? 84 : 159);
+    for (i = 0; i < 3; i++) { const EvGift *g = &q->gift[i]; CK(g->species && g->species <= 493 && g->level && g->level <= 100 && g->nature < 25 && g->abilitySlot < 2 && g->item && g->moves[0]);
+      for (j = 0; j < 3; j++) if (g->eggMoves[j]) CK(g->eggMoves[j] == g->moves[0] || g->eggMoves[j] == g->moves[1] || g->eggMoves[j] == g->moves[2] || g->eggMoves[j] == g->moves[3]); }
+    for (i = 0; i < 4; i++) { const EvReward *r = &q->reward[i]; CK((r->item != 0) != (r->outfit != 0)); CK(r->label != 0); if (r->item) { CK(r->qty > 0); line(r->msg, 2, 96); } else CK(q->outfit[r->outfit - 1] != 0); }
+    for (i = 0; i < 72; i++) hunt += Ev_InHunt(q, (unsigned)i); CK(hunt >= 4); if (!q->huntAll) CK(hunt < 72);
+  }
+  { int n = 0; for (i = 0; i < XMAS_MAX_ORN; i++) n += Ev_InHunt(v, (unsigned)i); CK(n == 14); } /* one place on the wreath each */
+  /* Valentine's plays on its own file, once per year, and leaves Christmas alone */
+  if (!mkdtemp(dir)) { CK(0); return; }
+  sprintf(d2, "%s/", dir);
+  Ev_Use(EV_XMAS, 2026); Xmas_Init(&s, 7); CK(Xmas_GiftBegin(&s, 2026, 12, 25, 1, 11, 22)); CK(Xmas_SaveDone(&s)); CK(Xmas_Save(&s, d2));
+  Ev_Use(EV_VALENTINE, 2027); CK(!Xmas_InWindow(2026, 12, 25) && Xmas_InWindow(2027, 2, 14) && !Xmas_InWindow(2028, 2, 14));
+  CK(Xmas_Load(&t, d2, 7) == 0 && t.choice == 0); CK(Xmas_GiftBegin(&t, 2027, 2, 14, 3, 33, 22)); CK(!Xmas_SetOutfit(&t, 1)); CK(Xmas_SaveDone(&t)); CK(t.outfitsUnlocked == 3); CK(Xmas_Save(&t, d2)); /* the gift brings the first outfit */
+  { int m = -1, got = 0; for (i = 0; i < 14; i++) { CK(Xmas_Collect(&t, (unsigned)i, 14)); if (Xmas_NextReward(&t, &m)) { CK(m == 2 * got); got++; CK(Xmas_RewardGranted(&t, m)); CK(Xmas_SaveDone(&t)); } } CK(got == 2); CK(!Xmas_NextReward(&t, &m)); CK(t.outfitsUnlocked == 15); }
+  Ev_Use(EV_VALENTINE, 2028); CK(Xmas_Load(&t, d2, 7) == 0 && t.choice == 0);
+  Ev_Use(EV_VALENTINE, 2027); CK(Xmas_Load(&t, d2, 7) == 1 && t.giftPid == 33);
+  Ev_Use(EV_XMAS, 2026); CK(Xmas_Load(&t, d2, 7) == 1 && t.giftPid == 11);
+}
+/* one line per gift for tools/xmas_pkhex: event, species, level, nature, ability slot, shiny, item, four moves, then the bag items the event hands out */
+static void dump(void) {
+  int e, i; for (e = 0; e < EV_COUNT; e++) { const EvDef *q = Ev_Get(e);
+    for (i = 0; i < 3; i++) { const EvGift *g = &q->gift[i]; printf("gift %s %d %d %d %d %d %d %d %d %d %d\n", q->key, g->species, g->level, g->nature, g->abilitySlot, g->shiny, g->item, g->moves[0], g->moves[1], g->moves[2], g->moves[3]); }
+    printf("item %s bonus %d 1\n", q->key, q->bonusItem); for (i = 0; i < 4; i++) if (q->reward[i].item) printf("item %s %d%% %d %d\n", q->key, 25 * (i + 1), q->reward[i].item, q->reward[i].qty); }
+}
+int main(int argc, char **argv) {
   XmasState s, t; unsigned char b[200]; unsigned n; int i, m; char dir[] = "/tmp/xmasXXXXXX"; char d2[300];
-  if (!mkdtemp(dir)) return 2; sprintf(d2, "%s/", dir);
+  if (argc > 1 && !strcmp(argv[1], "gifts")) { dump(); return 0; }
+  if (!mkdtemp(dir)) return 2;
+  sprintf(d2, "%s/", dir);
   /* milestone arithmetic, N not divisible by 4: N=61 -> 16, 31, 46, 61 */
   { unsigned c; for (c = 0; c <= 61; c++) { int e = (c >= 16) | ((c >= 31) << 1) | ((c >= 46) << 2) | ((c == 61) << 3); CK(Xmas_MilestoneCount(c, 61) == e); } }
   CK(Xmas_MilestoneCount(0, 0) == 0); CK(Xmas_Percent(60, 61) == 98); CK(Xmas_Percent(61, 61) == 100);
@@ -91,6 +135,7 @@ int main(void) {
     CK(Xmas_Count(&f, total) == 5); CK(Xmas_Percent(Xmas_Count(&f, total), total) == 7);
     for (k = 0; k < slots; k++) if (mask[k >> 3] >> (k & 7) & 1) f.orn[k >> 3] |= (unsigned char)(1u << (k & 7));
     CK(Xmas_Count(&f, total) == 69); CK(Xmas_MilestoneCount(69, total) == 15); Xmas_SetActive(0, 0); }
+  events();
 printf("%d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

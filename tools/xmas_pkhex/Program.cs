@@ -1,5 +1,6 @@
 // Christmas in Johto: PKHeX legality of the three gifts.
 //   dotnet run                          model records with the field values hook 0348 writes, for a made-up trainer
+//   dotnet run -- table gifts.txt       every gift and item of the event table (event_defs.h), as printed by tools/event_check.sh
 //   dotnet run -- file.pk4 [...]        real records extracted from a test save
 //   dotnet run -- save.sav              every party/box Delibird, Stantler and Eevee in a test save
 // Trainer names and ids are never printed. Exit code 1 if anything is not legal.
@@ -48,6 +49,19 @@ if (args.Length == 3 && args[0] == "field-kit")
     File.WriteAllBytes(args[2], sv.Write().ToArray());
     Console.WriteLine("kit written");
     return 0;
+}
+if (args.Length == 2 && args[0] == "table")
+{
+    var st = GameInfo.GetStrings("en");
+    foreach (var l in File.ReadAllLines(args[1]))
+    {
+        var f = l.Split(' ');
+        if (f[0] == "item") { Console.WriteLine($"        {f[1]} {f[2]}: {st.itemlist[int.Parse(f[3])]} x{f[4]}"); continue; }
+        var n = f.Skip(2).Select(int.Parse).ToArray();
+        var pk = Model((ushort)n[0], (byte)n[1], (Nature)n[2], n[3], n[4] != 0, (ushort)n[5], [(ushort)n[6], (ushort)n[7], (ushort)n[8], (ushort)n[9]]);
+        bad += Check($"{f[1]} {st.specieslist[n[0]]} ({st.abilitylist[pk.Ability]}, {st.itemlist[n[5]]}; {string.Join(", ", n.Skip(6).Select(m => st.movelist[m]))})", pk);
+    }
+    return bad == 0 ? 0 : 1;
 }
 if (args.Length == 0)
 {

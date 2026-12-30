@@ -4,6 +4,8 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
+- Seasonal events (Dec 29; hooks 0348 v11, 0349 v20, patch 0361): the Christmas event now runs from a table (`platform/event_defs.h`), so another event is data and art, without a new game patch. First new one: Valentine's, Feb 8 to 16 every year: Luvdisc, Togepi or a shiny Ralts and a Love Ball in Goldenrod, 14 hidden hearts in Johto, three outfits (Sweetheart, Royal, Cupid), rose bushes at the Department Store, a heart wreath page and a summary picture. The CHRISTMAS switch is now Seasonal events. Christmas itself is unchanged. Checked on a PC only, not built or run on a 3DS. Guide: [EVENTS.md](EVENTS.md).
+
 - Global Terminal (Dec 29; hook and patch 0370, `ss3ds_gds.c`; L+R+Y > PLAY > Global Terminal, default OFF): the Goldenrod counters for Battle Videos, Box Data, Dress-Up and both Rankings can be opened. Their network code is rewritten for the 3DS and passes a PC test against a stand-in server. Not yet built in full or tried on a console or the real server. The Wi-Fi Plaza stays closed.
 
 - Christmas in Johto extras (Dec 25; hook 0348 v10, new hook 0353, patch 0359): the gift preview shows the Pokemon's picture, and from Dec 24 to Jan 1 two decorated trees with presents and a string of lights stand at the Goldenrod Department Store door. Same CHRISTMAS switch. Untested in game.
