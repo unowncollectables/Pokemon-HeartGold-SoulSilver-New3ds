@@ -20,7 +20,10 @@ if s.count(bss) != 1:
 # the window (run on bb6024d failed this assert). The log ring (logring.c,
 # 640 KiB of plain native buffers: ring + detail ring) now goes above the
 # gap too. That leaves several hundred KiB of room below the window.
-s = s.replace(bss, '''*(EXCLUDE_FILE (*g2d_NOB_load.c.o *g2d_NCL_load.c.o */full/build/logring.o) .bss.*)
+# 2026-12-30: the Valentine's art (PR 663) used up that room and main stopped
+# linking, about 30 KiB over. The local wireless peer table (wm_uds.o,
+# 270 KiB, plain native memory) moves above the gap as well.
+s = s.replace(bss, '''*(EXCLUDE_FILE (*g2d_NOB_load.c.o *g2d_NCL_load.c.o */full/build/logring.o */full/build/wm_uds.o) .bss.*)
         __ss_low_bss_end = ABSOLUTE(.);
         . = MAX(ABSOLUTE(.), 0x02800000);
         *(.bss.*)''')
