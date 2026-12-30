@@ -497,3 +497,31 @@ unsigned int SS3DS_WalkerShinyPid(unsigned int pid, unsigned int otid, unsigned 
     PSPNativeMemLog("[WALKER] shiny roll %u: yes but no PID fits, kept %08x", rolls, pid);
     return pid;
 }
+/* ---- 2026-12-30 battle helpers (hooks 0362-0364). Their state lives here because the game resets overlay data on every load. ----
+   last_ball (0363): P3DS_BallMenu > 0 while the wild battle command menu is up (set by battle_input.c, counted down per pad poll in
+   psp_ctru.c), P3DS_BallReq = R was tapped, P3DS_BallHint = {ball item id, how many, menu number} for the hint (render3ds.cpp),
+   P3DS_BallArm = the ball BAG throws without the bag screen, P3DS_LastBall = last ball thrown since the game was started. */
+volatile int P3DS_BallReq, P3DS_BallMenu, P3DS_BallHint[3], P3DS_BallArm, P3DS_LastBall;
+/* catch_swap (0364): Picking = the battle's party screen is choosing who goes to the PC, Pick = party slot + 1, Box = PC box + 1 */
+volatile int P3DS_SwapPicking, P3DS_SwapPick, P3DS_SwapBox, P3DS_SwapSlot;
+volatile unsigned P3DS_SwapPid;
+/* Two calls of the translated battle party screen (overlay 8) come here instead (maploader/call-retargets.json, patch 0364). */
+extern unsigned ov08_0221D91C(unsigned, unsigned, unsigned, unsigned);
+unsigned SS3DS_CatchSwapCanShift(unsigned ctx) /* "can this one be sent out": fainted, in battle and Eggs are all fine to send to the PC */
+{
+    return P3DS_SwapPicking ? 1 : ov08_0221D91C(ctx, 0, 0, 0);
+}
+extern void *NewString_ReadMsgData(void *msgData, int id);
+extern void *String_New(unsigned maxsize, int heapId);
+extern void CopyU16ArrayToString(void *string, const unsigned short *src);
+extern unsigned FontID_String_GetWidth(int font, const void *string, unsigned spacing);
+unsigned SS3DS_PartyMenuString(unsigned msgData, unsigned id) /* the button label SHIFT (bank 6, id 15) */
+{
+    static const unsigned short toPc[] = { 0x13D, 0x12F, 0x138, 0x12E, 0x1DE, 0x13E, 0x139, 0x1DE, 0x13A, 0x12D, 0xFFFF }; /* SEND TO PC */
+    void *s;
+    if (!P3DS_SwapPicking || id != 15) return (unsigned)NewString_ReadMsgData((void *)msgData, (int)id);
+    s = String_New(16, 5 /* HEAP_ID_BATTLE */);
+    CopyU16ArrayToString(s, toPc);
+    if (FontID_String_GetWidth(4, s, 0) > 80) CopyU16ArrayToString(s, toPc + 5); /* the button is 80 dots wide: TO PC */
+    return (unsigned)s;
+}

@@ -209,6 +209,7 @@ static UseEnt useTab[] = {
     { "seasonal_particles", "[WEATHER] seasonal particles ", 0 },
     { "rainbows", "[WILD] a rainbow after the rain", 0 }, /* ss3ds 0305/0319 */
     { "shop_closed", "[SHOP] closed", 0 }, { "partner_moods", "[PARTNER] mood", 0 }, { "partner_gifts", "[PARTNER] gift", 0 }, { "festival_events", "[EVENT] festival", 0 }, { "festival_fireworks", "[EVENT] fireworks", 0 },
+    { "last_ball_throws", "[BALL] R: throwing", 0 }, { "party_exp_shares", "[EXPALL] slot", 0 }, { "catch_swaps", "[SWAP] done", 0 },
     { "visible_wild_spawns", "[WILD] spawn ", 0 }, { "visible_wild_battles", "[WILD] contact ", 0 },
     { "fps60_pipe", "[FPS60] pipe ", 0 }, { "fps60_hold", "[FPS60] hold ", 0 }, { "fps60_strips", "[FPS60] fps60_strips=", 0 }, { "fps60_vram", "[FPS60] vram reserve ", 0 }, { "fps60_area", "[FPS60] area ", 0 },
     { "b2_sprites", 0, 0 }, /* ss3ds 0298: battles drawn with Black 2 sprites (b2sprites.c) */
@@ -262,6 +263,7 @@ static const CfgEnt cfgTab[] = {
     { "stereo_look", 0, 0 }, /* 3D look: 0 CLASSIC, 1 DEEP, 2 POP (g3soft.cpp stLatch) */
     { "battle_boxes", 0, 0 }, /* Battle layout: 0 DS, 1 NATIVE (render3ds.cpp row 108) */
     { "global_terminal", 0, 0 }, /* Goldenrod Global Terminal counters (ss3ds_gds.c, hook 0370) */
+    { "last_ball", 1, 0 }, { "exp_share_all", 0, 0 }, { "catch_swap", 0, 0 }, /* hooks 0363, 0362, 0364 */
     { "battle_area", 0, 0 }, /* Battle area: 0 OFF, 1 CAMERA, 2 old ART (read as CAMERA), 3 LIVE (battlearea.c, gpucomp.c, render3ds.cpp row 170, hook 0340) */
     /* read by this build but missing from this list until the Dec 17 sweep (run 1092 log tagged some UNLISTED) */
     { "ach_toasts", 1, 0 }, { "audio_ceiling", 14000, 0 }, { "fps_leanflush", 0, 0 }, { "g3_batchcull", 1, 0 }, { "g3_guardclip", 0, 0 }, { "gc_direct", 1, 0 },

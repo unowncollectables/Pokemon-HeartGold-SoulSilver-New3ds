@@ -1593,7 +1593,7 @@ static const MItem mItems[]={
  {"INFINITE MONEY","cheat_money",2,{"OFF","ON"}},{"ALWAYS CATCH","cheat_catch",2,{"OFF","ON"}},{"SHINY WILD","cheat_shiny",2,{"OFF","ON"}},
  {"FAST EGGS","cheat_eggs",2,{"OFF","ON"}},{"EXP BOOST","cheat_exp",3,{"OFF","2X","3X"}},{"RARE CANDY 99","cheat_candy",2,{"OFF","ON"}},
  /* run 74: 33.. generic config rows (value = label index; log_max_kb mapped). Most apply after a restart. */
- {"FOLLOWER_AREA_TALK","follower_area_talk",2,{"OFF","ON"}},{"GLOBAL TERMINAL","global_terminal",2,{"OFF","ON"}},{"FOLLOWER_ITEMS","follower_items",2,{"OFF","ON"}},{"FOLLOWER_BALLPOP","follower_ballpop",2,{"OFF","ON"}},{"FOLLOWER_EMOTES","follower_emotes",2,{"OFF","ON"}},{"FOLLOWER_FRIEND_TALK","follower_friend_talk",2,{"OFF","ON"}},{"FOLLOWER_IDLE","follower_idle",2,{"OFF","ON"}},{"FOLLOWER_GAP","follower_gap",2,{"OFF","ON"}},{"FOLLOWER_BEHIND","follower_behind",2,{"OFF","ON"}},{"WIDE_WEATHER","wide_weather",2,{"OFF","ON"}},{"WIDE_EDGEFILL","wide_edgefill",2,{"OFF","ON"}},{"WIDE_MENUS","wide_menus",2,{"OFF","ON"}},{"WIDE_FILL","wide_fill",2,{"OFF","ON"}},{"WILD_VIS","wild_vis",2,{"OFF","ON"}},{"WILD_VIS_MAX","wild_vis_max",5,{"0","1","2","3","4"}},{"WILD_VIS_REPLACE","wild_vis_replace",2,{"OFF","ON"}},{"WILD_VIS_TEST","wild_vis_test",2,{"OFF","ON"}},{"HM_FREE","hm_free",2,{"OFF","ON"}},{"SAVE_BACKUP","save_backup",2,{"OFF","ON"}},{"LOG_MAX_KB","log_max_kb",4,{"OFF","512 KB","1 MB","2 MB"}},{"CHEAT_PP","cheat_pp",2,{"OFF","ON"}},{"CHEAT_SPEED","cheat_speed",2,{"OFF","ON"}},{"CHEAT_WALK_WALLS","cheat_walk_walls",2,{"OFF","ON"}},{"CHEAT_TIME","cheat_time",5,{"OFF","MORNING","DAY","EVENING","NIGHT"}},{"CATCH_OVERLAY","catch_overlay",2,{"OFF","ON"}},{"BATTLE_ANIM_SPEED","battle_anim_speed",3,{"OFF","SKIP MOVES","SKIP + FAST HP"}},{"DW_DEPTH","dw_depth",4,{"OFF","SUBTLE","MODERATE","STRONG"}},{"DW_DEBRIS","dw_debris",2,{"OFF","ON"}},{"DW_UNEASE","dw_unease",2,{"OFF","ON"}},{"DW_CRY","dw_cry",2,{"OFF","ON"}},{"HUNT_COUNTER","hunt_counter",2,{"OFF","ON"}},{"TOD_TINT","tod_tint",2,{"OFF","ON"}},{"ITEM_PING","item_ping",2,{"OFF","ON"}},{"TOUCH_MENU","touch_menu",2,{"OFF","ON"}},{"DW_ROLL","dw_roll",2,{"OFF","ON"}},{"BOTTOM_STRIP","bottom_strip",2,{"OFF","ON"}},{"TEXT_HOLD_B","text_hold_b",2,{"OFF","ON"}},{"TEXT_AUTO","text_auto",2,{"OFF","ON"}},{"3D_FRAME_REUSE","g3_reuse",2,{"OFF","ON"}},
+ {"FOLLOWER_AREA_TALK","follower_area_talk",2,{"OFF","ON"}},{"GLOBAL TERMINAL","global_terminal",2,{"OFF","ON"}},{"LAST BALL","last_ball",2,{"OFF","ON"}},{"PARTY EXP","exp_share_all",3,{"OFF","FULL","HALF"}},{"FOLLOWER_EMOTES","follower_emotes",2,{"OFF","ON"}},{"CATCH SWAP","catch_swap",2,{"OFF","ON"}},{"FOLLOWER_IDLE","follower_idle",2,{"OFF","ON"}},{"FOLLOWER_GAP","follower_gap",2,{"OFF","ON"}},{"FOLLOWER_BEHIND","follower_behind",2,{"OFF","ON"}},{"WIDE_WEATHER","wide_weather",2,{"OFF","ON"}},{"WIDE_EDGEFILL","wide_edgefill",2,{"OFF","ON"}},{"WIDE_MENUS","wide_menus",2,{"OFF","ON"}},{"WIDE_FILL","wide_fill",2,{"OFF","ON"}},{"WILD_VIS","wild_vis",2,{"OFF","ON"}},{"WILD_VIS_MAX","wild_vis_max",5,{"0","1","2","3","4"}},{"WILD_VIS_REPLACE","wild_vis_replace",2,{"OFF","ON"}},{"WILD_VIS_TEST","wild_vis_test",2,{"OFF","ON"}},{"HM_FREE","hm_free",2,{"OFF","ON"}},{"SAVE_BACKUP","save_backup",2,{"OFF","ON"}},{"LOG_MAX_KB","log_max_kb",4,{"OFF","512 KB","1 MB","2 MB"}},{"CHEAT_PP","cheat_pp",2,{"OFF","ON"}},{"CHEAT_SPEED","cheat_speed",2,{"OFF","ON"}},{"CHEAT_WALK_WALLS","cheat_walk_walls",2,{"OFF","ON"}},{"CHEAT_TIME","cheat_time",5,{"OFF","MORNING","DAY","EVENING","NIGHT"}},{"CATCH_OVERLAY","catch_overlay",2,{"OFF","ON"}},{"BATTLE_ANIM_SPEED","battle_anim_speed",3,{"OFF","SKIP MOVES","SKIP + FAST HP"}},{"DW_DEPTH","dw_depth",4,{"OFF","SUBTLE","MODERATE","STRONG"}},{"DW_DEBRIS","dw_debris",2,{"OFF","ON"}},{"DW_UNEASE","dw_unease",2,{"OFF","ON"}},{"DW_CRY","dw_cry",2,{"OFF","ON"}},{"HUNT_COUNTER","hunt_counter",2,{"OFF","ON"}},{"TOD_TINT","tod_tint",2,{"OFF","ON"}},{"ITEM_PING","item_ping",2,{"OFF","ON"}},{"TOUCH_MENU","touch_menu",2,{"OFF","ON"}},{"DW_ROLL","dw_roll",2,{"OFF","ON"}},{"BOTTOM_STRIP","bottom_strip",2,{"OFF","ON"}},{"TEXT_HOLD_B","text_hold_b",2,{"OFF","ON"}},{"TEXT_AUTO","text_auto",2,{"OFF","ON"}},{"3D_FRAME_REUSE","g3_reuse",2,{"OFF","ON"}},
  /* 72: gpu_blend (gpucomp.c), default ON, no longer shown in a tab; gpu_blend=0 in config.txt turns it off */
  {"GPU BLEND","gpu_blend",2,{"OFF","ON"}},
  /* 73: menu_button (ss3ds), bottom-screen button that opens the settings app; Controls tab */
@@ -1810,6 +1810,10 @@ enum{kDexNavItem=82};static_assert(kDexNavItem==kBottomMapItem,"DexNav reuses th
    (encounter_check.c SS3DS_WildMix). Read on the game thread each encounter table fill; the menu changes it live. Never the save. */
 /* 34: was FOLLOWER_CRY (Platinum only, no reader, in no tab); 2026-12-29 reused for Global Terminal (hook 0370, ss3ds_gds.c), PLAY tab, default OFF */
 enum{kTerminalItem=34};
+/* 35, 36, 38: were FOLLOWER_ITEMS, FOLLOWER_BALLPOP and FOLLOWER_FRIEND_TALK (Platinum only, no reader, in no tab); 2026-12-30 reused for
+   Last ball (hook 0363, default ON), Party Exp. Share (0362, default OFF) and Catch swap (0364, default OFF), BATTLE tab. The game reads the
+   keys live from the RAM copy of config.txt, so a change counts at once. */
+enum{kLastBallItem=35,kExpAllItem=36,kCatchSwapItem=38};
 enum{kWildMixItem=83};static_assert(kWildMixItem==kBottomLayoutItem,"Wild mix reuses the retired BOTTOM LAYOUT row");
 static int wildMixV=-1;extern "C" int P3DS_WildMixCfg(void){if(wildMixV<0){wildMixV=P3DS_CfgInt("wild_mix",0)!=0;PSPNativeMemLog("[WILDMIX] wild_mix=%d",wildMixV);}return wildMixV;}
 enum{kWeatherFxItem=75};static_assert(kWeatherFxItem==kWDepthItem,"Weather look reuses the retired W-BUFFER DEPTH row");
@@ -1923,6 +1927,9 @@ extern "C" int P3DS_AmbientWeatherCfg(void) {
 }
 static int menuGet(int i){
  if(i==kTerminalItem)return P3DS_CfgInt(mItems[i].key,0)!=0;
+ if(i==kLastBallItem)return P3DS_CfgInt(mItems[i].key,1)!=0;
+ if(i==kExpAllItem){const int v=P3DS_CfgInt(mItems[i].key,0);return v<0||v>2?1:v;}
+ if(i==kCatchSwapItem)return P3DS_CfgInt(mItems[i].key,0)!=0;
  if(i==kXmasItem)return P3DS_CfgInt("xmas",1)!=0;
  if(i==kTownShowerItem)return P3DS_CfgInt(mItems[i].key,0)!=0;
  if(i==kBottomSizeItem)return bottom1xCfg();
@@ -1971,6 +1978,7 @@ static int menuGet(int i){
 extern "C" int P3DS_SaveExport(void);
 static void menuSet(int i,int v){
  if(i==kTerminalItem){P3DS_CfgWrite(mItems[i].key,v!=0);PSPNativeMemLog("[GDS] global_terminal=%d from settings",v!=0);return;}
+ if(i==kLastBallItem||i==kExpAllItem||i==kCatchSwapItem){P3DS_CfgWrite(mItems[i].key,v);PSPNativeMemLog("[%s] %s=%d from settings (live)",i==kLastBallItem?"BALL":i==kExpAllItem?"EXPALL":"SWAP",mItems[i].key,v);return;}
  if(i==kXmasItem){P3DS_CfgWrite("xmas",v);return;}
  if(i==kTownShowerItem){P3DS_CfgWrite(mItems[i].key,v);return;}
  if(i==kBottomSizeItem){
@@ -2166,7 +2174,9 @@ static void drawTargetHint(u32*img){
    const int X=px+xx,Y=py+yy;if(X>=0&&X<256&&Y>=0&&Y<192)img[Y*256+X]=yy>=ph-1?dk:col;}
   drawTiny(img,px+3,py+2,t,0x00FFFFFFu);}
  hintSharpEnd(sharp);}
+static void drawBallHint(u32*img); /* hook 0363, below hintSharpEnd */
 static void drawTypeHint(u32*img){
+ drawBallHint(img);
  if(P3DS_InBattle&&P3DS_TargetHint[0]&&P3DS_CfgInt("type_hint",0)){drawTargetHint(img);return;}
  if(!P3DS_InBattle||!P3DS_MoveHint[0]||!P3DS_CfgInt("type_hint",0))return;
  static const int kHintX[2]={4,132},kHintY[2]={79,144},kHintW=120;/* badge tops: in the gap under each button row (measured on the FIGHT menu: gaps y 77..88 and 143..152) */
@@ -2222,7 +2232,10 @@ static const SAppTab kTabs[kTotalTabs]={
      {10,"3D strength","How deep the 3D slider looks: 1X is normal, 2X is stronger."},
      {kStereoLookItem,"3D look","Overworld 3D with the slider up. DEEP: real depth, nearest things at the screen. POP: you at the screen, the ground in front pops out. CLASSIC: the old look."},
      {20,"Battle 3D depth","How far battle backgrounds sit behind the screen with the 3D slider up. FOE DEEPER: the foe and its platform sit further back, yours nearer."}}},
- {10,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
+ {13,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
+     {kLastBallItem,"Last ball (R)","In a wild battle, tap R at the FIGHT menu to throw your last ball without opening the bag. The tag above BAG shows which one. Never a Master Ball."},
+     {kExpAllItem,"Party Exp. Share","Party Pokemon that did not fight get Exp. Points too, but not Eggs or fainted ones. FULL: as much as one that fought. HALF: half of that. Default OFF."},
+     {kCatchSwapItem,"Catch swap","Catch a Pokemon with a full party and you can add it right away: pick who goes to the PC instead. Not in the Safari Zone or Bug Contest. Default OFF."},
      {78,"SELECT = reset","SELECT soft-resets the game. Handy for shiny hunting."},
      {79,"Skip intro on reset","After a soft reset, skips the logos and title straight to the menu."},
      {104,"Shiny odds","Wild shiny chance: 1/8192 is the real game, lower numbers are easier."},
@@ -2592,6 +2605,29 @@ static bool hintSharpDraw(u32*img,int x0,int y0,int m){
  if(hintLogN<3){hintLogN++;PSPNativeMemLog("[HINT] sharp pill \"%s\" at DS %d,%d (%d wide)",t,px,py,pw);}
  return true;}
 static void hintSharpEnd(bool began){if(!began||!hintTx)return;btxEnd(*gBtx,*hintTx);btxShow(hintTx);}
+/* 2026-12-30 last_ball (hook 0363): while the wild battle command menu is up, a tag in the gap between FIGHT and BAG (DS y 129..144) says
+   what R throws and how many are left. P3DS_BallHint = {item id, count, menu number}. Same pill and sharp text as the move type hint. */
+extern "C" volatile int P3DS_BallMenu,P3DS_BallHint[3];
+static void drawBallHint(u32*img){
+ if(P3DS_BallMenu<=0||!P3DS_InBattle||P3DS_CatchMask||P3DS_BallHint[0]<=0)return;
+ static const char*const kBall[17]={"","Master","Ultra","Great","Pok\xe9","Safari","Net","Dive","Nest","Repeat","Timer","Luxury","Premier","Dusk","Heal","Quick","Cherish"};
+ static const char*const kApri[7]={"Fast","Level","Lure","Heavy","Love","Friend","Moon"};
+ const int it=P3DS_BallHint[0],n=P3DS_BallHint[1];
+ const char*nm=it<17?kBall[it]:it>=492&&it<=498?kApri[it-492]:"Last";char t[32];snprintf(t,sizeof t,"%s Ball x%d",nm,n);
+ const int px=4,py=131,ph=10;const u32 white=SUI_RGB(255,255,255),c=SUI_RGB(206,134,34),dk=SUI_RGB(60,44,20);
+ static int seen;if(seen!=P3DS_BallHint[2]){const bool first=!seen;seen=P3DS_BallHint[2];if(first)PSPNativeMemLog("[BALL] hint: R throws item %d (%s)",it,t);}
+ const bool sharp=hintSharpBegin(img);
+ if(sharp){
+  cc::pillBase(img,px,py,px+18+btxDsW(t,false)+6,py+ph,c);
+  for(int y=py+1;y<py+ph-1;y++)for(int x=px+4;x<px+14;x++)img[y*256+x]=white;
+  btxText(*gBtx,img,px+6,py-1,"R",dk,white,false);
+  btxText(*gBtx,img,px+18,py-1,t,white,cc::mixc(c,SUI_RGB(0,0,0),150),false);
+ }else{
+  char u[32];toUpper(u,it==4?"Poke Ball":t,sizeof u);if(it==4)snprintf(u,sizeof u,"POKE BALL X%d",n);
+  const int pw=(int)strlen(u)*4+17;
+  for(int y=0;y<9;y++)for(int x=0;x<pw;x++){if((x==0||x==pw-1)&&(y==0||y==8))continue;img[(py+y)*256+px+x]=y==8?dk:x>=3&&x<10&&y>=1&&y<8?white:c;}
+  drawTiny(img,px+5,py+2,"R",dk);drawTiny(img,px+14,py+2,u,white);}
+ hintSharpEnd(sharp);}
 /* hunt_stats (Battle tab "HUNT STATS (ZR)"): ZR in the overworld opens the HUNT STATS screen. Reworked 2026-11-19 (Nathan: "needs the same
    overhaul as the y button in battle ... actually make it useful not kill the game"). It used to be a modal loop with its own presents: the
    whole game (field, music timing, the panel) stood still until it closed. Now it is the same OVERLAY as the battle Y screen (cy above,

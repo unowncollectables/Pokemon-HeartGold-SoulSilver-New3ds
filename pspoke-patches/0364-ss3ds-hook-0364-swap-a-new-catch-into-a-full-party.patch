@@ -1,0 +1,320 @@
+From 8b4e502b1627d401a4ec991773a62e91ed64e2db Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 00:38:58 +0000
+Subject: [PATCH 364/364] ss3ds: hook 0364 swap a new catch into a full party
+
+---
+ .../maploader/call-retargets.json             |   6 +
+ .../maploader/seeds.json                      |   3 +-
+ scripts/ss3ds_hooks.d/0364_catchswap.py       | 260 ++++++++++++++++++
+ scripts/ss3ds_hooks.d/0364_catchswap.sh       |   6 +
+ 4 files changed, 274 insertions(+), 1 deletion(-)
+ create mode 100644 scripts/ss3ds_hooks.d/0364_catchswap.py
+ create mode 100644 scripts/ss3ds_hooks.d/0364_catchswap.sh
+
+diff --git a/port/soulsilver-native-play/maploader/call-retargets.json b/port/soulsilver-native-play/maploader/call-retargets.json
+index bad2674..22aa79c 100644
+--- a/port/soulsilver-native-play/maploader/call-retargets.json
++++ b/port/soulsilver-native-play/maploader/call-retargets.json
+@@ -81,5 +81,11 @@
+  },
+  "ov112_021E7910": {
+   "Heap_Destroy": "SS3DS_Pwalker_DestroyAppHeap"
++ },
++ "ov08_0221C318": {
++  "ov08_0221D91C": "SS3DS_CatchSwapCanShift"
++ },
++ "ov08_0221E3A4": {
++  "NewString_ReadMsgData": "SS3DS_PartyMenuString"
+  }
+ }
+diff --git a/port/soulsilver-native-play/maploader/seeds.json b/port/soulsilver-native-play/maploader/seeds.json
+index b4dc949..47f0ae7 100644
+--- a/port/soulsilver-native-play/maploader/seeds.json
++++ b/port/soulsilver-native-play/maploader/seeds.json
+@@ -834,5 +834,6 @@
+ "sub_0203775C",
+ "sub_02037EC0",
+ "sub_02058164",
+-"sub_02058180"
++"sub_02058180",
++"ov08_0221D91C"
+ ]
+diff --git a/scripts/ss3ds_hooks.d/0364_catchswap.py b/scripts/ss3ds_hooks.d/0364_catchswap.py
+new file mode 100644
+index 0000000..39d0cba
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0364_catchswap.py
+@@ -0,0 +1,260 @@
++#!/usr/bin/env python3
++"""ss3ds 0364: swap a new catch into a full party (Settings > Battle "Swap catch to party", catch_swap, default OFF).
++Usage: 0364_catchswap.py print|catch|field     (from the Platinum port's catch_swap)
++Catching a wild Pokemon with a full party: before the nickname question the battle asks "Your party is full. Add X to your party?".
++YES opens the battle's own party screen (its SHIFT button reads SEND TO PC, ss3ds_glue.c) to pick who goes to the PC instead; one
++that holds Mail or has a Ball Capsule is refused, as at a PC. NO or cancel: the catch goes to the PC as ever.
++ print  battle_system.c   a message the port writes itself
++ catch  battle_command.c  the questions, and which PC slot the game stored the catch in (the game stores it there as ever)
++ field  encounter.c       after the battle, evolutions included, once the party is back in the save: the two change places
++Both Pokemon stay in the save the whole time: the catch is in the PC until the last step, which checks its personality value first.
++Not in the Safari Zone, Bug-Catching Contest, Pal Park or the catching tutorial. OFF leaves the game's own path unchanged. No new save
++data. Idempotent ('SS3DS 0364'). Optional: apply field, then print, then catch; without an earlier part the question is never asked."""
++import sys
++part = sys.argv[1]
++p = {'print': 'src/battle/battle_system.c', 'catch': 'src/battle/battle_command.c', 'field': 'src/encounter.c'}[part]
++s = open(p).read()
++if 'SS3DS 0364' in s:
++    sys.exit(0)
++
++def put(what, old, new):
++    global s
++    if s.count(old) != 1:
++        sys.exit('0364_catchswap: %s in %s is not as expected (%d matches), skipped' % (what, p, s.count(old)))
++    s = s.replace(old, new)
++
++if part == 'print':
++    f = 'u32 BattleSystem_PrintBattleMessage(BattleSystem *battleSystem, MsgData *data, BattleMessage *msg, u8 delay) {\n'
++    put('BattleSystem_PrintBattleMessage', f, r'''/* SS3DS 0364 catch_swap: print a text the port built, like a battle message */
++u32 SS3DS_PrintBattleString(BattleSystem *battleSystem, String *text, u8 delay) {
++    Window *window = BattleSystem_GetWindow(battleSystem, 0);
++
++    String_Copy(battleSystem->msgBuffer, text);
++    FillWindowPixelBuffer(window, 0xFF);
++    return AddTextPrinterParameterized(window, 1, battleSystem->msgBuffer, 0, 0, delay, ov12_0223CF14);
++}
++
++''' + f)
++
++elif part == 'catch':
++    if 'SS3DS 0364' not in open('src/battle/battle_system.c').read() or 'SS3DS 0364' not in open('src/encounter.c').read():
++        sys.exit('0364_catchswap: the battle_system.c or encounter.c part is missing, the question is left out, skipped')
++    put('the last state', '    STATE_GET_POKEMON_DONE_CAUGHT,\n};\n',
++        '    STATE_GET_POKEMON_DONE_CAUGHT,\n'
++        '    STATE_GET_POKEMON_SWAP_ASK, /* SS3DS 0364 catch_swap */\n'
++        '    STATE_GET_POKEMON_SWAP_YESNO,\n'
++        '    STATE_GET_POKEMON_SWAP_ANSWER,\n'
++        '    STATE_GET_POKEMON_SWAP_PICK,\n'
++        '    STATE_GET_POKEMON_SWAP_PICKED,\n'
++        '    STATE_GET_POKEMON_SWAP_REFUSED,\n'
++        '    STATE_GET_POKEMON_SWAP_TOLD,\n'
++        '};\n')
++    f = 'static void Task_GetPokemon(SysTask *task, void *inData) {\n    GetterWork *data = inData;\n'
++    put('Task_GetPokemon', f, r'''/* SS3DS 0364 catch_swap. The state is the port's (ss3ds_glue.c), it outlives the battle: Pick = party slot + 1 (0 none), Box = PC box + 1. */
++extern volatile int P3DS_SwapPicking, P3DS_SwapPick, P3DS_SwapBox, P3DS_SwapSlot;
++extern volatile u32 P3DS_SwapPid;
++extern int P3DS_CfgInt(const char *key, int def);
++extern void PSPNativeMemLog(const char *fmt, ...);
++extern u32 SS3DS_PrintBattleString(BattleSystem *battleSystem, String *text, u8 delay);
++
++static void SS3DS_Letters(String *str, const char *t) { /* plain English text in the game's character set */
++    for (; *t; t++) {
++        u16 c = *t >= 'A' && *t <= 'Z' ? 0x12B + (*t - 'A') : *t >= 'a' && *t <= 'z' ? 0x145 + (*t - 'a') : *t == '?' ? 0x1AC : *t == '.' ? 0x1AE : *t == '\'' ? 0x1B3 : *t == '\n' ? 0xE000 : 0x1DE;
++        String_AddChar(str, c);
++    }
++}
++
++static BOOL SS3DS_SwapMail(Pokemon *mon) {
++    return ItemIdIsMail(GetMonData(mon, MON_DATA_HELD_ITEM, NULL));
++}
++
++static BOOL SS3DS_SwapCanGo(Pokemon *mon) {
++    return !SS3DS_SwapMail(mon) && GetMonData(mon, MON_DATA_BALL_CAPSULE_ID, NULL) == 0;
++}
++
++enum { SWAP_TEXT_ASK, SWAP_TEXT_REFUSED, SWAP_TEXT_TOLD };
++
++static u8 SS3DS_SwapPrint(BattleSystem *battleSystem, Pokemon *caught, Pokemon *picked, int what) {
++    String *text = String_New(160, HEAP_ID_BATTLE);
++    String *caughtName = String_New(32, HEAP_ID_BATTLE);
++    String *pickedName = String_New(32, HEAP_ID_BATTLE);
++    u8 printer;
++
++    GetMonData(caught, MON_DATA_NICKNAME_STRING, caughtName);
++    if (picked != NULL) {
++        GetMonData(picked, MON_DATA_NICKNAME_STRING, pickedName);
++    }
++    switch (what) {
++    case SWAP_TEXT_ASK:
++        SS3DS_Letters(text, "Your party is full.\nAdd ");
++        String_Cat(text, caughtName);
++        SS3DS_Letters(text, " to your party?");
++        break;
++    case SWAP_TEXT_REFUSED:
++        String_Cat(text, pickedName);
++        SS3DS_Letters(text, SS3DS_SwapMail(picked) ? " is holding Mail.\nIt can't be sent to the PC." : " has a Ball Capsule.\nIt can't be sent to the PC.");
++        break;
++    case SWAP_TEXT_TOLD:
++        String_Cat(text, caughtName);
++        SS3DS_Letters(text, " will join the party\nand ");
++        String_Cat(text, pickedName);
++        SS3DS_Letters(text, " goes to the PC.");
++        break;
++    }
++    printer = SS3DS_PrintBattleString(battleSystem, text, BattleSystem_GetTextFrameDelay(battleSystem));
++    String_Delete(pickedName);
++    String_Delete(caughtName);
++    String_Delete(text);
++    return printer;
++}
++
++/* The states between "catch shown" and the nickname question. */
++static void SS3DS_CatchSwapStep(GetterWork *data, int battlerId) {
++    BattleSystem *bs = data->battleSystem;
++    BattleContext *ctx = data->ctx;
++    Pokemon *caught = BattleSystem_GetPartyMon(bs, battlerId, ctx->selectedMonIndex[battlerId]);
++    Pokemon *picked;
++    int input;
++
++    switch (data->state) {
++    case STATE_GET_POKEMON_SWAP_ASK:
++        data->tempData[DATA_GET_POKEMON_PRINTER_ID] = SS3DS_SwapPrint(bs, caught, NULL, SWAP_TEXT_ASK);
++        data->state = STATE_GET_POKEMON_SWAP_YESNO;
++        break;
++    case STATE_GET_POKEMON_SWAP_YESNO:
++        if (!TextPrinterCheckActive(data->tempData[DATA_GET_POKEMON_PRINTER_ID])) {
++            BattleController_EmitDrawYesNoBox(bs, ctx, 0, 0, 0, 0, 0); /* no message id: ours is on screen already */
++            data->state = STATE_GET_POKEMON_SWAP_ANSWER;
++        }
++        break;
++    case STATE_GET_POKEMON_SWAP_ANSWER:
++        input = BattleBuffer_GetNext(ctx, BATTLER_PLAYER);
++        if (input) {
++            PSPNativeMemLog("[SWAP] add the catch (species %d) to the full party: %s", (int)GetMonData(caught, MON_DATA_SPECIES, NULL), input == 0xFF ? "no" : "yes");
++            data->state = input == 0xFF ? STATE_GET_POKEMON_ASK_FOR_NICKNAME : STATE_GET_POKEMON_SWAP_PICK;
++        }
++        break;
++    case STATE_GET_POKEMON_SWAP_PICK:
++        P3DS_SwapPicking = TRUE;
++        BattleController_EmitShowMonList(bs, ctx, 0, 0, 0, 6);
++        data->state = STATE_GET_POKEMON_SWAP_PICKED;
++        break;
++    case STATE_GET_POKEMON_SWAP_PICKED:
++        input = BattleBuffer_GetNext(ctx, BATTLER_PLAYER);
++        if (!input) {
++            break;
++        }
++        P3DS_SwapPicking = FALSE;
++        if (input == 0xFF || input > BattleSystem_GetPartySize(bs, BATTLER_PLAYER)) {
++            PSPNativeMemLog("[SWAP] nobody picked, the catch goes to the PC");
++            data->state = STATE_GET_POKEMON_ASK_FOR_NICKNAME;
++            break;
++        }
++        picked = BattleSystem_GetPartyMon(bs, BATTLER_PLAYER, input - 1);
++        if (!SS3DS_SwapCanGo(picked)) {
++            PSPNativeMemLog("[SWAP] party slot %d refused (%s)", input - 1, SS3DS_SwapMail(picked) ? "Mail" : "Ball Capsule");
++            data->tempData[DATA_GET_POKEMON_PRINTER_ID] = SS3DS_SwapPrint(bs, caught, picked, SWAP_TEXT_REFUSED);
++            data->tempData[DATA_GET_POKEMON_FRAME_COUNTER] = 30;
++            data->state = STATE_GET_POKEMON_SWAP_REFUSED;
++            break;
++        }
++        P3DS_SwapPick = input;
++        PSPNativeMemLog("[SWAP] party slot %d (species %d) picked for the PC", input - 1, (int)GetMonData(picked, MON_DATA_SPECIES, NULL));
++        data->tempData[DATA_GET_POKEMON_PRINTER_ID] = SS3DS_SwapPrint(bs, caught, picked, SWAP_TEXT_TOLD);
++        data->tempData[DATA_GET_POKEMON_FRAME_COUNTER] = 30;
++        data->state = STATE_GET_POKEMON_SWAP_TOLD;
++        break;
++    case STATE_GET_POKEMON_SWAP_REFUSED:
++    case STATE_GET_POKEMON_SWAP_TOLD:
++        if (!TextPrinterCheckActive(data->tempData[DATA_GET_POKEMON_PRINTER_ID]) && --data->tempData[DATA_GET_POKEMON_FRAME_COUNTER] == 0) {
++            data->state = data->state == STATE_GET_POKEMON_SWAP_REFUSED ? STATE_GET_POKEMON_SWAP_PICK : STATE_GET_POKEMON_ASK_FOR_NICKNAME;
++        }
++        break;
++    }
++}
++
++''' + f)
++    put('the start state', '    switch (data->state) {\n    case STATE_GET_POKEMON_START:\n',
++        '    if (data->state >= STATE_GET_POKEMON_SWAP_ASK) { /* SS3DS 0364 */\n'
++        '        SS3DS_CatchSwapStep(data, battlerId);\n'
++        '        return;\n'
++        '    }\n\n'
++        '    switch (data->state) {\n    case STATE_GET_POKEMON_START:\n'
++        '        P3DS_SwapPicking = P3DS_SwapPick = P3DS_SwapBox = 0; /* SS3DS 0364 */\n')
++    put('the nickname question', '            data->state = STATE_GET_POKEMON_ASK_FOR_NICKNAME;\n            sub_0201649C(BattleSystem_GetMessageIcon(data->battleSystem), 0);\n',
++        '            data->state = STATE_GET_POKEMON_ASK_FOR_NICKNAME;\n'
++        '            if (P3DS_CfgInt("catch_swap", 0) && BattleSystem_GetPartySize(data->battleSystem, BATTLER_PLAYER) >= PARTY_SIZE\n'
++        '                && !(BattleSystem_GetBattleType(data->battleSystem) & (BATTLE_TYPE_SAFARI | BATTLE_TYPE_PAL_PARK | BATTLE_TYPE_TUTORIAL | BATTLE_TYPE_BUG_CONTEST))) {\n'
++        '                data->state = STATE_GET_POKEMON_SWAP_ASK; /* SS3DS 0364 */\n'
++        '            }\n'
++        '            sub_0201649C(BattleSystem_GetMessageIcon(data->battleSystem), 0);\n')
++    put('the naming screen message', '            if (BattleSystem_GetPartySize(data->battleSystem, 0) < PARTY_SIZE) {\n                namingScreenArgs->battleMsgId = 0;\n',
++        '            if (BattleSystem_GetPartySize(data->battleSystem, 0) < PARTY_SIZE || P3DS_SwapPick) { /* SS3DS 0364: it joins the party, told already */\n                namingScreenArgs->battleMsgId = 0;\n')
++    store = '            PCStorage_PlaceMonInBoxFirstEmptySlot(pcStorage, emptyBox, Mon_GetBoxMon(mon));\n'
++    put('the PC storage call', store,
++        '            if (P3DS_SwapPick) { /* SS3DS 0364: note where it lands, encounter.c swaps the two after the battle */\n'
++        '                int slot;\n'
++        '                for (slot = 0; slot < MONS_PER_BOX && PCStorage_GetMonDataByIndexPair(pcStorage, emptyBox, slot, MON_DATA_SPECIES, NULL) != SPECIES_NONE; slot++) {\n'
++        '                }\n'
++        '                if (slot < MONS_PER_BOX) {\n'
++        '                    P3DS_SwapPid = GetMonData(mon, MON_DATA_PERSONALITY, NULL);\n'
++        '                    P3DS_SwapSlot = slot;\n'
++        '                    P3DS_SwapBox = emptyBox + 1;\n'
++        '                }\n'
++        '                PSPNativeMemLog("[SWAP] catch stored in box %d slot %d until the battle is over", emptyBox + 1, slot + 1);\n'
++        '            }\n' + store +
++        '            if (P3DS_SwapPick) { /* SS3DS 0364: no "sent to the PC" message, fade out like a catch that joins the party */\n'
++        '                if (data->state == STATE_GET_POKEMON_STORE_MON_NO_NAMING_SCREEN) {\n'
++        '                    sub_0201649C(BattleSystem_GetMessageIcon(data->battleSystem), 1);\n'
++        '                    PaletteData_BeginPaletteFade(paletteData, 0xF, 0xFFFF, 1, 0, 0x10, RGB_BLACK);\n'
++        '                    Pokepic_StartPaletteFadeAll(pokepicManager, 0, 0x10, 0, RGB_BLACK);\n'
++        '                }\n'
++        '                data->state = STATE_GET_POKEMON_DONE_CAUGHT;\n'
++        '                break;\n'
++        '            }\n')
++    inc = '#include "pokemon.h"\n'
++    if '#include "pokemon_storage_system.h"' not in s:
++        put('the includes', inc, inc + '#include "pokemon_storage_system.h"\n')
++
++else:
++    f = 'static void sub_02050724(BattleSetup *setup, FieldSystem *fieldSystem) {\n'
++    put('sub_02050724', f, r'''/* SS3DS 0364 catch_swap: the catch waits in the PC (battle_command.c noted where); now the party is back in the save and any evolution is
++   done, it and the party Pokemon the player picked change places. */
++extern volatile int P3DS_SwapPicking, P3DS_SwapPick, P3DS_SwapBox, P3DS_SwapSlot;
++extern volatile u32 P3DS_SwapPid;
++static void SS3DS_CatchSwapApply(BattleSetup *setup, FieldSystem *fieldSystem) {
++    extern void PSPNativeMemLog(const char *fmt, ...);
++    int slot = P3DS_SwapPick - 1, box = P3DS_SwapBox - 1, pos = P3DS_SwapSlot;
++    Party *party = SaveArray_Party_Get(fieldSystem->saveData);
++    PCStorage *pc = SaveArray_PCStorage_Get(fieldSystem->saveData);
++
++    P3DS_SwapPick = P3DS_SwapBox = P3DS_SwapPicking = 0;
++    if (setup->winFlag != BATTLE_OUTCOME_MON_CAUGHT || slot < 0 || slot >= Party_GetCount(party) || box < 0 || box >= NUM_BOXES || pos < 0 || pos >= MONS_PER_BOX) {
++        return;
++    }
++    {
++        Pokemon *out = Party_GetMonByIndex(party, slot);
++        BoxPokemon *stored = PCStorage_GetMonByIndexPair(pc, box, pos);
++        Pokemon caught;
++
++        if (GetBoxMonData(stored, MON_DATA_SPECIES, NULL) == SPECIES_NONE || GetBoxMonData(stored, MON_DATA_PERSONALITY, NULL) != P3DS_SwapPid
++            || ItemIdIsMail(GetMonData(out, MON_DATA_HELD_ITEM, NULL)) || GetMonData(out, MON_DATA_BALL_CAPSULE_ID, NULL) != 0) {
++            PSPNativeMemLog("[SWAP] not swapped: box %d slot %d or party slot %d changed, the catch stays in the PC", box + 1, pos + 1, slot);
++            return;
++        }
++        CopyBoxPokemonToPokemon(stored, &caught);
++        Mon_UpdateShayminForm(out, SHAYMIN_LAND); /* as the PC does */
++        PSPNativeMemLog("[SWAP] done: party slot %d (species %d) and box %d slot %d (species %d) change places", slot, (int)GetMonData(out, MON_DATA_SPECIES, NULL), box + 1, pos + 1, (int)GetBoxMonData(stored, MON_DATA_SPECIES, NULL));
++        PCStorage_PlaceMonInBoxByIndexPair(pc, box, pos, Mon_GetBoxMon(out));
++        Party_SafeCopyMonToSlot_ResetAprijuiceModifiers(party, slot, &caught);
++    }
++}
++
++''' + f)
++    put('the party copy', '        sub_0205239C(setup, fieldSystem);\n', '        sub_0205239C(setup, fieldSystem);\n        SS3DS_CatchSwapApply(setup, fieldSystem); /* SS3DS 0364 */\n')
++    inc = '#include "map_object.h"\n'
++    for h in ('party.h', 'pokemon.h', 'pokemon_storage_system.h', 'item.h', 'constants/items.h', 'constants/pokemon.h', 'constants/species.h'):
++        if '#include "%s"' % h not in s:
++            put('the includes', inc, inc + '#include "%s"\n' % h)
++open(p, 'w').write(s)
++print('0364_catchswap: %s hooked' % p)
+diff --git a/scripts/ss3ds_hooks.d/0364_catchswap.sh b/scripts/ss3ds_hooks.d/0364_catchswap.sh
+new file mode 100644
+index 0000000..91dfdaa
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0364_catchswap.sh
+@@ -0,0 +1,6 @@
++# ss3ds 0364: swap a new catch into a full party. Default OFF. Order matters: the part that asks goes last and only with the other two in.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0364_catchswap.py" field && bash rebuild_game_object.sh src/encounter.c encounter.o none &&
++      python3 "$ROOT/scripts/ss3ds_hooks.d/0364_catchswap.py" print && bash rebuild_game_object.sh src/battle/battle_system.c battle__battle_system.o 12 &&
++      python3 "$ROOT/scripts/ss3ds_hooks.d/0364_catchswap.py" catch && bash rebuild_game_object.sh src/battle/battle_command.c battle__battle_command.o 12); then
++  log "ss3ds 0364 catch swap skipped (see message above); a catch with a full party goes to the PC as ever"
++fi
