@@ -1,0 +1,229 @@
+From c9f4a096b69bdbffe3a5a43209ed79ad51897743 Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 00:38:58 +0000
+Subject: [PATCH 363/363] ss3ds: hook 0363 R throws the last ball
+
+---
+ scripts/ss3ds_hooks.d/0363_lastball.py | 198 +++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0363_lastball.sh |   7 +
+ 2 files changed, 205 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0363_lastball.py
+ create mode 100644 scripts/ss3ds_hooks.d/0363_lastball.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0363_lastball.py b/scripts/ss3ds_hooks.d/0363_lastball.py
+new file mode 100644
+index 0000000..2a64e9b
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0363_lastball.py
+@@ -0,0 +1,198 @@
++#!/usr/bin/env python3
++"""ss3ds 0363: throw the last ball with R (Settings > Battle "Last ball (R)", last_ball, default ON).
++Usage: 0363_lastball.py input|player
++battle_input.c, BattleInput_CheckTouch: while the wild battle command menu (FIGHT/BAG/RUN/POKEMON) is up, it publishes which ball R
++throws and how many are left (P3DS_BallHint) with that ball's bag sprite (P3DS_BallChr/P3DS_BallPal), drawn by the port as a button above
++BAG, and turns a tap of R (P3DS_BallReq, psp_ctru.c) or a touch on that button into the menu's own BAG button, so the menu closes the way it always does. battle_controller_player.c: with a ball armed, BAG skips the bag screen and
++queues that ball as if it had been picked there (ItemInput then takes it from the Bag as ever), the way the Bug-Catching Contest
++throws. The bag screen's own refusals are kept: two foes, a foe out of reach (Fly, Dig...), a Substitute, no room in the party and PC.
++Which ball: the last one thrown since the game was started, else Poke, Great, Ultra. Never a Master Ball. Wild battles only.
++Idempotent ('SS3DS 0363'). Optional: input without player opens the bag on R; player without input changes nothing."""
++import sys
++part = sys.argv[1]
++p = 'src/battle/battle_input.c' if part == 'input' else 'src/battle/battle_controller_player.c'
++s = open(p).read()
++if 'SS3DS 0363' in s:
++    sys.exit(0)
++
++def once(what, a):
++    if s.count(a) != 1:
++        sys.exit('0363_lastball: %s in %s is not as expected (%d matches), skipped' % (what, p, s.count(a)))
++
++if part == 'input':
++    func = 'int BattleInput_CheckTouch(BattleInput *battleInput) {\n'
++    anchor = ('        if (rectHit == -1) {\n'
++              '            rectHit = BattleInput_CheckCursorInput(battleInput);\n'
++              '            keyPressed++;\n'
++              '        }\n')
++    save = '            if (menuTemplate->funcSaveCursorPos != NULL) {\n                menuTemplate->funcSaveCursorPos(battleInput, rectHit);\n'
++    once('BattleInput_CheckTouch', func)
++    once('the cursor check', anchor)
++    once('the cursor save', save)
++    s = s.replace(func, r'''/* SS3DS 0363 last_ball: R throws the last ball. The state lives in the port (ss3ds_glue.c); overlay data is reset on every load. */
++extern volatile int P3DS_BallReq, P3DS_BallMenu, P3DS_BallHint[3], P3DS_BallArm, P3DS_LastBall, P3DS_BallIcon, P3DS_BallTagW;
++extern u8 P3DS_BallChr[0x400], P3DS_BallPal[0x400];
++extern int P3DS_CfgInt(const char *key, int def);
++extern void PSPNativeMemLog(const char *fmt, ...);
++extern void P3DS_Toast(const char *text);
++
++static int SS3DS_BallPick(Bag *bag, int *count) {
++    static const u16 kShop[] = { ITEM_POKE_BALL, ITEM_GREAT_BALL, ITEM_ULTRA_BALL };
++    int i, item = P3DS_LastBall;
++
++    if (item != ITEM_NONE && item != ITEM_MASTER_BALL) {
++        *count = Bag_GetQuantity(bag, item, HEAP_ID_BATTLE);
++        if (*count > 0) {
++            return item;
++        }
++    }
++    for (i = 0; i < 3; i++) {
++        *count = Bag_GetQuantity(bag, kShop[i], HEAP_ID_BATTLE);
++        if (*count > 0) {
++            return kShop[i];
++        }
++    }
++    *count = 0;
++    return ITEM_NONE;
++}
++
++/* the ball's bag sprite for the port's button; read again only when the ball changes */
++static void SS3DS_BallSprite(int item) {
++    s32 chr, pal;
++
++    if (item == ITEM_NONE || item == P3DS_BallIcon) {
++        return;
++    }
++    P3DS_BallIcon = 0;
++    chr = GetItemIndexMapping(item, ITEMNARC_NCGR);
++    pal = GetItemIndexMapping(item, ITEMNARC_NCLR);
++    if (GetNarcMemberSizeByIdPair(NARC_itemtool_itemdata_item_icon, chr) > sizeof(P3DS_BallChr) || GetNarcMemberSizeByIdPair(NARC_itemtool_itemdata_item_icon, pal) > sizeof(P3DS_BallPal)) {
++        return;
++    }
++    ReadWholeNarcMemberByIdPair(P3DS_BallChr, NARC_itemtool_itemdata_item_icon, chr);
++    ReadWholeNarcMemberByIdPair(P3DS_BallPal, NARC_itemtool_itemdata_item_icon, pal);
++    P3DS_BallIcon = item;
++}
++
++/* TRUE: this touch is on the port's ball button (in the gap above BAG), not on FIGHT behind it */
++static BOOL SS3DS_BallTouch(BattleInput *battleInput) {
++    u32 x, y;
++
++    if (battleInput->curMenuId < BATTLE_MENU_MAIN_INITIAL || battleInput->curMenuId > BATTLE_MENU_4 || P3DS_BallMenu <= 0 || P3DS_BallTagW <= 0) {
++        return FALSE;
++    }
++    if (!System_GetTouchNewCoords(&x, &y) || x >= (u32)P3DS_BallTagW || y < 128 || y >= 144) {
++        return FALSE;
++    }
++    P3DS_BallReq = 1;
++    return TRUE;
++}
++
++/* TRUE: the BAG button is pressed for the player and P3DS_BallArm holds the ball to throw */
++static BOOL SS3DS_LastBall(BattleInput *battleInput) {
++    BattleSystem *battleSystem = battleInput->battleSystem;
++    BattleContext *ctx = BattleSystem_GetBattleContext(battleSystem);
++    u32 type = BattleSystem_GetBattleType(battleSystem);
++    int item, count, foe = BATTLER_ENEMY;
++    const char *why = NULL;
++
++    if (battleInput->curMenuId < BATTLE_MENU_MAIN_INITIAL || battleInput->curMenuId > BATTLE_MENU_4) {
++        return FALSE;
++    }
++    P3DS_BallArm = 0;
++    if ((type & (BATTLE_TYPE_TRAINER | BATTLE_TYPE_LINK | BATTLE_TYPE_SAFARI | BATTLE_TYPE_FRONTIER | BATTLE_TYPE_PAL_PARK | BATTLE_TYPE_TUTORIAL | BATTLE_TYPE_BUG_CONTEST))
++        || (BattleSystem_GetBattleSpecial(battleSystem) & BATTLE_SPECIAL_RECORDING) || !P3DS_CfgInt("last_ball", 1)) {
++        P3DS_BallMenu = P3DS_BallReq = 0;
++        return FALSE;
++    }
++    if (P3DS_BallMenu == 0) { /* the menu just came up */
++        P3DS_BallReq = 0;
++        P3DS_BallHint[0] = SS3DS_BallPick(BattleSystem_GetBag(battleSystem), &count);
++        P3DS_BallHint[1] = count;
++        SS3DS_BallSprite(P3DS_BallHint[0]);
++        P3DS_BallHint[2]++;
++    }
++    P3DS_BallMenu = 8; /* counts down in psp_ctru.c: R and the hint are live while it is above 0 */
++    if (!P3DS_BallReq) {
++        return FALSE;
++    }
++    P3DS_BallReq = 0;
++    item = SS3DS_BallPick(BattleSystem_GetBag(battleSystem), &count);
++    if (type & BATTLE_TYPE_DOUBLES) {
++        if (!(ctx->switchInFlag & MaskOfFlagNo(BATTLER_ENEMY)) && !(ctx->switchInFlag & MaskOfFlagNo(BATTLER_ENEMY2))) {
++            why = "TWO WILD POKEMON LEFT";
++        } else if (ctx->switchInFlag & MaskOfFlagNo(BATTLER_ENEMY)) {
++            foe = BATTLER_ENEMY2;
++        }
++    }
++    if (item == ITEM_NONE) {
++        why = "NO LAST BALL: USE BAG";
++    } else if (why == NULL && (ctx->battleMons[foe].moveEffectFlags & MOVE_EFFECT_FLAG_SEMI_INVULNERABLE)) {
++        why = "IT IS OUT OF REACH";
++    } else if (why == NULL && (ctx->battleMons[foe].status2 & STATUS2_SUBSTITUTE)) {
++        why = "SUBSTITUTE IN THE WAY";
++    } else if (why == NULL && BattleSystem_GetPartySize(battleSystem, BATTLER_PLAYER) >= PARTY_SIZE
++        && PCStorage_FindFirstBoxWithEmptySlot(BattleSystem_GetPcStorage(battleSystem)) == NUM_BOXES) {
++        why = "PARTY AND PC ARE FULL";
++    }
++    if (why != NULL) {
++        PSPNativeMemLog("[BALL] R: not thrown (%s), ball %d x%d", why, item, count);
++        P3DS_Toast(why);
++        return FALSE;
++    }
++    PSPNativeMemLog("[BALL] R: throwing ball %d (%d in the bag, last thrown %d) at battler %d", item, count, P3DS_LastBall, foe);
++    P3DS_BallArm = item;
++    P3DS_BallMenu = 0;
++    return TRUE;
++}
++
++''' + func)
++    s = s.replace(anchor,
++     '        if (SS3DS_BallTouch(battleInput)) { /* SS3DS 0363 */\n'
++     '            rectHit = -1;\n'
++     '        }\n' + anchor +
++     '\n'
++     '        if (rectHit == -1 && SS3DS_LastBall(battleInput)) { /* SS3DS 0363: R is the BAG button with the ball already picked */\n'
++     '            rectHit = 1; /* sTouchArrayMainMenu[1] = BATTLE_INPUT_BAG */\n'
++     '            ballThrown = TRUE;\n'
++     '        } else if (rectHit != -1) {\n'
++     '            P3DS_BallMenu = P3DS_BallArm = 0; /* another button closes the menu */\n'
++     '        }\n')
++    s = s.replace(save, save.replace('menuTemplate->funcSaveCursorPos != NULL', 'menuTemplate->funcSaveCursorPos != NULL && !ballThrown'))
++    decl = func + '    int ret, rectHit, paletteId;\n'
++    if s.count(decl) != 1:
++        sys.exit('0363_lastball: the locals of BattleInput_CheckTouch are not as expected, skipped')
++    s = s.replace(decl, decl + '    BOOL ballThrown = FALSE;\n')
++    inc = '#include "global.h"\n'
++    once('global.h include', inc)
++    for h in ('bag.h', 'filesystem.h', 'item.h', 'party.h', 'pokemon_storage_system.h', 'touchscreen.h', 'constants/battle.h', 'constants/items.h'):
++        if '#include "%s"' % h not in s:
++            s = s.replace(inc, inc + '#include "%s"\n' % h)
++else:
++    bag = ('                        } else {\n'
++           '                            ctx->playerActions[battlerId].command = CONTROLLER_COMMAND_ITEM_INPUT;\n'
++           '                            ctx->unk_0[battlerId] = 7;\n'
++           '                        }\n')
++    used = '                BagCursor_Battle_SetLastUsedItem(BattleSystem_GetBagCursor(battleSystem), item->id, item->page);\n'
++    func = 'static void BattleControllerPlayer_SelectionScreenInput(BattleSystem *battleSystem, BattleContext *ctx) {\n'
++    once('the BAG case', bag)
++    once('the ball use', used)
++    once('SelectionScreenInput', func)
++    s = s.replace(func, '/* SS3DS 0363 last_ball, see battle_input.c */\nextern volatile int P3DS_BallArm, P3DS_LastBall;\n\n' + func)
++    s = s.replace(bag,
++     '                        } else if (P3DS_BallArm) { /* SS3DS 0363: R picked the ball already, no bag screen */\n'
++     '                            BattleItem *ball = (BattleItem *)&ctx->playerActions[battlerId].unk8;\n'
++     '\n'
++     '                            ctx->playerActions[battlerId].unk8 = 0;\n'
++     '                            ball->id = P3DS_BallArm;\n'
++     '                            ball->page = BTLPOCKETLIST_BALLS;\n'
++     '                            P3DS_BallArm = 0;\n'
++     '                            ctx->playerActions[battlerId].command = CONTROLLER_COMMAND_ITEM_INPUT;\n'
++     '                            ctx->unk_0[battlerId] = SSI_STATE_END;\n'
++     '                            ctx->unk_4[battlerId] = SSI_STATE_13;\n' + bag)
++    s = s.replace(used, used +
++     '                if (item->id != ITEM_MASTER_BALL) { /* SS3DS 0363 */\n'
++     '                    P3DS_LastBall = item->id;\n'
++     '                }\n')
++open(p, 'w').write(s)
++print('0363_lastball: %s hooked' % p)
+diff --git a/scripts/ss3ds_hooks.d/0363_lastball.sh b/scripts/ss3ds_hooks.d/0363_lastball.sh
+new file mode 100644
+index 0000000..9d305c7
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0363_lastball.sh
+@@ -0,0 +1,7 @@
++# ss3ds 0363: R throws the last ball in wild battles (overlay 12). Default ON. Optional: without it R does nothing there.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0363_lastball.py" player && bash rebuild_game_object.sh src/battle/battle_controller_player.c battle__battle_controller_player.o 12); then
++  log "ss3ds 0363 last ball: battle_controller_player.c part skipped (see message above); R opens the bag"
++fi
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0363_lastball.py" input && bash rebuild_game_object.sh src/battle/battle_input.c battle__battle_input.o 12); then
++  log "ss3ds 0363 last ball: battle_input.c part skipped (see message above); R does nothing in battle"
++fi

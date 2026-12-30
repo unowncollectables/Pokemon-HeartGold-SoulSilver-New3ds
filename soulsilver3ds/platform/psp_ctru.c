@@ -506,6 +506,8 @@ static const struct { const char *key; int def; } kCfgDefaults[] = {
     { "battle_boxes", 0 },
     /* 2026-12-29 Goldenrod Global Terminal counters (hook 0370, ss3ds_gds.c). */
     { "global_terminal", 0 },
+    /* 2026-12-30 battle helpers (hooks 0362-0364): R throws the last ball; Exp. for the whole party (1 FULL, 2 HALF); swap a catch into a full party. */
+    { "last_ball", 1 }, { "exp_share_all", 0 }, { "catch_swap", 0 },
 };
 /* The default a missing key gets: this table if it lists the key, else the caller's `def`. logring.c reports with it, so the two cannot drift. */
 int P3DS_CfgDefault(const char *key, int def) { for (unsigned i = 0; i < sizeof kCfgDefaults / sizeof kCfgDefaults[0]; i++) if (!strcmp(key, kCfgDefaults[i].key)) return kCfgDefaults[i].def; return def; }
@@ -804,6 +806,15 @@ int sceCtrlPeekBufferPositive(SceCtrlData *d, int n) {
           { extern volatile int P3DS_CatchMask; /* 2026-11-19: the ZR hunt stats overlay sits over the panel tiles: its X/Y/D-pad never reach the tiles */
           if (up && !P3DS_CatchMask && (dn & KEY_X || (P3DS_TileCur >= 0 && (dn & nav)))) P3DS_TileKeys |= dn & nav; }
           k &= ~KEY_X; if (P3DS_TileCur >= 0) k &= ~(KEY_A | KEY_B | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT); } }
+    { /* 2026-12-30 last_ball (hook 0363): a tap of R alone (let go within half a second, nothing else held) while the wild battle command menu
+         is up asks battle_input.c for the last ball. On release, so L+R combos never throw one. The game itself does nothing with R in battle. */
+      extern volatile int P3DS_BallMenu, P3DS_BallReq, P3DS_CatchMask; static int tap, was; static u64 t0; const u32 h = hidKeysHeld();
+      const u32 other = KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_ZL | KEY_ZR | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_TOUCH;
+      const int now = (h & KEY_R) != 0;
+      if (now && !was) { tap = P3DS_BallMenu > 0; t0 = svcGetSystemTick(); }
+      if ((h & other) || P3DS_CatchMask || P3DS_PromptOpen || P3DS_BallMenu <= 0) tap = 0;
+      if (!now && was && tap) { tap = 0; if (svcGetSystemTick() - t0 < 268111856ull / 2) P3DS_BallReq = 1; }
+      was = now; if (P3DS_BallMenu > 0) P3DS_BallMenu--; }
     { extern volatile int P3DS_CatchMask; if (P3DS_CatchMask) k &= ~(KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT); } /* 2026-11-19: the battle Y screen is up (or just closed and keys are still held): the battle underneath gets none of these */
     { extern volatile int P3DS_BmBlock; if (P3DS_BmBlock) k &= ~(KEY_A | KEY_B | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT); } /* run 142: the game's Start menu is alive under our panel: its cursor is not reachable (injected B below still gets through) */
     if (P3DS_InjectFrames > 0) { k |= P3DS_InjectKeys; P3DS_InjectFrames--; } /* run 64: touch Start menu app (one press) */

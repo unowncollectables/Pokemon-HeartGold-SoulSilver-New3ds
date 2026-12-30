@@ -1,0 +1,73 @@
+From 032e33ce79d301587d676c7eadd63680626d9b0e Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 00:38:57 +0000
+Subject: [PATCH 362/364] ss3ds: hook 0362 party-wide Exp. Share
+
+---
+ scripts/ss3ds_hooks.d/0362_expall.py | 42 ++++++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0362_expall.sh |  4 +++
+ 2 files changed, 46 insertions(+)
+ create mode 100644 scripts/ss3ds_hooks.d/0362_expall.py
+ create mode 100644 scripts/ss3ds_hooks.d/0362_expall.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0362_expall.py b/scripts/ss3ds_hooks.d/0362_expall.py
+new file mode 100644
+index 0000000..43347f6
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0362_expall.py
+@@ -0,0 +1,42 @@
++#!/usr/bin/env python3
++"""ss3ds 0362: party-wide Exp. Share (Settings > Battle "Party Exp. Share", exp_share_all, default OFF).
++battle_command.c, Task_GetExp only: with the option on, every party Pokemon that has HP and is not an Egg gets Exp. Points after a
++win, not just the ones that fought. FULL (1, the Platinum port's behaviour) gives a benched one as much as one that fought, HALF (2)
++half of it. One that fought or holds an Exp. Share keeps the amount the game gives it. Level 100, Lucky Egg, trainer and traded
++bonuses, EVs, level-ups and moves all run through the game's own code after that. Link and Frontier battles never get here.
++The value is read live, so a menu change counts from the next win. OFF leaves the game's own path unchanged.
++Idempotent ('SS3DS 0362'). Optional: on a moved anchor it says so and leaves the file alone."""
++import sys
++p = 'src/battle/battle_command.c'
++s = open(p).read()
++if 'SS3DS 0362' in s:
++    sys.exit(0)
++loop = ('        if (itemEffect == HOLD_EFFECT_EXP_SHARE || (data->ctx->unk_A4[side] & MaskOfFlagNo(slot))) {\n'
++        '            break;\n'
++        '        }\n')
++give = ('            if (itemEffect == HOLD_EFFECT_EXP_SHARE) {\n'
++        '                totalExp += data->ctx->partyGainedExp;\n'
++        '            }\n')
++func = 'static void Task_GetExp(SysTask *task, void *inData) {\n'
++for what, a in (('slot loop', loop), ('exp amount', give), ('Task_GetExp', func)):
++    if s.count(a) != 1:
++        sys.exit('0362_expall: %s in battle_command.c is not as expected (%d matches), skipped' % (what, s.count(a)))
++s = s.replace(func,
++ '/* SS3DS 0362 exp_share_all: 0 OFF, 1 FULL, 2 HALF. Exp. for the whole party, not Eggs or fainted ones. */\n'
++ 'extern int P3DS_CfgInt(const char *key, int def);\n'
++ 'extern void PSPNativeMemLog(const char *fmt, ...);\n'
++ 'static BOOL SS3DS_ExpAll(Pokemon *mon) {\n'
++ '    return P3DS_CfgInt("exp_share_all", 0) != 0 && GetMonData(mon, MON_DATA_HP, NULL) && !GetMonData(mon, MON_DATA_IS_EGG, NULL);\n'
++ '}\n\n' + func)
++s = s.replace(loop, loop +
++ '        if (SS3DS_ExpAll(mon)) { /* SS3DS 0362 */\n'
++ '            break;\n'
++ '        }\n')
++s = s.replace(give, give +
++ '\n'
++ '            if (totalExp == 0 && SS3DS_ExpAll(mon)) { /* SS3DS 0362: it sat this one out */\n'
++ '                totalExp = P3DS_CfgInt("exp_share_all", 0) == 2 ? (data->ctx->gainedExp + 1) / 2 : data->ctx->gainedExp;\n'
++ '                PSPNativeMemLog("[EXPALL] slot %d (species %d) gets %d for sitting it out, a fighter gets %d", slot, (int)GetMonData(mon, MON_DATA_SPECIES, NULL), (int)totalExp, (int)data->ctx->gainedExp);\n'
++ '            }\n')
++open(p, 'w').write(s)
++print('0362_expall: battle_command.c hooked')
+diff --git a/scripts/ss3ds_hooks.d/0362_expall.sh b/scripts/ss3ds_hooks.d/0362_expall.sh
+new file mode 100644
+index 0000000..a7ec004
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0362_expall.sh
+@@ -0,0 +1,4 @@
++# ss3ds 0362: party-wide Exp. Share (battle_command.c, overlay 12). Default OFF. Optional: without it the menu row does nothing.
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0362_expall.py" && bash rebuild_game_object.sh src/battle/battle_command.c battle__battle_command.o 12); then
++  log "ss3ds 0362 party Exp. Share skipped (see message above); only the Pokemon that fought get Exp. Points"
++fi
+-- 
+2.43.0
+

@@ -568,6 +568,18 @@ global_terminal=0  L+R+Y > PLAY > Global Terminal (2026-12-29, hook 0370). Exper
   the GTS desk uses. Needs Wi-Fi and every cheat off. What you send there (a video, a box,
   a dress-up photo, your trainer name) is public. OFF (default): a toast says how to turn it on.
   Log lines: [GDS]. The Wi-Fi Plaza stays closed.
+last_ball=1        L+R+Y > BATTLE > Last ball (R) (2026-12-30, hook 0363). In a wild
+  battle, a tap of R at the FIGHT menu throws the ball you threw last, without the bag.
+  The button above BAG shows the ball and how many are left; touching it throws too. Before the first throw of a
+  session it is a Poke, Great or Ultra Ball, in that order. Never a Master Ball. Holding R
+  or pressing it with another button does nothing. Log lines: [BALL].
+exp_share_all=0    L+R+Y > BATTLE > Party Exp. Share (2026-12-30, hook 0362). Party Pokemon
+  that did not fight get Exp. Points too, but not Eggs or fainted ones. 1 = FULL, as much
+  as one that fought. 2 = HALF. 0 = OFF (default), the game's own rules. Log lines: [EXPALL].
+catch_swap=0       L+R+Y > BATTLE > Catch swap (2026-12-30, hook 0364). ON: catch a Pokemon
+  with a full party and the game asks whether to add it to your party; pick who goes to the
+  PC instead. It takes the catch's place in the box. One holding Mail or with a Ball Capsule
+  has to stay. Not in the Safari Zone or Bug-Catching Contest. OFF (default). Log lines: [SWAP].
 battle_area=0      L+R+Y > DEBUG > Battle area (press SELECT in the menu to show
   the DEBUG tab). Press B to save. (2026-12-18, hook 0340; moved from BATTLE
   to DEBUG on 2026-12-19 at Nathan's ask; ART removed 2026-12-19, a saved 2

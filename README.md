@@ -447,7 +447,7 @@ A missing `config.txt` line uses `kCfgDefaults` in `soulsilver3ds/platform/psp_c
 | Tab | Rows |
 | --- | --- |
 | LOOK | Native wide, bottom size, camera zoom, ambient weather, town showers, seasonal trees, weather look, 3D strength, 3D look, battle 3D depth. |
-| BATTLE | Faster battles, soft-reset on SELECT, skip intro, shiny odds, hunt stats, only-visible battles, 60 fps battles, battle menu on the GPU, DexNav, Black 2 sprites. |
+| BATTLE | Faster battles, soft-reset on SELECT, skip intro, shiny odds, hunt stats, only-visible battles, 60 fps battles, battle menu on the GPU, DexNav, Black 2 sprites, last ball on R, party Exp. Share, catch swap. |
 | PLAY | Reusable TMs, field moves without an HM, Repel prompt, no wild battles, event Pokémon, ribbons, achievement toasts, Pokémon menu X/Y, text speed, hold B, auto-advance, daily tasks, Town life, Wild mix. |
 | SYSTEM | Bottom menu, auto run, export save, panel handles, Mobile PC, GBA Slot. |
 | DEBUG | Hidden until <kbd>SELECT</kbd>. FPS counter, save backups, GTS server picker, Battle area, Battle camera. |
@@ -468,6 +468,9 @@ A missing `config.txt` line uses `kCfgDefaults` in `soulsilver3ds/platform/psp_c
 | Battle menu on GPU | ON. The see-through battle menu uses the same colours as the CPU path. |
 | DexNav search | ON |
 | Black 2 sprites | OFF |
+| Last ball (R) | ON. In a wild battle, tap R to throw the ball you threw last. Never a Master Ball. |
+| Party Exp. Share | OFF. FULL or HALF gives Pokémon that did not fight Exp. Points too. |
+| Catch swap | OFF. ON lets you put a new catch straight into a full party. |
 | Daily tasks | ON. TEST deals tiny goals. SYNC writes every step and can stutter. Progress is `tasks.txt`. |
 | Town life | ALL. SHOPS, PARTNER, or FESTIVALS turns on one part. |
 | Wild mix | OFF |
