@@ -116,6 +116,21 @@ static void btxIcon(uint32_t *b, int x, int y, int id, const uint32_t *px) {
     d = v; }
   if (fits) { SBtxCmd &c = r->c[r->n++]; c.x = (int16_t)x; c.y = (int16_t)y; c.cx0 = (int16_t)suiClipX0; c.cy0 = (int16_t)suiClipY0; c.cx1 = (int16_t)suiClipX1; c.cy1 = (int16_t)suiClipY1; c.small = 2; c.kept = 0; c.fg = 0; c.sh = 0; c.s = (uint16_t)r->sn; c.p0 = p0; c.p1 = (uint32_t)r->pn;
     r->str[r->sn] = 1; r->str[r->sn + 1] = (char)(id + 1); r->str[r->sn + 2] = 0; r->sn += 3; } }
+/* 2026-12-30 one 20x20 game sprite (0x00BBGGRR | A<<24, clear where A = 0), 1:1 on the native layer: exactly 16x16 DS pixels. Recorded like
+   an icon; its command string is "\x02" + tag, and the tag must change with the picture so the layer is drawn again. The DS copy (sharp
+   text off, or covered) is the sprite at 4/5 size. */
+static uint32_t gBtxSpr[400];
+static void btxSprite(uint32_t *b, int x, int y, int tag, const uint32_t *px) {
+  SBtxRec *r = gBtxCur; const bool rec = r && r->on && b == r->dst; if (rec) memcpy(gBtxSpr, px, sizeof gBtxSpr);
+  const bool fits = rec && r->n < kBtxCmds && r->sn + 3 <= kBtxStr && r->pn + 256 <= kBtxPx; if (rec && !fits) r->full++;
+  const uint32_t p0 = fits ? (uint32_t)r->pn : 0;
+  for (int rr = 0; rr < 16; rr++) for (int c = 0; c < 16; c++) { const uint32_t v = px[(rr * 5 + 2) / 4 * 20 + (c * 5 + 2) / 4]; const int X = x + c, Y = y + rr;
+    if (!(v >> 24) || X < 0 || Y < 0 || X >= 256 || Y >= 192) continue;
+    uint32_t &d = b[Y * 256 + X]; const uint32_t w = v & 0xFFFFFFu;
+    if (fits) { SBtxPix &q = r->px[r->pn++]; q.pos = (uint16_t)(Y * 256 + X); q.kind = 3; q.pad = 0; q.old = d; q.want = w; }
+    d = w; }
+  if (fits) { SBtxCmd &c = r->c[r->n++]; c.x = (int16_t)x; c.y = (int16_t)y; c.cx0 = c.cy0 = 0; c.cx1 = 256; c.cy1 = 192; c.small = 3; c.kept = 0; c.fg = 0; c.sh = 0; c.s = (uint16_t)r->sn; c.p0 = p0; c.p1 = (uint32_t)r->pn;
+    r->str[r->sn] = 2; r->str[r->sn + 1] = (char)(tag % 255 + 1); r->str[r->sn + 2] = 0; r->sn += 3; } }
 /* ends the recording: strings nothing was drawn over leave the DS picture and go to `out` (gen bumped when it changed) */
 static void btxEnd(SBtxRec &r, SBtxList &out) {
   if (!r.on) return;
@@ -140,6 +155,9 @@ static void btxRender(const SBtxList &l, uint32_t *a) {
       const int ox = btxNX(l.c[i].x) + 1, oy = btxNX(l.c[i].y) + 1; /* 9 px in the 11.25 px the DS icon covered */
       const int nx0 = btxNX(l.c[i].cx0) < 0 ? 0 : btxNX(l.c[i].cx0), nx1 = btxNX(l.c[i].cx1) > 320 ? 320 : btxNX(l.c[i].cx1), ny0 = btxNX(l.c[i].cy0) < 0 ? 0 : btxNX(l.c[i].cy0), ny1 = btxNX(l.c[i].cy1) > 240 ? 240 : btxNX(l.c[i].cy1);
       for (int yy = 0; yy < 9; yy++) for (int xx = 0; xx < 9; xx++) { const uint32_t v = gBtxIco[id][yy * 9 + xx]; const int X = ox + xx, Y = oy + yy; if (v && X >= nx0 && X < nx1 && Y >= ny0 && Y < ny1) a[Y * 512 + X] = btxWord(v); }
+      continue; }
+    if (l.c[i].small == 3) { const int ox = btxNX(l.c[i].x), oy = btxNX(l.c[i].y);
+      for (int yy = 0; yy < 20; yy++) for (int xx = 0; xx < 20; xx++) { const uint32_t v = gBtxSpr[yy * 20 + xx]; const int X = ox + xx, Y = oy + yy; if (v >> 24 && X >= 0 && X < 320 && Y >= 0 && Y < 240) a[Y * 512 + X] = btxWord(v & 0xFFFFFFu); }
       continue; }
     const bool small = l.c[i].small != 0; const int nw = btxRaster(l.str + l.c[i].s, true);
     const int nh = 16, x0 = btxNX(l.c[i].x), y0 = btxNY(l.c[i].y, small); const uint32_t fg = btxWord(l.c[i].fg), sh = l.c[i].sh ? btxWord(l.c[i].sh) : 0;

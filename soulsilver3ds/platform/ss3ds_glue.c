@@ -500,7 +500,10 @@ unsigned int SS3DS_WalkerShinyPid(unsigned int pid, unsigned int otid, unsigned 
 /* ---- 2026-12-30 battle helpers (hooks 0362-0364). Their state lives here because the game resets overlay data on every load. ----
    last_ball (0363): P3DS_BallMenu > 0 while the wild battle command menu is up (set by battle_input.c, counted down per pad poll in
    psp_ctru.c), P3DS_BallReq = R was tapped, P3DS_BallHint = {ball item id, how many, menu number} for the hint (render3ds.cpp),
-   P3DS_BallArm = the ball BAG throws without the bag screen, P3DS_LastBall = last ball thrown since the game was started. */
+   P3DS_BallArm = the ball BAG throws without the bag screen, P3DS_LastBall = last ball thrown since the game was started.
+   P3DS_BallChr/Pal = the bag sprite (NCGR/NCLR) of ball P3DS_BallIcon, P3DS_BallTagW = right edge of the button on the touch screen (render3ds.cpp). */
+volatile int P3DS_BallIcon, P3DS_BallTagW;
+unsigned char P3DS_BallChr[0x400] __attribute__((aligned(32))), P3DS_BallPal[0x400] __attribute__((aligned(32)));
 volatile int P3DS_BallReq, P3DS_BallMenu, P3DS_BallHint[3], P3DS_BallArm, P3DS_LastBall;
 /* catch_swap (0364): Picking = the battle's party screen is choosing who goes to the PC, Pick = party slot + 1, Box = PC box + 1 */
 volatile int P3DS_SwapPicking, P3DS_SwapPick, P3DS_SwapBox, P3DS_SwapSlot;

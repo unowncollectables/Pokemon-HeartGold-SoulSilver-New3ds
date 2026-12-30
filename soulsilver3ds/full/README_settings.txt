@@ -570,7 +570,7 @@ global_terminal=0  L+R+Y > PLAY > Global Terminal (2026-12-29, hook 0370). Exper
   Log lines: [GDS]. The Wi-Fi Plaza stays closed.
 last_ball=1        L+R+Y > BATTLE > Last ball (R) (2026-12-30, hook 0363). In a wild
   battle, a tap of R at the FIGHT menu throws the ball you threw last, without the bag.
-  The tag above BAG shows which one and how many are left. Before the first throw of a
+  The button above BAG shows the ball and how many are left; touching it throws too. Before the first throw of a
   session it is a Poke, Great or Ultra Ball, in that order. Never a Master Ball. Holding R
   or pressing it with another button does nothing. Log lines: [BALL].
 exp_share_all=0    L+R+Y > BATTLE > Party Exp. Share (2026-12-30, hook 0362). Party Pokemon

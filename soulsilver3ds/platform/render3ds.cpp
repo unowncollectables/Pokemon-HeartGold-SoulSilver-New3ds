@@ -2239,7 +2239,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {kStereoLookItem,"3D look","Overworld 3D with the slider up. DEEP: real depth, nearest things at the screen. POP: you at the screen, the ground in front pops out. CLASSIC: the old look."},
      {20,"Battle 3D depth","How far battle backgrounds sit behind the screen with the 3D slider up. FOE DEEPER: the foe and its platform sit further back, yours nearer."}}},
  {13,{{58,"Faster battles","1: skips plain move animations. 2: HP bars also drain 3 times faster."},
-     {kLastBallItem,"Last ball (R)","In a wild battle, tap R at the FIGHT menu to throw your last ball without opening the bag. The tag above BAG shows which one. Never a Master Ball."},
+     {kLastBallItem,"Last ball (R)","In a wild battle, tap R at the FIGHT menu, or the ball button above BAG, to throw your last ball without opening the bag. Never a Master Ball."},
      {kExpAllItem,"Party Exp. Share","Party Pokemon that did not fight get Exp. Points too, but not Eggs or fainted ones. FULL: as much as one that fought. HALF: half of that. Default OFF."},
      {kCatchSwapItem,"Catch swap","Catch a Pokemon with a full party and you can add it right away: pick who goes to the PC instead. Not in the Safari Zone or Bug Contest. Default OFF."},
      {78,"SELECT = reset","SELECT soft-resets the game. Handy for shiny hunting."},
@@ -2612,29 +2612,38 @@ static bool hintSharpDraw(u32*img,int x0,int y0,int m){
  if(hintLogN<3){hintLogN++;PSPNativeMemLog("[HINT] sharp pill \"%s\" at DS %d,%d (%d wide)",t,px,py,pw);}
  return true;}
 static void hintSharpEnd(bool began){if(!began||!hintTx)return;btxEnd(*gBtx,*hintTx);btxShow(hintTx);}
-/* 2026-12-30 last_ball (hook 0363): while the wild battle command menu is up, a tag in the gap between FIGHT and BAG (DS y 128..145) says
-   what R throws and how many are left. P3DS_BallHint = {item id, count, menu number}. Same pill and sharp text as the move type hint. */
-extern "C" volatile int P3DS_BallMenu,P3DS_BallHint[3];
+/* 2026-12-30 last_ball (hook 0363): while the wild battle command menu is up, a button in the gap between FIGHT and BAG (DS y 128..145) shows
+   what R throws, like the quick ball button of Sun and Moon: R key, the ball's own bag sprite, name and count. P3DS_BallHint = {item id, count,
+   menu number}. battle_input.c reads the sprite (item_icon NCGR/NCLR) into P3DS_BallChr/P3DS_BallPal and then sets P3DS_BallIcon to its item
+   id. A tap on it throws too: P3DS_BallTagW = its right edge in DS pixels, 0 while it is not shown. */
+extern "C" { extern volatile int P3DS_BallMenu,P3DS_BallHint[3],P3DS_BallIcon,P3DS_BallTagW; extern unsigned char P3DS_BallChr[0x400],P3DS_BallPal[0x400]; }
+static bool ballSprite(uint32_t*out){ /* the 20x20 middle (2..21) of the 32x32 picture; every ball is 18 to 20 pixels wide in there */
+ const uint8_t*c=pgSect(P3DS_BallChr,sizeof P3DS_BallChr,"RAHC"),*p=pgSect(P3DS_BallPal,sizeof P3DS_BallPal,"TTLP");if(!c||!p)return false;
+ const uint8_t*C=c+8+pgU32(c+28),*P=p+8+pgU32(p+20);if(pgU32(c+24)<512||C+512>P3DS_BallChr+sizeof P3DS_BallChr||P+32>P3DS_BallPal+sizeof P3DS_BallPal)return false;
+ for(int y=0;y<20;y++)for(int x=0;x<20;x++){const int X=x+2,Y=y+2,v=C[(Y/8*4+X/8)*32+(Y&7)*4+(X&7)/2]>>(4*(X&1))&15;const uint16_t k=pgU16(P+2*v);
+  out[y*20+x]=v?SUI_RGB((k&31)*255/31,(k>>5&31)*255/31,(k>>10&31)*255/31)|0xFF000000u:0;}
+ return true;}
 static void drawBallHint(u32*img){
- if(P3DS_BallMenu<=0||!P3DS_InBattle||P3DS_CatchMask||P3DS_BallHint[0]<=0)return;
+ P3DS_BallTagW=0;if(P3DS_BallMenu<=0||!P3DS_InBattle||P3DS_CatchMask||P3DS_BallHint[0]<=0)return;
  static const char*const kBall[17]={"","Master","Ultra","Great","Pok\xe9","Safari","Net","Dive","Nest","Repeat","Timer","Luxury","Premier","Dusk","Heal","Quick","Cherish"};
- static const char*const kApri[9]={"Fast","Level","Lure","Heavy","Love","Friend","Moon","Sport","Park"};
+ static const char*const kApri[7]={"Fast","Level","Lure","Heavy","Love","Friend","Moon"};
  const int it=P3DS_BallHint[0],n=P3DS_BallHint[1];
- const char*nm=it<17?kBall[it]:it>=492&&it<=500?kApri[it-492]:"Last";char t[32];snprintf(t,sizeof t,"%s Ball x%d",nm,n);
- const int px=4,py=hintSharpOn()?129:132,ph=13;const u32 white=SUI_RGB(255,255,255),c=SUI_RGB(206,134,34),dk=SUI_RGB(60,44,20);
- static int seen;if(seen!=P3DS_BallHint[2]){const bool first=!seen;seen=P3DS_BallHint[2];if(first)PSPNativeMemLog("[BALL] hint: R throws item %d (%s)",it,t);}
- const bool sharp=hintSharpBegin(img);
+ const char*nm=it<17?kBall[it]:it>=492&&it<=498?kApri[it-492]:"Last";char t[32];snprintf(t,sizeof t,"%s Ball x%d",nm,n);
+ static uint32_t spr[400];static int sprIt;if(P3DS_BallIcon!=it)sprIt=0;else if(sprIt!=it)sprIt=ballSprite(spr)?it:-1;
+ const bool pic=sprIt==it;
+ static int seen;if(seen!=P3DS_BallHint[2]){const bool first=!seen;seen=P3DS_BallHint[2];if(first)PSPNativeMemLog("[BALL] button: R throws item %d (%s), sprite %s",it,t,pic?"ok":"missing");}
+ const int py=130,ph=13;const u32 white=SUI_RGB(255,255,255),c=SUI_RGB(58,66,84),dk=SUI_RGB(40,44,56);
+ const bool sharp=hintSharpBegin(img);const int tx=pic?38:20;char u[32];
+ if(!sharp){toUpper(u,it==4?"Poke Ball":t,sizeof u);if(it==4)snprintf(u,sizeof u,"POKE BALL X%d",n);}
+ const int x1=tx+(sharp?btxDsW(t,false):(int)strlen(u)*4)+7;
+ cc::rrect(img,-8,py-1,x1+1,py+ph+1,8,dk,dk);cc::rrect(img,-8,py,x1,py+ph,7,cc::mixc(c,white,50),cc::mixc(c,SUI_RGB(0,0,0),50)); /* a tab that grows out of the left edge */
+ cc::rrect(img,4,py+2,16,py+ph-2,3,white,SUI_RGB(214,218,226));
  if(sharp){
-  cc::pillBase(img,px,py,px+20+btxDsW(t,false)+6,py+ph,c);
-  cc::rrect(img,px+5,py+2,px+16,py+ph-2,2,white,SUI_RGB(226,226,232));
-  btxText(*gBtx,img,px+8,py-1,"R",dk,SUI_RGB(244,244,247),false);
-  btxText(*gBtx,img,px+20,py-1,t,white,cc::mixc(c,SUI_RGB(0,0,0),150),false);
- }else{
-  char u[32];toUpper(u,it==4?"Poke Ball":t,sizeof u);if(it==4)snprintf(u,sizeof u,"POKE BALL X%d",n);
-  const int pw=(int)strlen(u)*4+17;
-  for(int y=0;y<9;y++)for(int x=0;x<pw;x++){if((x==0||x==pw-1)&&(y==0||y==8))continue;img[(py+y)*256+px+x]=y==8?dk:x>=3&&x<10&&y>=1&&y<8?white:c;}
-  drawTiny(img,px+5,py+2,"R",dk);drawTiny(img,px+14,py+2,u,white);}
- hintSharpEnd(sharp);}
+  btxText(*gBtx,img,8,py-1,"R",dk,SUI_RGB(230,233,238),false);
+  btxText(*gBtx,img,tx,py-1,t,white,SUI_RGB(24,28,38),false);
+ }else{drawTiny(img,9,py+4,"R",dk);drawTiny(img,tx,py+4,u,white);}
+ if(pic)btxSprite(img,19,py-2,it,spr);
+ hintSharpEnd(sharp);P3DS_BallTagW=x1;}
 /* hunt_stats (Battle tab "HUNT STATS (ZR)"): ZR in the overworld opens the HUNT STATS screen. Reworked 2026-11-19 (Nathan: "needs the same
    overhaul as the y button in battle ... actually make it useful not kill the game"). It used to be a modal loop with its own presents: the
    whole game (field, music timing, the panel) stood still until it closed. Now it is the same OVERLAY as the battle Y screen (cy above,

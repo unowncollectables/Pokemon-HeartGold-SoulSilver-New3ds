@@ -4,7 +4,7 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
-- Last ball (Dec 30; hook and patch 0363; L+R+Y > BATTLE > Last ball (R), default ON): in a wild battle, tap R at the FIGHT menu to throw the ball you threw last without opening the bag. A tag above BAG names the ball and how many are left. Before the first throw it is a Poke, Great or Ultra Ball; never a Master Ball. The whole game compiles and links; not yet tried in game.
+- Last ball (Dec 30; hook and patch 0363; L+R+Y > BATTLE > Last ball (R), default ON): in a wild battle, tap R at the FIGHT menu to throw the ball you threw last without opening the bag. A button above BAG, in the style of Sun and Moon, shows the ball with its own sprite and how many are left; touching it throws too. Before the first throw it is a Poke, Great or Ultra Ball; never a Master Ball. The whole game compiles and links; not yet tried in game.
 - Party Exp. Share (Dec 30; hook and patch 0362, from the Platinum port; BATTLE > Party Exp. Share, OFF / FULL / HALF, default OFF): party Pokemon that did not fight get Exp. Points too, but not Eggs or fainted ones. The whole game compiles and links; not yet tried in game.
 - Catch swap (Dec 30; hook and patch 0364, from the Platinum port; BATTLE > Catch swap, default OFF): after a catch with a full party the game offers to add it right away, and you pick who goes to the PC. Not in the Safari Zone or the Bug-Catching Contest. The whole game compiles and links; not yet tried in game.
 
