@@ -36,6 +36,7 @@ void Ev_Use(int i, int edition);         /* the event every rule below works on;
 int Ev_Index(void);
 unsigned Ev_ItemMask(const EvDef *e);    /* bit per milestone that pays a bag item */
 int Ev_InHunt(const EvDef *e, unsigned id);
+int Ev_PidOk(unsigned species, unsigned pid); /* can this evolved gift have grown up with this PID? (gender rule, xmas.c) */
 typedef struct {
   unsigned version;            /* schema version, 1 */
   unsigned binding;            /* opaque hash of the save's identity (supplied by the game side, never logged) */

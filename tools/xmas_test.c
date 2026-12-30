@@ -39,6 +39,14 @@ static void events(void) {
     for (i = 0; i < 4; i++) { const EvReward *r = &q->reward[i]; CK((r->item != 0) != (r->outfit != 0)); CK(r->label != 0); if (r->item) { CK(r->qty > 0); line(r->msg, 2, 96); } else CK(q->outfit[r->outfit - 1] != 0); }
     for (i = 0; i < 72; i++) hunt += Ev_InHunt(q, (unsigned)i); CK(hunt >= 4); if (!q->huntAll) CK(hunt < 72);
   }
+  CK(Ev_PidOk(478, 0x1200007E) && !Ev_PidOk(478, 0x1200007F) && !Ev_PidOk(475, 126) && Ev_PidOk(475, 127) && Ev_PidOk(416, 30) && !Ev_PidOk(416, 31) && Ev_PidOk(94, 255) && Ev_PidOk(94, 0));
+  /* the hook's PID search (same steps, same generator, same limit) finds a PID for every gift, whoever the trainer is */
+  for (e = 0; e < EV_COUNT; e++) for (i = 0; i < 3; i++) { const EvGift *g = &Ev_Get(e)->gift[i]; unsigned r = 0x1234567u * (unsigned)(e * 3 + i + 1), k, worst = 0;
+    for (j = 0; j < 40; j++) { const unsigned ot = 0x9E3779B1u * (unsigned)(j + 1) ^ r; unsigned pid = 0, ok = 0;
+      for (k = 0; k < 12000000 && !ok; k++) { unsigned lo, hi, x; r = r * 1103515245u + 24691u; lo = r >> 16; r = r * 1103515245u + 24691u; hi = r >> 16; pid = lo | hi << 16;
+        x = (ot & 0xFFFF) ^ (ot >> 16) ^ lo ^ hi; ok = pid && (pid & 1) == g->abilitySlot && pid % 25 == g->nature && Ev_PidOk(g->species, pid) && (x < 8) == (g->shiny != 0); }
+      CK(ok); if (k > worst) worst = k; }
+    if (g->shiny) printf("PID search %s %d: worst of 40 trainers %u tries\n", Ev_Get(e)->key, g->species, worst); }
   { int n = 0; for (i = 0; i < XMAS_MAX_ORN; i++) n += Ev_InHunt(v, (unsigned)i); CK(n == 14); } /* one place on the wreath each */
   /* Valentine's plays on its own file, once per year, and leaves Christmas alone */
   if (!mkdtemp(dir)) { CK(0); return; }

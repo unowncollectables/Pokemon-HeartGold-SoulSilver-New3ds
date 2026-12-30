@@ -4,7 +4,7 @@ Short summary of what the port can do. The full per-run development log (every f
 
 ## Unreleased
 
-- More seasonal events (Dec 29): Easter (Easter week, 18 eggs; Buneary, Exeggcute or a shiny Torchic), Halloween (Oct 24 to Nov 1, 13 jack-o'-lanterns; Gastly, Houndour or a shiny Misdreavus) and Christmas every year from 2027 with new gifts. Each has three outfits, Goldenrod decorations, a map panel page and a summary picture. Platform code and art only, no new patch. Christmas 2026 is unchanged. Checked on a PC only, not built or run on a 3DS. Guide: [EVENTS.md](EVENTS.md).
+- More seasonal events (Dec 29): Easter (Easter week, 18 eggs; Buneary, Exeggcute or a shiny Torchic), Halloween (Oct 24 to Nov 1, 13 jack-o'-lanterns; a shiny Spiritomb, Gengar or Froslass) and Christmas every year from 2027 with new gifts. Each has three outfits, Goldenrod decorations, a map panel page and a summary picture. Mostly platform code and art; one small patch (0371, hook 0348 v12) so that Froslass gets a PID that is legal for a female Snorunt. Christmas 2026 is unchanged. Checked on a PC only, not built or run on a 3DS. Guide: [EVENTS.md](EVENTS.md).
 
 - Seasonal events (Dec 29; hooks 0348 v11, 0349 v20, patch 0361): the Christmas event now runs from a table (`platform/event_defs.h`), so another event is data and art, without a new game patch. First new one: Valentine's, Feb 8 to 16 every year: Luvdisc, Togepi or a shiny Ralts and a Love Ball in Goldenrod, 14 hidden hearts in Johto, three outfits (Sweetheart, Royal, Cupid), rose bushes at the Department Store, a heart wreath page and a summary picture. The CHRISTMAS switch is now Seasonal events. Christmas itself is unchanged. Checked on a PC only, not built or run on a 3DS. Guide: [EVENTS.md](EVENTS.md).
 

@@ -94,6 +94,7 @@ int P3DS_EvGift(int choice, unsigned short *out) {
   for (i = 0; i < 4; i++) out[9 + i] = g->moves[i];
   return 1;
 }
+int P3DS_EvPidOk(unsigned species, unsigned pid) { return Ev_PidOk(species, pid); } /* hook 0348 v12, while it looks for a PID */
 int P3DS_EvCurrent(void) { return Ev_Index(); }
 int P3DS_EvBonusItem(void) { return Ev_Get(Ev_Index())->bonusItem; }
 int P3DS_EvInHunt(unsigned id) { return Ev_InHunt(Ev_Get(Ev_Index()), id); } /* does this event hide something at the fixed place id? */

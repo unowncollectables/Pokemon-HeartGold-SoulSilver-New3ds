@@ -82,9 +82,9 @@ static const EvDef kEv[EV_COUNT] = {
   { /* EV_HALLOWEEN: every year. Thirteen jack-o'-lanterns in Johto's darker corners, none behind the Elite Four */
     .key = "hallow", .title = "HALLOWEEN", .year = 0, .firstYear = 2027, .m0 = 10, .d0 = 24, .m1 = 11, .d1 = 1, .stays = 0,
     .gift = {
-      { 92, 36, NAT_TIMID, 0, 0, 247 /* Spell Tag */, { 195, 261, 0 }, { 195, 261, 247, 85 } },       /* Gastly: Perish Song, Will-O-Wisp, Shadow Ball, Thunderbolt */
-      { 228, 36, NAT_MODEST, 1, 0, 240 /* BlackGlasses */, { 417, 0, 0 }, { 417, 53, 399, 188 } },    /* Houndour: Nasty Plot, Flamethrower, Dark Pulse, Sludge Bomb */
-      { 200, 36, NAT_TIMID, 0, 1, 108 /* Dusk Stone */, { 194, 0, 0 }, { 194, 247, 85, 347 } } },     /* shiny Misdreavus: Destiny Bond, Shadow Ball, Thunderbolt, Calm Mind */
+      { 442, 36, NAT_MODEST, 0, 1, 111 /* Odd Keystone */, { 194, 220, 0 }, { 194, 220, 399, 347 } },  /* shiny Spiritomb: Destiny Bond, Pain Split, Dark Pulse, Calm Mind */
+      { 94, 36, NAT_TIMID, 0, 1, 247 /* Spell Tag */, { 195, 261, 0 }, { 195, 261, 247, 85 } },        /* shiny Gengar: Perish Song, Will-O-Wisp, Shadow Ball, Thunderbolt */
+      { 478, 36, NAT_TIMID, 0, 1, 213 /* BrightPowder */, { 191, 0, 0 }, { 191, 58, 247, 86 } } },     /* shiny Froslass: Spikes, Ice Beam, Shadow Ball, Thunder Wave */
     .bonusItem = 498, /* Moon Ball */
     .giftOutfit = 1, /* Black cat */
     .text = {
@@ -93,10 +93,10 @@ static const EvDef kEv[EV_COUNT] = {
       [EVT_DONE] = "Don't let it scare you!\nI added a Moon Ball. Save to keep it.",
       [EVT_PROGRESS] = "Happy Halloween!\nLanterns found: ",
       [EVT_FOUND] = "You found a jack-o'-lantern!\n",
-      [EVT_PICK] = "Haunted Gift", "Howling Gift", "Midnight Gift",
-      [EVT_REVEAL] = "The Haunted Gift!\nGastly, holding a Spell Tag.", "The Howling Gift!\nHoundour, holding BlackGlasses.", "The Midnight Gift!\nA shiny Misdreavus with a Dusk Stone.",
-      [EVT_REVEALB] = "Level 36, Timid nature,\nability Levitate.", "Level 36, Modest nature,\nability Flash Fire.", "Level 36, Timid nature,\nability Levitate.",
-      [EVT_MOVES] = "It knows Perish Song, Will-O-Wisp,\nShadow Ball and Thunderbolt.", "It knows Nasty Plot, Flamethrower,\nDark Pulse and Sludge Bomb.", "It knows Destiny Bond, Shadow Ball,\nThunderbolt and Calm Mind." },
+      [EVT_PICK] = "Keystone Gift", "Shadow Gift", "Frozen Gift",
+      [EVT_REVEAL] = "The Keystone Gift! A shiny\nSpiritomb, holding an Odd Keystone.", "The Shadow Gift!\nA shiny Gengar, holding a Spell Tag.", "The Frozen Gift! A shiny\nFroslass, holding BrightPowder.",
+      [EVT_REVEALB] = "Level 36, Modest nature,\nability Pressure.", "Level 36, Timid nature,\nability Levitate.", "Level 36, Timid nature,\nability Snow Cloak.",
+      [EVT_MOVES] = "It knows Destiny Bond, Pain Split,\nDark Pulse and Calm Mind.", "It knows Perish Song, Will-O-Wisp,\nShadow Ball and Thunderbolt.", "It knows Spikes, Ice Beam,\nShadow Ball and Thunder Wave." },
     .huntAll = 0, .hunt = EV_HUNT_HALLOWEEN,
     .reward = { { 50, 5, 0, "5 Rare Candy", "A quarter of the lanterns!\nYou got 5 Rare Candy." }, { 0, 0, 2, "Devil outfit", 0 },
                 { 53, 1, 0, "PP Max", "Three quarters of them!\nYou got a PP Max." }, { 0, 0, 3, "Vampire outfit", 0 } },

@@ -3,9 +3,9 @@
 Short on purpose. The old running notes (920 lines of per-run test results, 2026-10 to 2026-11-18) are kept in [docs/archive/HANDOFF-2026-11-18.md](docs/archive/HANDOFF-2026-11-18.md). Rules and file map: [AGENTS.md](AGENTS.md). What changed: [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 
-## Seasonal events (2026-12-29, patch 0361, unbuilt)
+## Seasonal events (2026-12-29, patches 0361 and 0371, unbuilt)
 
-The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it; Easter, Halloween and a yearly Christmas followed as data and art only. Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
+The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it; Easter, Halloween and a yearly Christmas followed as data and art, plus patch 0371 (hook 0348 v12: the PID of an evolved gift such as Froslass matches its gender). Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
 
 ## Global Terminal (2026-12-29, patch and hook 0370, never run on a console)
 

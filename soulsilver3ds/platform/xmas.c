@@ -24,6 +24,17 @@ int Ev_Edition(const EvDef *e, int y, int m, int d) {
   return ed && (e->year ? ed == e->year : ed >= e->firstYear) ? ed : 0;
 }
 unsigned Ev_ItemMask(const EvDef *e) { unsigned i, m = 0; for (i = 0; i < 4; i++) if (e->reward[i].item) m |= 1u << i; return m; }
+/* Gen IV keeps the gender in the low byte of the PID, and evolving never changes the PID. These five only evolve from one gender of a species
+ * that has both, so the byte must be right for the baby: a Froslass was a female Snorunt. PKHeX: "PID-Gender mismatch" otherwise. */
+int Ev_PidOk(unsigned species, unsigned pid) {
+  const unsigned b = pid & 0xFF;
+  switch (species) {
+    case 478: case 413: return b < 127;  /* Froslass (Snorunt), Wormadam (Burmy): female, half of them are */
+    case 475: case 414: return b >= 127; /* Gallade (Ralts), Mothim (Burmy): male */
+    case 416: return b < 31;             /* Vespiquen (Combee): female, one in eight */
+  }
+  return 1;
+}
 int Ev_InHunt(const EvDef *e, unsigned id) { return id < XMAS_MAX_ORN && (e->huntAll || (e->hunt[id >> 3] >> (id & 7) & 1)); }
 int Xmas_InWindow(int y, int m, int d) { const int ed = Ev_Edition(&kEv[gEv], y, m, d); return ed != 0 && ed == gEdition; }
 static void giftOutfit(XmasState *s) { if (kEv[gEv].giftOutfit) s->outfitsUnlocked |= 1u << kEv[gEv].giftOutfit; }

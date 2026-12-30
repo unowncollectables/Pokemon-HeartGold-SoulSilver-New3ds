@@ -1,0 +1,72 @@
+From bf0ee7c6e54b4bab90ee54f82393d49c7b46dd1e Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 01:08:32 +0000
+Subject: [PATCH] ss3ds: hook 0348 v12 matches the PID of an evolved gift to
+ its gender
+
+Froslass only comes from a female Snorunt, so its PID must be female. The rule itself
+is Ev_PidOk in platform/xmas.c. The search may take twice as many tries.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0348_xmas.py | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
+index 70182b0..807416b 100755
+--- a/scripts/ss3ds_hooks.d/0348_xmas.py
++++ b/scripts/ss3ds_hooks.d/0348_xmas.py
+@@ -10,7 +10,7 @@ What it does (all decisions, the journal and the sidecar live in the port: platf
+     the three gifts, a reveal of the Pokemon and its item, a confirmation. Nothing is journaled or granted before the final A; B backs out;
+   * the gift is built the way the stock game makes one: a Poke Ball egg with the player's real OT, inherited egg moves, hatched at
+     level 1 in Goldenrod, then raised to its level with the TM / level-up moves the stock game would have taught (see docs/CHRISTMAS.md
+-    and tools/xmas_legal.py). The held item is set directly. The PID is searched so that the NATURE, ABILITY slot and (Eevee) SHININESS
++    and tools/xmas_legal.py). The held item is set directly. The PID is searched so that the NATURE, ABILITY slot, SHININESS (and GENDER, Ev_PidOk)
+     come out of the real TID/SID the way a natural Gen IV PID does; no flag is forged, no ribbon, no fateful encounter, no event OT.
+   * order: room check (party/box slot + Bag room for the bonus Ball) -> P3DS_XmasBegin (journal on the SD card) -> Party_AddMon or the
+     first free box slot -> Bag_AddItem(bonus Ball) -> P3DS_XmasGranted. The port marks it COMMITTED only after a later native save.
+@@ -29,10 +29,10 @@ import re
+ HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
+ # an ornament block (hook 0349) that sits before this block would use its statics before they exist: drop it, 0349 puts it back after the END marker
+ oi, bi = s.find('/* SS3DS-XMAS-ORN-BEGIN'), s.find('/* SS3DS-XMAS-BEGIN')
+-if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v11 ' not in s):
++if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v12 ' not in s):
+     s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
+     open(p, 'w').write(s)
+-if 'SS3DS-XMAS-BEGIN v11 ' in s:
++if 'SS3DS-XMAS-BEGIN v12 ' in s:
+     sys.exit(0)
+ s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
+ if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
+@@ -96,6 +96,7 @@ typedef struct SS3DSXmasGift {
+ extern int P3DS_EvGift(int choice, unsigned short *out);
+ extern const char *P3DS_EvText(int id);
+ extern int P3DS_EvBonusItem(void);
++extern int P3DS_EvPidOk(unsigned species, unsigned pid);
+ /* the same list as in platform/xmas.h; from XEVT_PICK on three lines each, one per gift */
+ enum { XEVT_GREET, XEVT_BYE, XEVT_DONE, XEVT_PROGRESS, XEVT_FOUND, XEVT_PICK, XEVT_REVEAL = XEVT_PICK + 3, XEVT_REVEALB = XEVT_REVEAL + 3, XEVT_MOVES = XEVT_REVEALB + 3 };
+ 
+@@ -116,9 +117,10 @@ static BOOL SS3DS_XmasGift(int choice, SS3DSXmasGift *g) {
+ 
+ static u32 SS3DS_XmasPid(u32 otId, const SS3DSXmasGift *g) {
+     u32 i, pid;
+-    for (i = 0; i < 6000000; i++) {
++    for (i = 0; i < 12000000; i++) { /* the rarest gift (shiny, one nature, ability and gender) needs about 820000 tries on average */
+         pid = (u32)LCRandom() | ((u32)LCRandom() << 16);
+         if (pid == 0 || (pid & 1) != g->abilitySlot || GetNatureFromPersonality(pid) != g->nature) continue;
++        if (!P3DS_EvPidOk(g->species, pid)) continue; /* Froslass and the like: the PID must be the right gender for the baby it hatched as */
+         if ((CalcShininessByOtIdAndPersonality(otId, pid) != 0) != (g->shiny != 0)) continue;
+         return pid;
+     }
+@@ -585,7 +587,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+ 
+ '''
+ 
+-BEGIN = '/* SS3DS-XMAS-BEGIN v11 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v12 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
+ END = '/* SS3DS-XMAS-END */\n'
+ s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
+          BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
+-- 
+2.43.0
+
