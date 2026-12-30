@@ -50,7 +50,8 @@ No finished holiday outfits for Ethan and Lyra with bike, surf and fishing frame
 | [All Official Gen 4 Overworld Sprites](https://www.eeveeexpo.com/resources/404). **Do not use** | The games' own sprites | No redistribution, and it is Nintendo's art |
 
 ## Rules that keep saves safe
-- Never reorder events, reuse a key, or change the hunt ids or gifts of an event that has run. Progress is stored by those numbers in `sdmc:/3ds/soulsilver3ds/<key>_<hash>.bin` (yearly: `<key><year>_<hash>.bin`), never in the `.sav`. Christmas keeps the file it had (`xmas_<hash>.bin`).
+- Never reorder events, reuse a key, or change the hunt ids or gifts of an event while it runs. Progress is stored by those numbers in `sdmc:/3ds/soulsilver3ds/<key>_<hash>.bin` (yearly: `<key><year>_<hash>.bin`), never in the `.sav`. Christmas keeps the file it had (`xmas_<hash>.bin`).
+- A yearly event may change between two years (gifts, places, rewards, outfits, texts): every year has its own progress file. Change it only after its last day and before the next first day, never while it runs, and keep its key. Someone who chose a gift and never saved gets the new one from the same slot.
 - Which event runs is decided once, when a save is loaded: the one whose dates include today; else one that still owes a gift (chosen, but the game was closed before saving); else one that `.stays`. During Valentine's week the Christmas tree page and outfits step aside and come back afterwards.
 - Gift giver, store decorations and their tiles are fixed in hooks 0348 and 0353 (Goldenrod). Another place or another giver does need a hook change.
 
