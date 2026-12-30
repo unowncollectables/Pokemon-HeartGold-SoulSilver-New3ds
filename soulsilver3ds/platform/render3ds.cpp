@@ -2594,7 +2594,8 @@ static void cyTick(u32 kh){if(cy.release&&!cy.open){const u32 m=KEY_A|KEY_B|KEY_
    move button. Same data and chart as before (hintMult); only the drawing changed. Falls back to the old 3x5 badge when the sharp text layer is off. */
 static SBtxList*hintTx;static unsigned hintLogN;
 // The move labels must use the same DS pixels as their buttons in ALL.
-static bool hintSharpBegin(u32*img){if(bottom1xCfg()||!btxMode())return false;if(!hintTx)hintTx=(SBtxList*)calloc(1,sizeof(SBtxList));if(!hintTx)return false;btxBegin(*gBtx,img);return true;}
+static bool hintSharpOn(){return !bottom1xCfg()&&btxMode();}
+static bool hintSharpBegin(u32*img){if(!hintSharpOn())return false;if(!hintTx)hintTx=(SBtxList*)calloc(1,sizeof(SBtxList));if(!hintTx)return false;btxBegin(*gBtx,img);return true;}
 static bool hintSharpDraw(u32*img,int x0,int y0,int m){
  const char*t=m==0?"No effect":m==1?"Resist x1/4":m==2?"Resist x1/2":m==8?"Super x2":"Super x4";
  const u32 c=m==0?SUI_RGB(110,116,132):m<4?SUI_RGB(208,86,62):m==8?SUI_RGB(48,168,84):SUI_RGB(30,192,70);
@@ -2605,23 +2606,23 @@ static bool hintSharpDraw(u32*img,int x0,int y0,int m){
  if(hintLogN<3){hintLogN++;PSPNativeMemLog("[HINT] sharp pill \"%s\" at DS %d,%d (%d wide)",t,px,py,pw);}
  return true;}
 static void hintSharpEnd(bool began){if(!began||!hintTx)return;btxEnd(*gBtx,*hintTx);btxShow(hintTx);}
-/* 2026-12-30 last_ball (hook 0363): while the wild battle command menu is up, a tag in the gap between FIGHT and BAG (DS y 129..144) says
+/* 2026-12-30 last_ball (hook 0363): while the wild battle command menu is up, a tag in the gap between FIGHT and BAG (DS y 128..145) says
    what R throws and how many are left. P3DS_BallHint = {item id, count, menu number}. Same pill and sharp text as the move type hint. */
 extern "C" volatile int P3DS_BallMenu,P3DS_BallHint[3];
 static void drawBallHint(u32*img){
  if(P3DS_BallMenu<=0||!P3DS_InBattle||P3DS_CatchMask||P3DS_BallHint[0]<=0)return;
  static const char*const kBall[17]={"","Master","Ultra","Great","Pok\xe9","Safari","Net","Dive","Nest","Repeat","Timer","Luxury","Premier","Dusk","Heal","Quick","Cherish"};
- static const char*const kApri[7]={"Fast","Level","Lure","Heavy","Love","Friend","Moon"};
+ static const char*const kApri[9]={"Fast","Level","Lure","Heavy","Love","Friend","Moon","Sport","Park"};
  const int it=P3DS_BallHint[0],n=P3DS_BallHint[1];
- const char*nm=it<17?kBall[it]:it>=492&&it<=498?kApri[it-492]:"Last";char t[32];snprintf(t,sizeof t,"%s Ball x%d",nm,n);
- const int px=4,py=131,ph=10;const u32 white=SUI_RGB(255,255,255),c=SUI_RGB(206,134,34),dk=SUI_RGB(60,44,20);
+ const char*nm=it<17?kBall[it]:it>=492&&it<=500?kApri[it-492]:"Last";char t[32];snprintf(t,sizeof t,"%s Ball x%d",nm,n);
+ const int px=4,py=hintSharpOn()?129:132,ph=13;const u32 white=SUI_RGB(255,255,255),c=SUI_RGB(206,134,34),dk=SUI_RGB(60,44,20);
  static int seen;if(seen!=P3DS_BallHint[2]){const bool first=!seen;seen=P3DS_BallHint[2];if(first)PSPNativeMemLog("[BALL] hint: R throws item %d (%s)",it,t);}
  const bool sharp=hintSharpBegin(img);
  if(sharp){
-  cc::pillBase(img,px,py,px+18+btxDsW(t,false)+6,py+ph,c);
-  for(int y=py+1;y<py+ph-1;y++)for(int x=px+4;x<px+14;x++)img[y*256+x]=white;
-  btxText(*gBtx,img,px+6,py-1,"R",dk,white,false);
-  btxText(*gBtx,img,px+18,py-1,t,white,cc::mixc(c,SUI_RGB(0,0,0),150),false);
+  cc::pillBase(img,px,py,px+20+btxDsW(t,false)+6,py+ph,c);
+  cc::rrect(img,px+5,py+2,px+16,py+ph-2,2,white,SUI_RGB(226,226,232));
+  btxText(*gBtx,img,px+8,py-1,"R",dk,SUI_RGB(244,244,247),false);
+  btxText(*gBtx,img,px+20,py-1,t,white,cc::mixc(c,SUI_RGB(0,0,0),150),false);
  }else{
   char u[32];toUpper(u,it==4?"Poke Ball":t,sizeof u);if(it==4)snprintf(u,sizeof u,"POKE BALL X%d",n);
   const int pw=(int)strlen(u)*4+17;
