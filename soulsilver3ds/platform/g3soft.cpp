@@ -301,8 +301,10 @@ extern "C" void P3DS_WildFree(int sl){
 /* ss3ds xmas: the Christmas ornament is drawn by the field hook as one textured quad (0x7FFB8 = frame slot 8), from the original art in tools/xmas_art */
 #include "../../tools/xmas_art/xmas_ornament.inc"
 #include "../../tools/xmas_art/val_ornament.inc"
+#include "../../tools/xmas_art/eas_ornament.inc"
+#include "../../tools/xmas_art/hal_ornament.inc"
 extern "C" int P3DS_EvCurrent(void); /* xmas_bridge.c: event_defs.h index, picks the art of the thing to find (docs/EVENTS.md) */
-static const struct{const u8*pix;const u16(*pal)[16];}kEvOrn[]={{kXmasOrnPix,kXmasOrnPal},{kValOrnPix,kValOrnPal}};
+static const struct{const u8*pix;const u16(*pal)[16];}kEvOrn[]={{kXmasOrnPix,kXmasOrnPal},{kValOrnPix,kValOrnPal},{kEasOrnPix,kEasOrnPal},{kHalOrnPix,kHalOrnPal},{kXmasOrnPix,kXmasOrnPal}};
 extern "C" int P3DS_XmasOrnLoad(int pal){
  static int cur=-1;if(pal<0||pal>2)pal=0;if(cur==pal&&folTex[64].px)return 1;
  Tex&t=folTex[8*8];gtDrainIfBusy(3);if(!t.px)t.px=(u32*)malloc(32*32*4);if(!t.px)return 0;

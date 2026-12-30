@@ -6,6 +6,10 @@
 enum { NAT_ADAMANT = 3, NAT_TIMID = 10, NAT_JOLLY = 13, NAT_MODEST = 15 };
 /* ids of tools/xmas_ids_golden.txt as mask bytes: 5, 6, 16-26, 30 */
 #define EV_HUNT_VALENTINE { 0x60, 0x00, 0xFF, 0x47 }
+/* 0-3, 5-10, 16-19, 21, 23, 30, 31: Routes 29-32 and 34-39, New Bark, Cherrygrove, Violet, Azalea, Goldenrod, Ecruteak, National Park, Ruins of Alph */
+#define EV_HUNT_EASTER { 0xEF, 0x07, 0xAF, 0xC0 }
+/* 2-4, 7-9, 12, 18, 19, 21, 23, 24, 31: Routes 31-33, 36-38 and 43, Violet, Azalea, Goldenrod, Ecruteak, Mahogany, Ruins of Alph */
+#define EV_HUNT_HALLOWEEN { 0x9C, 0x13, 0xAC, 0x81 }
 static const EvDef kEv[EV_COUNT] = {
   { /* EV_XMAS: Christmas in Johto 2026. key "xmas" and a fixed year keep the progress files of the first release (xmas_<hash>.bin) */
     .key = "xmas", .title = "CHRISTMAS", .year = 2026, .m0 = 12, .d0 = 24, .m1 = 1, .d1 = 1,
@@ -53,4 +57,70 @@ static const EvDef kEv[EV_COUNT] = {
     .reward = { { 93, 5, 0, "Heart Scales", "A quarter of the hearts!\nYou got 5 Heart Scales." }, { 0, 0, 2, "Royal outfit", 0 },
                 { 53, 1, 0, "PP Max", "Three quarters of them!\nYou got a PP Max." }, { 0, 0, 3, "Cupid outfit", 0 } },
     .things = "HEARTS", .complete = "Your wreath is", .outfit = { "Sweetheart", "Royal", "Cupid" } },
+  { /* EV_EASTER: from the Sunday before Easter to Easter Monday, every year. Eighteen eggs in the west of Johto, none behind the Elite Four */
+    .key = "easter", .title = "EASTER", .year = 0, .firstYear = 2027, .easter = 1, .d0 = 7, .d1 = 1, .stays = 0,
+    .gift = {
+      { 427, 36, NAT_JOLLY, 0, 0, 251 /* Silk Scarf */, { 252, 227, 0 }, { 252, 227, 216, 86 } },     /* Buneary: Fake Out, Encore, Return, Thunder Wave */
+      { 102, 36, NAT_MODEST, 0, 0, 239 /* Miracle Seed */, { 246, 0, 0 }, { 246, 79, 94, 412 } },     /* Exeggcute: AncientPower, Sleep Powder, Psychic, Energy Ball */
+      { 255, 36, NAT_JOLLY, 0, 1, 249 /* Charcoal */, { 226, 0, 0 }, { 226, 14, 332, 157 } } },       /* shiny Torchic: Baton Pass, Swords Dance, Aerial Ace, Rock Slide */
+    .bonusItem = 492, /* Fast Ball */
+    .giftOutfit = 1, /* Bonnet */
+    .text = {
+      [EVT_GREET] = "Happy Easter, Trainer!\nI have three gifts in my basket.",
+      [EVT_BYE] = "Come back any time before\nEaster week is over!",
+      [EVT_DONE] = "Enjoy the spring together!\nI added a Fast Ball. Save to keep it.",
+      [EVT_PROGRESS] = "Happy Easter!\nEggs found: ",
+      [EVT_FOUND] = "You found an Easter egg!\n",
+      [EVT_PICK] = "Bunny Gift", "Basket Gift", "Golden Chick Gift",
+      [EVT_REVEAL] = "The Bunny Gift!\nBuneary, holding a Silk Scarf.", "The Basket Gift!\nExeggcute, holding a Miracle Seed.", "The Golden Chick Gift!\nA shiny Torchic, holding Charcoal.",
+      [EVT_REVEALB] = "Level 36, Jolly nature,\nability Run Away.", "Level 36, Modest nature,\nability Chlorophyll.", "Level 36, Jolly nature,\nability Blaze.",
+      [EVT_MOVES] = "It knows Fake Out, Encore,\nReturn and Thunder Wave.", "It knows AncientPower, Sleep Powder,\nPsychic and Energy Ball.", "It knows Baton Pass, Swords Dance,\nAerial Ace and Rock Slide." },
+    .huntAll = 0, .hunt = EV_HUNT_EASTER,
+    .reward = { { 50, 3, 0, "3 Rare Candy", "A quarter of the eggs!\nYou got 3 Rare Candy." }, { 0, 0, 2, "Garden outfit", 0 },
+                { 231, 1, 0, "Lucky Egg", "Three quarters of them!\nYou got a Lucky Egg." }, { 0, 0, 3, "Flower outfit", 0 } },
+    .things = "EGGS", .complete = "Your basket is", .outfit = { "Bonnet", "Garden", "Flower" } },
+  { /* EV_HALLOWEEN: every year. Thirteen jack-o'-lanterns in Johto's darker corners, none behind the Elite Four */
+    .key = "hallow", .title = "HALLOWEEN", .year = 0, .firstYear = 2027, .m0 = 10, .d0 = 24, .m1 = 11, .d1 = 1, .stays = 0,
+    .gift = {
+      { 442, 36, NAT_MODEST, 0, 1, 111 /* Odd Keystone */, { 194, 220, 0 }, { 194, 220, 399, 347 } },  /* shiny Spiritomb: Destiny Bond, Pain Split, Dark Pulse, Calm Mind */
+      { 94, 36, NAT_TIMID, 0, 1, 247 /* Spell Tag */, { 195, 261, 0 }, { 195, 261, 247, 85 } },        /* shiny Gengar: Perish Song, Will-O-Wisp, Shadow Ball, Thunderbolt */
+      { 478, 36, NAT_TIMID, 0, 1, 213 /* BrightPowder */, { 191, 0, 0 }, { 191, 58, 247, 86 } } },     /* shiny Froslass: Spikes, Ice Beam, Shadow Ball, Thunder Wave */
+    .bonusItem = 498, /* Moon Ball */
+    .giftOutfit = 1, /* Black cat */
+    .text = {
+      [EVT_GREET] = "Happy Halloween, Trainer!\nTrick or treat? I have three treats.",
+      [EVT_BYE] = "Come back any time before the\nlanterns burn out!",
+      [EVT_DONE] = "Don't let it scare you!\nI added a Moon Ball. Save to keep it.",
+      [EVT_PROGRESS] = "Happy Halloween!\nLanterns found: ",
+      [EVT_FOUND] = "You found a jack-o'-lantern!\n",
+      [EVT_PICK] = "Keystone Gift", "Shadow Gift", "Frozen Gift",
+      [EVT_REVEAL] = "The Keystone Gift! A shiny\nSpiritomb, holding an Odd Keystone.", "The Shadow Gift!\nA shiny Gengar, holding a Spell Tag.", "The Frozen Gift! A shiny\nFroslass, holding BrightPowder.",
+      [EVT_REVEALB] = "Level 36, Modest nature,\nability Pressure.", "Level 36, Timid nature,\nability Levitate.", "Level 36, Timid nature,\nability Snow Cloak.",
+      [EVT_MOVES] = "It knows Destiny Bond, Pain Split,\nDark Pulse and Calm Mind.", "It knows Perish Song, Will-O-Wisp,\nShadow Ball and Thunderbolt.", "It knows Spikes, Ice Beam,\nShadow Ball and Thunder Wave." },
+    .huntAll = 0, .hunt = EV_HUNT_HALLOWEEN,
+    .reward = { { 50, 5, 0, "5 Rare Candy", "A quarter of the lanterns!\nYou got 5 Rare Candy." }, { 0, 0, 2, "Devil outfit", 0 },
+                { 53, 1, 0, "PP Max", "Three quarters of them!\nYou got a PP Max." }, { 0, 0, 3, "Vampire outfit", 0 } },
+    .things = "LANTERNS", .complete = "The old tree is", .outfit = { "Black cat", "Devil", "Vampire" } },
+  { /* EV_NOEL: Christmas every year from 2027 on, with new gifts. Same art, places and outfits as the first one, its own progress */
+    .key = "noel", .title = "CHRISTMAS", .year = 0, .firstYear = 2027, .m0 = 12, .d0 = 24, .m1 = 1, .d1 = 1, .stays = 0,
+    .gift = {
+      { 220, 36, NAT_ADAMANT, 1, 0, 246 /* NeverMeltIce */, { 246, 0, 0 }, { 246, 89, 420, 157 } },   /* Swinub: AncientPower, Earthquake, Ice Shard, Rock Slide */
+      { 238, 36, NAT_TIMID, 0, 0, 268 /* Expert Belt */, { 252, 273, 0 }, { 252, 273, 58, 94 } },     /* Smoochum: Fake Out, Wish, Ice Beam, Psychic */
+      { 361, 36, NAT_TIMID, 0, 1, 275 /* Focus Sash */, { 191, 0, 0 }, { 191, 58, 247, 182 } } },     /* shiny Snorunt: Spikes, Ice Beam, Shadow Ball, Protect */
+    .bonusItem = 497, /* Friend Ball */
+    .giftOutfit = XMAS_OUT_SANTA,
+    .text = {
+      [EVT_GREET] = "Happy holidays, Trainer!\nI have three new gifts this year.",
+      [EVT_BYE] = "Come back any time before the\nholidays are over!",
+      [EVT_DONE] = "A little holiday magic for you!\nI added a Friend Ball. Save to keep it.",
+      [EVT_PROGRESS] = "Happy holidays again!\nOrnaments found: ",
+      [EVT_FOUND] = "You found a Christmas ornament!\n",
+      [EVT_PICK] = "Snowdrift Gift", "Carol Gift", "Winter Star Gift",
+      [EVT_REVEAL] = "The Snowdrift Gift!\nSwinub, holding a NeverMeltIce.", "The Carol Gift!\nSmoochum, holding an Expert Belt.", "The Winter Star Gift!\nA shiny Snorunt, holding a Focus Sash.",
+      [EVT_REVEALB] = "Level 36, Adamant nature,\nability Snow Cloak.", "Level 36, Timid nature,\nability Oblivious.", "Level 36, Timid nature,\nability Inner Focus.",
+      [EVT_MOVES] = "It knows AncientPower, Earthquake,\nIce Shard and Rock Slide.", "It knows Fake Out, Wish,\nIce Beam and Psychic.", "It knows Spikes, Ice Beam,\nShadow Ball and Protect." },
+    .huntAll = 1,
+    .reward = { { 53, 1, 0, "PP Max", "A quarter of the ornaments!\nYou got a PP Max." }, { 0, 0, XMAS_OUT_ELF, "Elf outfit", 0 },
+                { 50, 5, 0, "5 Rare Candy", "Three quarters of them!\nYou got 5 Rare Candy." }, { 0, 0, XMAS_OUT_SNOWMAN, "Snowman outfit", 0 } },
+    .things = "ORNAMENTS", .complete = "Your tree is", .outfit = { "Santa", "Elf", "Snowman" } },
 };

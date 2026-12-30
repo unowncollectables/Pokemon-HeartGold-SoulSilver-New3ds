@@ -35,6 +35,10 @@ int main(int argc, char **argv) {
   for (unsigned c : { 0u, 1u, 4u, 7u, 11u, 13u, 14u }) { host.count = c; host.percent = Xmas_Percent(c, 14); host.earned = Xmas_MilestoneCount(c, 14); host.paid = host.earned & 5; host.outfits = 3 | (host.earned & 2 ? 4 : 0) | (host.earned & 8 ? 8 : 0); host.outfitActive = c == 14 ? 3 : c >= 7 ? 1 : 0;
     xtFrame(gPg); snprintf(p, sizeof p, "%s_val%u.ppm", argv[1], c); compose(p, T, m, 0, 0, 0, 0); printf("info valentine %u: %d strings drawn, %d of them sharp\n", c, gRec.n, gList.n); }
   expect(gXtRow[2][0] >= 0, "the outfits can be tapped");
+  struct { int ev; unsigned n; const char *name; } more[] = { { EV_EASTER, 18, "eas" }, { EV_HALLOWEEN, 13, "hal" }, { EV_NOEL, 68, "noel" } };
+  for (auto &e : more) { host = XmasView(); host.ev = e.ev; host.total = e.n; for (unsigned c : { 0u, 1u, (e.n + 1) / 2, e.n - 1, e.n }) { host.count = c; host.percent = Xmas_Percent(c, e.n); host.earned = Xmas_MilestoneCount(c, e.n); host.paid = host.earned & 5;
+      host.outfits = 3 | (host.earned & 2 ? 4 : 0) | (host.earned & 8 ? 8 : 0); host.outfitActive = c == e.n ? 3 : 1; xtFrame(gPg); snprintf(p, sizeof p, "%s_%s%u.ppm", argv[1], e.name, c); compose(p, T, m, 0, 0, 0, 0); } }
+  host.ev = EV_VALENTINE; host.total = 14; xtFrame(gPg);
   gPg.xtOpen = false; snprintf(p, sizeof p, "%s_valmap.ppm", argv[1]); compose(p, T, m, 0, 0, 0, 0); gPg.xtOpen = true;
   hostOn = 0; xtFrame(gPg); expect(!gPg.xtOpen, "turned off in Settings: the page closes");
   return fails ? 1 : 0; }

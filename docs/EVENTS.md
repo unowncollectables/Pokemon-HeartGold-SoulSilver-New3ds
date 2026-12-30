@@ -5,7 +5,7 @@ Christmas in Johto was built first; its machinery now plays any event from a tab
 ## What every event has
 | Part | Where it comes from |
 |---|---|
-| Dates (may run over New Year; one fixed year, or every year from a first year on) | table |
+| Dates (may run over New Year; may move with Easter Sunday; one fixed year, or every year from a first year on) | table |
 | A gift giver at the Goldenrod Department Store: three Pokemon to choose from, one per save (yearly events: one per year), plus a Ball | table (Pokemon, moves, items, every line she says) |
 | A hunt: something hidden at a set of the 68 outdoor places, one per place | table (all places, or a list of ids) + 32x32 art |
 | Rewards at 25, 50, 75 and 100% (an item each, or an outfit) | table |
@@ -21,16 +21,19 @@ One switch for all of them: L+R+Y > PLAY > Seasonal events (config key `xmas`, f
 |---|---|---|---|---|---|
 | Christmas 2026 | Dec 24 2026 to Jan 1 2027; hunt, page and outfits stay afterwards (`.stays = 1`) | Delibird, Stantler, shiny Eevee | Friend | 68 ornaments | PP Max, Elf outfit, 5 Rare Candy, Snowman outfit |
 | Valentine's | Feb 8 to 16, every year from 2027; ends completely | Luvdisc (Destiny Knot), Togepi (Shiny Stone), shiny Ralts (Soothe Bell) | Love | 14 hearts: the ten Johto towns and cities, Routes 34 and 35, National Park, Lake of Rage | Sweetheart outfit with the gift, 5 Heart Scale, Royal outfit, PP Max, Cupid outfit |
+| Easter | The Sunday before Easter to Easter Monday (2027: Mar 21 to 29), every year from 2027; ends completely | Buneary (Silk Scarf), Exeggcute (Miracle Seed), shiny Torchic (Charcoal) | Fast | 18 eggs: Routes 29 to 32 and 34 to 39, New Bark, Cherrygrove, Violet, Azalea, Goldenrod, Ecruteak, National Park, Ruins of Alph | Bonnet outfit with the gift, 3 Rare Candy, Garden outfit, Lucky Egg, Flower outfit |
+| Halloween | Oct 24 to Nov 1, every year from 2027; ends completely | shiny Spiritomb (Odd Keystone), shiny Gengar (Spell Tag), shiny Froslass (BrightPowder) | Moon | 13 jack-o'-lanterns: Routes 31 to 33, 36 to 38 and 43, Violet, Azalea, Goldenrod, Ecruteak, Mahogany, Ruins of Alph | Black cat outfit with the gift, 5 Rare Candy, Devil outfit, PP Max, Vampire outfit |
+| Christmas, yearly | Dec 24 to Jan 1, every year from 2027; ends completely | Swinub (NeverMeltIce), Smoochum (Expert Belt), shiny Snorunt (Focus Sash) | Friend | 68 ornaments | Santa outfit with the gift, PP Max, Elf outfit, 5 Rare Candy, Snowman outfit |
 
-To end Christmas completely after its last day, set its `.stays` to 0. Do **not** turn the `xmas` default to 0: that switch now turns every event off.
+The yearly Christmas (`EV_NOEL`) is its own entry with its own progress file and reuses the first one's art and outfits. To end Christmas 2026 completely after its last day, set `.stays` of `EV_XMAS` to 0. Do **not** turn the `xmas` default to 0: that switch now turns every event off.
 
 ## Adding an event
 No game hook, no pspoke patch, no settings row. Platform code only.
 1. `soulsilver3ds/platform/xmas.h`: add `EV_NAME` before `EV_COUNT` (append only).
 2. `soulsilver3ds/platform/event_defs.h`: copy an entry and fill it in. Dates must not overlap another event. Place ids: `tools/xmas_ids_golden.txt`.
-3. Art: copy `tools/xmas_art/make_valentine.py`, rename its outputs (`val_*` files, `kVal*`, `kVt*`, `kVs*`), draw. Its preview argument writes one sheet of everything.
-4. Add the art to one row in each of these: `kDeco` (xmas_bridge.c), `kEvOrn` (g3soft.cpp), `kEvSum` (render3ds.cpp), `kXtLook` and the chip picture in `xtChip` (ss3ds_xmas_ui.h). Until an event has its own, point the row at an existing event's art.
-5. Outfits (optional): add an entry to `EVENTS` in `tools/xmas_art/make_event_outfits.py` (Halloween and Easter are already sketched there), run it, include the new header in `xmas_bridge.c` and add it to `kEvOutfits`; names in `.outfit`, what unlocks them in `.giftOutfit` and `.reward`. An event without outfits shows its reward list on that card.
+3. Art: add an entry to `EV` in `tools/xmas_art/make_seasons.py` (Easter and Halloween are the examples) and draw its pieces. It writes the files under the event's three letter prefix; its preview argument writes one sheet of everything. The panel page is data too: six layers and the places to fill (`XtPic`).
+4. Add the art to one row in each of these: `kDeco` (xmas_bridge.c), `kEvOrn` (g3soft.cpp), `kEvSum` (render3ds.cpp), `kXtLook` and the chip picture in `xtChip` (ss3ds_xmas_ui.h), and include the art header in ss3ds_xmas_ui.h and render3ds.cpp the way `eas` is. Until an event has its own, point the row at an existing event's art.
+5. Outfits (optional): add an entry to `EVENTS` in `tools/xmas_art/make_event_outfits.py`, run it, include the new header in `xmas_bridge.c` and add it to `kEvOutfits`; names in `.outfit`, what unlocks them in `.giftOutfit` and `.reward`. An event without outfits shows its reward list on that card.
 6. `tools/event_check.sh`: dates, overlap, text lengths and characters, the once-only rules, which event runs when, and (with a dotnet 10 SDK, `DOTNET=/path/to/dotnet`) every gift through PKHeX with names printed. PKHeX decides: the first Togepi set (Nasty Plot with Extrasensory) was refused there, because no one father can pass on both.
 7. `tools/xmas_ui_preview.cpp` draws the page without a console; add the new event's counts next to Valentine's.
 
@@ -47,12 +50,17 @@ No finished holiday outfits for Ethan and Lyra with bike, surf and fishing frame
 | [All Official Gen 4 Overworld Sprites](https://www.eeveeexpo.com/resources/404). **Do not use** | The games' own sprites | No redistribution, and it is Nintendo's art |
 
 ## Rules that keep saves safe
-- Never reorder events, reuse a key, or change the hunt ids or gifts of an event that has run. Progress is stored by those numbers in `sdmc:/3ds/soulsilver3ds/<key>_<hash>.bin` (yearly: `<key><year>_<hash>.bin`), never in the `.sav`. Christmas keeps the file it had (`xmas_<hash>.bin`).
+- Never reorder events, reuse a key, or change the hunt ids or gifts of an event while it runs. Progress is stored by those numbers in `sdmc:/3ds/soulsilver3ds/<key>_<hash>.bin` (yearly: `<key><year>_<hash>.bin`), never in the `.sav`. Christmas keeps the file it had (`xmas_<hash>.bin`).
+- A gift may be an evolved Pokemon if its baby can hatch and it can have evolved by its level. Froslass, Gallade, Wormadam, Mothim and Vespiquen need a PID of the right gender: `Ev_PidOk` in `xmas.c` (hook 0348 v12, patch 0371) takes care of it.
+- A yearly event may change between two years (gifts, places, rewards, outfits, texts): every year has its own progress file. Change it only after its last day and before the next first day, never while it runs, and keep its key. Someone who chose a gift and never saved gets the new one from the same slot.
 - Which event runs is decided once, when a save is loaded: the one whose dates include today; else one that still owes a gift (chosen, but the game was closed before saving); else one that `.stays`. During Valentine's week the Christmas tree page and outfits step aside and come back afterwards.
 - Gift giver, store decorations and their tiles are fixed in hooks 0348 and 0353 (Goldenrod). Another place or another giver does need a hook change.
 
 ## State (2026-12-29)
-Checked on a PC: the rules (the 201 Christmas checks from before this change pass unchanged), event choice across boots, PKHeX for all six gifts, every outfit frame (48 avatar files, applied to a stand-in avatar file and read back), both pages (the 15 Christmas preview pictures are pixel-identical to the ones before), the hooks' upgrade of an already built tree and a type check of their C against stand-in headers. `xmas.c` and `xmas_bridge.c` compile with devkitARM; `render3ds.cpp` and `g3soft.cpp` (checked against stand-in game headers) give no compile error that main does not give. **The whole game has not been built with this and it has not run in an emulator or on a 3DS.**
+Checked on a PC: the rules (the 201 Christmas checks from before this change pass unchanged), event choice across boots, PKHeX for all fifteen gifts, every outfit frame (192 avatar files, applied to a stand-in avatar file and read back), both pages (the 15 Christmas preview pictures are pixel-identical to the ones before), the hooks' upgrade of an already built tree and a type check of their C against stand-in headers. `xmas.c` and `xmas_bridge.c` compile with devkitARM; 2026-12-30: the whole game compiles and links in the cloud (without a ROM). **It has not run in an emulator or on a 3DS.** The outfit tables of an event are 200 to 300 KiB of code data, which pushes the game's buffers toward the DS system RAM window: if the link stops with "BSS overlaps DS system RAM", see the notes in `soulsilver3ds/full/mkld_ss.py`.
+
+### Test card for Easter, Halloween and the yearly Christmas (use a copy of the save)
+As Valentine's below, with these dates: Mar 28 2027, Oct 31 2027, Dec 25 2027. First places: an egg on Route 34 or 35, a lantern in Goldenrod or on Route 36.
 
 ### Test card for Valentine's (use a copy of the save)
 1. Set the 3DS date to Feb 14 2027. Goldenrod, Department Store: two heart-shaped rose bushes, a string of hearts, the girl right of the door. Take a gift, save.
