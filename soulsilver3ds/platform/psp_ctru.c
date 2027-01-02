@@ -502,6 +502,8 @@ static const struct { const char *key; int def; } kCfgDefaults[] = {
     { "stereo_look", 0 },
     /* 2026-12-18 Battle area (render3ds.cpp row 170, battlearea.c, gpucomp.c, hook 0340): CAMERA (1) the real place from a low camera, ART (2) a drawn backdrop; OFF (0) is the game's own. */
     { "battle_area", 0 },
+    /* 2027-01-02 Stand up trees (render3ds.cpp row 33, g3soft.cpp / treestand.c): the map's leaning tree panels stand up facing the battle camera. */
+    { "battle_trees", 1 },
     /* 2026-12-24 Battle layout (render3ds.cpp row 108, gpuscale.c gOy, widecomp.c WC_ComposeObjOuter): NATIVE (1) lays battles out for 400x240; DS (0) is the old layout. */
     { "battle_boxes", 0 },
     /* 2026-12-29 Goldenrod Global Terminal counters (hook 0370, ss3ds_gds.c). */

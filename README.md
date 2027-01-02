@@ -450,7 +450,7 @@ A missing `config.txt` line uses `kCfgDefaults` in `soulsilver3ds/platform/psp_c
 | BATTLE | Faster battles, soft-reset on SELECT, skip intro, shiny odds, hunt stats, only-visible battles, 60 fps battles, battle menu on the GPU, DexNav, Black 2 sprites, last ball on R, party Exp. Share, catch swap. |
 | PLAY | Reusable TMs, field moves without an HM, Repel prompt, no wild battles, event Pokémon, ribbons, achievement toasts, Pokémon menu X/Y, text speed, hold B, auto-advance, daily tasks, Town life, Wild mix. |
 | SYSTEM | Bottom menu, auto run, export save, panel handles, Mobile PC, GBA Slot. |
-| DEBUG | Hidden until <kbd>SELECT</kbd>. FPS counter, save backups, GTS server picker, Battle area, Battle camera. |
+| DEBUG | Hidden until <kbd>SELECT</kbd>. FPS counter, save backups, GTS server picker, Battle area, Battle camera, Stand up trees, Battle layout. |
 
 | If this line is missing | It starts as |
 | --- | --- |
@@ -485,6 +485,7 @@ A missing `config.txt` line uses `kCfgDefaults` in `soulsilver3ds/platform/psp_c
 | Save backups | ON. One copy, `soulsilver.sav.bak1`, at launch, after each save, and at exit. |
 | Battle area | OFF, on the DEBUG tab. A saved ART value is read as CAMERA. |
 | Battle camera | WIDE: about eye level, with the ground running under the Pokémon. CLOSE is low and near. HIGH is from above. |
+| Stand up trees | ON, on the DEBUG tab. With Battle area, the map's leaning tree and bush pictures stand up facing the battle camera. |
 | Sharp text / Sharp game text | ON / ON, no row |
 | Wide view, wide layouts, title layout, 60 fps field, fast tab swap | ON, no row. Title layout is WIDE. |
 | Alive wild Pokémon | ON + TOWNS, no row |

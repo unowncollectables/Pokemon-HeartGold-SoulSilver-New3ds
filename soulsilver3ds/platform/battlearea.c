@@ -47,6 +47,14 @@ extern void P3DS_LogPinBattle(const char *line);       /* logring.c: one line pe
    like are not pointing the right way"). Counted over the camera's shots for the log. */
 unsigned SS3DS_BbyCount; static unsigned bbyAtHold;
 extern unsigned G3G_LiveEdge[4];   /* g3gpu.c: the kept scene's triangles past each DS edge */
+/* Stand up trees (2027-01-02, Nathan with a CAMERA photo: "not turning the trees towards us"; he picked "Stand them up"). The map draws
+   a tree as a picture on a panel that leans back towards the field camera, which always looks north from above; the battle camera saw
+   those panels from the side or squashed. g3soft.cpp / treestand.c stand each leaning see-through panel up on its bottom edge and turn
+   it to the battle camera, on the camera frames only. L+R+Y > DEBUG > Stand up trees (key battle_trees, default ON); OFF still counts. */
+extern void G3S_TreeStandFrame(int mode);                 /* g3soft.cpp: 2 stand up, 1 count only, 0 the frame's end */
+extern void G3S_TreeStandStats(unsigned *o, int reset);   /* g3soft.cpp: found, stood, split, joined, opaque, capped, frames */
+extern int P3DS_BattleTreesCfg(void);                     /* render3ds.cpp: 1 = Stand up trees ON */
+static unsigned treesPic[7];                              /* the counts at the last picture, for the battle's summary line */
 #include <stdarg.h>
 /* a log line that also stays in the rolled-over log (slot: 1 setting, 2 last camera picture, 3 last battle) */
 static void logPin(int slot, const char *fmt, ...) {
@@ -281,7 +289,7 @@ int P3DS_BattleCamHold(void) {
         { const int f = P3DS_BattleCameraCfg(); camFrame = f >= 0 && f <= 2 ? f : 1; }
         free(accC); free(accN); accC = NULL; accN = NULL; shots = 0; camGrabDrawn = 0; camWantFinal = 0; lookEff = atUpEff = 0; shotDropped = 0; shotFirst = -1; bmpPending = 0; P3DS_BaPicFull = 0;
         liveOn = P3DS_BattleLiveCfg(); liveReady = 0; if (liveOn) G3G_LiveRecord(1);
-        liveWanted = liveOn; liveTris = 0; liveWhy[0] = 0; bbyAtHold = SS3DS_BbyCount;
+        liveWanted = liveOn; liveTris = 0; liveWhy[0] = 0; bbyAtHold = SS3DS_BbyCount; G3S_TreeStandStats(NULL, 1); memset(treesPic, 0, sizeof treesPic);
         aimAhead = -1; aimHook = 0; aimFrom = aimTo = 0;
         camHold = 1; camHoldFrames = camDrawn = camGrabbed = camEmpty = 0; camBlackSeen = camNotBlack = 0; camDir = -1; camHook = 0; camBackUsed = camUpUsed = camClear = -1;
     }
@@ -309,7 +317,9 @@ int P3DS_BattleCamHold(void) {
 static int camDrawOk(void) {
     if (!camHold || camGrabbed) return 0;
     if (!blackNow()) { camNotBlack++; return 0; }   /* never on a frame anyone could see */
-    camBlackSeen++; return 1;
+    camBlackSeen++;
+    G3S_TreeStandFrame(P3DS_BattleTreesCfg() ? 2 : 1);   /* the hook draws this frame now; P3DS_BattleCamDrew ends it */
+    return 1;
 }
 /* fieldmap_native.c ov01_021E6220 with hook 0340 only: 1 = draw this frame from the battle camera, pose in p[5] (north) */
 int P3DS_BattleCamDraw(int *p) {
@@ -368,7 +378,7 @@ void P3DS_BattleCamAim(int *p, int ahead) {
     const float a1 = up - L * tanf(th2);
     p[5] += (int)(a1 - a0 + (a1 >= a0 ? 0.5f : -0.5f)); atUpEff = (int)(a1 + (a1 >= 0 ? 0.5f : -0.5f)); aimTo = dt;
 }
-void P3DS_BattleCamDrew(void) { camDrawn++; }
+void P3DS_BattleCamDrew(void) { camDrawn++; G3S_TreeStandFrame(0); }
 /* render3ds.cpp: 1 while the camera frames are being drawn and shot (it asks the 3D pass for the wide side strips then) */
 int P3DS_BaCamHolding(void) { return camHold && !camGrabbed; }
 
@@ -488,6 +498,16 @@ u32 P3DS_BaPlatColor(u32 c) {
    and the foe's hard shadow becomes a soft one (hook 0345 in pokepic.c draws it from g3soft.cpp's soft shadow texture). */
 static unsigned groundShadows;
 int P3DS_BaGroundOn(void) { return picShown && P3DS_InBattle; }
+/* hook 0373 (battle_022378C0.c Battle_Run, game thread, every battle frame): 1 = hide the two platform sprites of the battle intro.
+   Run 1178's photo at "A wild IGGLYBUFF appeared!" showed the game's tan platforms on the place picture: until the intro ends they
+   are two sliding sprites (BattleSystem unk17C), not BG3 tiles, so gpucomp.c's platform skip never saw them. The game itself hides
+   them the same way once it has copied them into BG3 (BattleSystem_SetBackground), which gpucomp.c then skips as before. */
+static unsigned introPlatHid;
+int SS3DS_IntroPlatformsOff(void) {
+    if (!(picShown && P3DS_InBattle)) return 0;
+    if (!introPlatHid++) PSPNativeMemLog("[BATTLEBG] ground: the intro's sliding platforms hidden (hook 0373)");
+    return 1;
+}
 int SS3DS_SoftShadowOn(void) {   /* pokepic.c (hook 0345), game thread, for each shadow the game would draw */
     if (!(picShown && P3DS_InBattle)) return 0;
     if (!groundShadows++) PSPNativeMemLog("[BATTLEBG] ground: soft shadow under the foe (hook 0345)");
@@ -518,6 +538,12 @@ static void camDone(const char *how, unsigned px3d) {
     { const unsigned nb = SS3DS_BbyCount - bbyAtHold;
       PSPNativeMemLog("[BATTLEBG] camera: %u upright flat pieces (Y-billboards: trees, signs and the like) turned to face the camera while the shots were drawn%s",
                       nb, nb ? "" : " (none in view, or build/ss3ds_sbc.o was built from an unexpected sbc.c: see the build log)"); }
+    { unsigned *t = treesPic; G3S_TreeStandStats(t, 0);
+      if (!t[6]) PSPNativeMemLog("[BATTLEBG] camera: trees: no camera frame was counted");
+      else PSPNativeMemLog("[BATTLEBG] camera: trees (Stand up trees %s): %u leaning see-through panels, %u %s (%u cut into tree-sized parts), %u left alone "
+                           "(joined to a wall or other steep shape), %u leaning triangles with no see-through texture left alone%s, in the busiest of %u frames",
+                           P3DS_BattleTreesCfg() ? "ON" : "OFF", t[0], t[1], P3DS_BattleTreesCfg() ? "stood up facing the camera" : "would be stood up", t[2], t[3], t[4],
+                           t[5] ? " (some batches had more leaning triangles than the limit)" : "", t[6]); }
     if (liveOn) {   /* LIVE: keep the frame this picture came from */
         if (empty) liveStop();
         else { const float n = (float)camNear(), f = (float)(q->far < kFarMax ? q->far : kFarMax); char why[160];
@@ -642,7 +668,7 @@ const u32 *P3DS_BaBattleStart(void) {
     if (camGrabbed && camEmpty && camBattleNote == noteN) { PSPNativeMemLog("[BATTLEBG] camera picture was empty: the game's own background for this battle"); return NULL; }
     if (camGrabbed && camBattleNote == noteN) {
         platOn = platReady; picShown = 1; liveT0 = 0; liveDone = 0; liveFrames = 0;
-        groundShadows = 0;
+        groundShadows = 0; introPlatHid = 0;
         PSPNativeMemLog("[BATTLEBG] camera picture shown for this battle (%s, %s); platforms hidden, the Pokemon stand on the place (Look A)%s", kKindName[camKind], kFrameName[camFrame],
                         P3DS_BattleOyCfg() ? "; Battle layout NATIVE: the battle sits 24 rows lower" : "");
         return camPic; }
@@ -653,16 +679,17 @@ const u32 *P3DS_BaBattleStart(void) {
 void P3DS_BaBattleEnd(void) {
     /* 2026-12-27: one line for this battle that the log keeps when it rolls over (the last 6 battles), mode and outcome included */
     if (P3DS_BattleAreaCfg() == 1 && (camGrabbed || camFail || picShown)) {
-        static unsigned battleNo; char b[320], lv[200] = "";
+        static unsigned battleNo; char b[400], lv[200] = "";
         if (liveWanted) {
             if (liveTris > 0) snprintf(lv, sizeof lv, ", LIVE scene kept (%d triangles; past the left/right/top/bottom edges %u/%u/%u/%u) and drawn on %d frames",
                                        liveTris, G3G_LiveEdge[0], G3G_LiveEdge[1], G3G_LiveEdge[2], G3G_LiveEdge[3], liveFrames);
             else snprintf(lv, sizeof lv, ", LIVE not kept (%s)", liveWhy[0] ? liveWhy : "no picture");
         }
-        snprintf(b, sizeof b, "[BATTLEBG] battle %u: %s, %s %s facing %s, %s, %u upright flat pieces turned to the camera%s",
+        char tr[80]; snprintf(tr, sizeof tr, ", trees %u found, %u stood up%s", treesPic[0], treesPic[1], P3DS_BattleTreesCfg() ? "" : " (switched OFF: 0 moved)");
+        snprintf(b, sizeof b, "[BATTLEBG] battle %u: %s, %s %s facing %s, %s, %u upright flat pieces turned to the camera%s%s",
                  ++battleNo, liveWanted ? "LIVE" : "CAMERA", camKind >= 0 && camKind < K_N ? kKindName[camKind] : "no place", kFrameName[camFrame >= 0 && camFrame <= 2 ? camFrame : 1],
                  camDir >= 0 && camDir <= 3 ? kDirName[camDir] : "unknown", picShown ? "picture shown" : camEmpty ? "picture empty" : "no picture",
-                 SS3DS_BbyCount - bbyAtHold, lv);
+                 SS3DS_BbyCount - bbyAtHold, tr, lv);
         PSPNativeMemLog("%s", b); P3DS_LogPinBattle(b);
     }
     if (bmpPending && camPic) { const unsigned t = msNow(); const int ok = writeBmp(camPic);
