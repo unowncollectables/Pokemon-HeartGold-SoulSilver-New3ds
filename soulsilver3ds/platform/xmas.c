@@ -156,13 +156,26 @@ int Xmas_Decode(XmasState *s, const unsigned char *in, unsigned n) {
 }
 static int readAll(const char *path, unsigned char *b, unsigned n) { FILE *f = fopen(path, "rb"); unsigned got; if (!f) return 0; got = (unsigned)fread(b, 1, n + 1, f); fclose(f); return got == n; }
 static int exists(const char *path) { FILE *f = fopen(path, "rb"); if (!f) return 0; fclose(f); return 1; }
+/* tmp + read-back + rename; the old file becomes the backup only if it was good */
+static int writeSafe(const char *a, const char *t, const char *bk, const unsigned char *b, unsigned n, int (*good)(const unsigned char *, unsigned)) {
+  FILE *f; unsigned char old[XM_LEN + 1];
+  f = fopen(t, "wb"); if (!f) return 0;
+  if (fwrite(b, 1, n, f) != n) { fclose(f); remove(t); return 0; }
+  if (fflush(f) != 0) { fclose(f); remove(t); return 0; }
+  fclose(f);
+  if (!readAll(t, old, n) || memcmp(old, b, n) != 0) { remove(t); return 0; } /* read-back verify */
+  if (readAll(a, old, n) && good(old, n)) { remove(bk); rename(a, bk); } /* only a VALID file becomes the backup */
+  else remove(a);
+  if (rename(t, a) != 0) { remove(t); return 0; }
+  return 1;
+}
 static void names(char *a, char *t, char *bk, const char *dir, unsigned binding) {
   char k[24]; /* a yearly event has one file per year: val2027_<hash>.bin */
   if (kEv[gEv].year) sprintf(k, "%.12s", kEv[gEv].key); else sprintf(k, "%.12s%d", kEv[gEv].key, gEdition);
   sprintf(a, "%s%s_%08x.bin", dir, k, binding); sprintf(t, "%s%s_%08x.tmp", dir, k, binding); sprintf(bk, "%s%s_%08x.bak", dir, k, binding);
 }
 int Xmas_Load(XmasState *s, const char *dir, unsigned binding) {
-  char a[300], t[300], bk[300]; unsigned char b[XM_LEN]; XmasState x;
+  char a[300], t[300], bk[300]; unsigned char b[XM_LEN + 1]; XmasState x;
   names(a, t, bk, dir, binding);
   if (readAll(a, b, XM_LEN) && Xmas_Decode(&x, b, XM_LEN) && x.binding == binding) { *s = x; return 1; }
   if (readAll(bk, b, XM_LEN) && Xmas_Decode(&x, b, XM_LEN) && x.binding == binding) { *s = x; return 1; } /* last good copy; never overwritten by a bad file */
@@ -173,17 +186,41 @@ int Xmas_Load(XmasState *s, const char *dir, unsigned binding) {
   s->enrolled = 1; s->txn = XMAS_TXN_AMBIGUOUS; s->milestonePaid = Ev_ItemMask(&kEv[gEv]); giftOutfit(s);
   return -1;
 }
+static int goodState(const unsigned char *b, unsigned n) { XmasState x; return Xmas_Decode(&x, b, n); }
 int Xmas_Save(XmasState *s, const char *dir) {
-  char a[300], t[300], bk[300]; unsigned char b[XM_LEN]; unsigned n; FILE *f; unsigned char old[XM_LEN]; XmasState x;
+  char a[300], t[300], bk[300]; unsigned char b[XM_LEN]; unsigned n;
   names(a, t, bk, dir, s->binding);
   n = Xmas_Encode(s, b, sizeof b); if (n != XM_LEN) return 0;
-  f = fopen(t, "wb"); if (!f) return 0;
-  if (fwrite(b, 1, n, f) != n) { fclose(f); remove(t); return 0; }
-  if (fflush(f) != 0) { fclose(f); remove(t); return 0; }
-  fclose(f);
-  { unsigned char chk[XM_LEN]; if (!readAll(t, chk, XM_LEN) || memcmp(chk, b, n) != 0) { remove(t); return 0; } } /* read-back verify */
-  if (readAll(a, old, XM_LEN) && Xmas_Decode(&x, old, XM_LEN)) { remove(bk); rename(a, bk); } /* only a VALID file becomes the backup */
-  else remove(a);
-  if (rename(t, a) != 0) { remove(t); return 0; }
-  return 1;
+  return writeSafe(a, t, bk, b, n, goodState);
+}
+/* ---- earned outfits: one small file per save, independent of any event's progress file ---- */
+#define XC_MAGIC 0x4F584A43u /* "CJXO" */
+#define XC_LEN 40u           /* magic, version, binding, worn set, worn outfit, 16 sets, CRC */
+static int closetDecode(XmasCloset *c, const unsigned char *b, unsigned n) {
+  unsigned o = XC_LEN - 4, i; XmasCloset t;
+  if (n != XC_LEN || g32(b, &o) != Xmas_Crc32(b, XC_LEN - 4)) return 0;
+  o = 0; if (g32(b, &o) != XC_MAGIC || g32(b, &o) != 1) return 0;
+  t.binding = g32(b, &o); t.wornSet = g32(b, &o); t.wornOut = g32(b, &o);
+  for (i = 0; i < XMAS_MAX_SETS; i++) { t.have[i] = b[o++]; if (t.have[i] & ~0xEu) return 0; }
+  if (t.wornOut > 3 || t.wornSet >= XMAS_MAX_SETS || (t.wornOut && !(t.have[t.wornSet] >> t.wornOut & 1))) return 0;
+  *c = t; return 1;
+}
+static int goodCloset(const unsigned char *b, unsigned n) { XmasCloset x; return closetDecode(&x, b, n); }
+static void closetNames(char *a, char *t, char *bk, const char *dir, unsigned binding) {
+  sprintf(a, "%soutfits_%08x.bin", dir, binding); sprintf(t, "%soutfits_%08x.tmp", dir, binding); sprintf(bk, "%soutfits_%08x.bak", dir, binding);
+}
+int Xmas_ClosetLoad(XmasCloset *c, const char *dir, unsigned binding) {
+  char a[300], t[300], bk[300]; unsigned char b[XM_LEN + 1]; XmasCloset x;
+  closetNames(a, t, bk, dir, binding);
+  if ((readAll(a, b, XC_LEN) && closetDecode(&x, b, XC_LEN) && x.binding == binding) || (readAll(bk, b, XC_LEN) && closetDecode(&x, b, XC_LEN) && x.binding == binding)) { *c = x; return 1; }
+  memset(c, 0, sizeof *c); c->binding = binding;
+  return exists(a) || exists(bk) ? -1 : 0;
+}
+int Xmas_ClosetSave(const XmasCloset *c, const char *dir) {
+  char a[300], t[300], bk[300]; unsigned char b[XC_LEN]; unsigned o = 0, i;
+  p32(b, &o, XC_MAGIC); p32(b, &o, 1); p32(b, &o, c->binding); p32(b, &o, c->wornSet); p32(b, &o, c->wornOut);
+  for (i = 0; i < XMAS_MAX_SETS; i++) b[o++] = c->have[i];
+  p32(b, &o, Xmas_Crc32(b, XC_LEN - 4));
+  closetNames(a, t, bk, dir, c->binding);
+  return writeSafe(a, t, bk, b, XC_LEN, goodCloset);
 }

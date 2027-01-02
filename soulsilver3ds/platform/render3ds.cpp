@@ -2262,7 +2262,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {22,"Fast text","Speeds up text boxes: 2X, 4X, or instant. Never skips a prompt."},
      {69,"Hold B skips text","Holding B prints text instantly and moves on. Never picks a choice."},
      {70,"Auto-advance text","Text boxes move on by themselves after a moment."},
-     {kXmasItem,"Seasonal events","Christmas, Valentine's, Easter and Halloween, by the date: a gift in Goldenrod, a hunt and a page on the map panel. OFF hides all of it; your progress is kept."},
+     {kXmasItem,"Seasonal events","Christmas, Valentine's, Easter and Halloween, by the date: a gift in Goldenrod, a hunt and a page on the map panel. Outfits you earn stay, in the wardrobe beside the store door there. OFF hides all of it; your progress is kept."},
      {kTasksItem,"Daily tasks","Daily and weekly goals pay bag items. ON saves steps in the background. TEST gives tiny goals. SYNC writes every step and can cause stutter."},
      {kTownLifeItem,"Town life","Poke Marts close 10 PM to 4 AM, your partner reacts to weather and places and finds items, festival days bring guests and fireworks. Pick one part or ALL."},
      {kWildMixItem,"Wild mix","Hoenn and Sinnoh Pokemon join the wild in grass, caves and water, picked to fit each place. A few rare ones come after the Hall of Fame. Never the Safari Zone or Bug Contest. Default OFF."},
@@ -3300,7 +3300,7 @@ static int PresentFrame(bool){
     if(gPg.find<=0||!P3DS_DexNavCfg()||!pgFindCfg())gPg.dnOpen=0;
     const float want=gPg.dnOpen?1.f:0.f;if(dnT<want){dnT+=dt/0.22f;if(dnT>want)dnT=want;}else if(dnT>want){dnT-=dt/0.22f;if(dnT<want)dnT=want;}
     const int n=(int)(dnT*dnT*(3.f-2.f*dnT)*((kBlPanX1-2)-(kBlPanX0+2))+0.5f);if(n!=gPg.dnN){gPg.dnN=n;BLINV;}}
-  P3DS_PgWeatherOn=show&&gPg.decoded&&blMode<0&&!pxPane()&&!gPg.ov&&!gPg.achOpen&&!gPg.xtOpen&&gPg.weather&&P3DS_AmbientWeatherCfg();
+  P3DS_PgWeatherOn=show&&gPg.decoded&&blMode<0&&!pxPane()&&!gPg.ov&&!gPg.achOpen&&!gPg.xtOpen&&!gXwOn&&gPg.weather&&P3DS_AmbientWeatherCfg();
   if(P3DS_PgWeatherOn){
    static uint32_t weatherSeen;
    const uint32_t tick=P3DS_PgWeatherTick;
@@ -3325,7 +3325,7 @@ static int PresentFrame(bool){
      else qAge=0;}
     sSwapAct=swTgt>=0&&P3DS_PanelPartyOn;swPrev=swTouch;}
    static int tX0,tY0,tXl,tYl,tXp,hLast=-1,achScr0;static bool tDrag;int hit=-1;const bool tNow=panelTouchHeld&&!ignorePanelTouch&&!bmFlow;
-   if(tNow){touchPosition tp;hidTouchRead(&tp);int x,y;if(touchToDS(tp.px,tp.py,&x,&y)){hit=blHit(x,y);if(hit==10&&pxRingHit(x,y))hit=3;if(hit==10)hit=21;else if(hit==8)hit=20;else if(hit==9)hit=22;else if(hit==kBlItem2Hit)hit=24;else if(hit==11)hit=pxOn()?23:-1;else if(hit==13)hit=25;tXl=x;tYl=y;}}
+   if(tNow){touchPosition tp;hidTouchRead(&tp);int x,y;if(touchToDS(tp.px,tp.py,&x,&y)){hit=blHit(x,y);if(hit==10&&pxRingHit(x,y))hit=3;if(hit==10)hit=21;else if(hit==8)hit=20;else if(hit==9)hit=22;else if(hit==kBlItem2Hit)hit=24;else if(hit==11)hit=pxOn()?23:-1;else if(hit==13)hit=25;if(gXwOn&&hit!=21)hit=-1;/* the wardrobe is open: only its own page takes taps */tXl=x;tYl=y;}}
    if(tNow&&!bmPrev){bmDown=hit;tX0=tXp=tXl;tY0=tYl;tDrag=false;if(gPg.achOpen)achScr0=gPg.achScroll;
     /* 2026-11-18 fast_tabs: a tab switches the moment the pen touches it (was on release), and the chip under the pen on the map panel lights at once */
     if(bmDown==25){blGrabTap(tYl);bmDown=-1;} /* 2026-11-25 handle strip: works the moment the pen lands */
@@ -3334,6 +3334,7 @@ static int PresentFrame(bool){
      const bool onChip=pgZoomHit(gPg,tXl,tYl)||pgWeatherHit(gPg,tXl,tYl)||pgAchBtnHit(gPg,tXl,tYl)||pgIn(tXl,tYl,gPg.achX0,gPg.achY0,gPg.achX1,gPg.achY1)||pgIn(tXl,tYl,gPg.xtX0,gPg.xtY0,gPg.xtX1,gPg.xtY1)||pgIn(tXl,tYl,gPg.dotsX0,gPg.dotsY0,gPg.dotsX1,gPg.dotsY1)||(gPg.sel>=0&&!gPg.page&&pgIn(tXl,tYl,gPg.flyX0,gPg.flyY0,gPg.flyX1,gPg.flyY1,3,3));
      if(onChip){gPg.pressX=tXl;gPg.pressY=tYl;BLINV;}}}
    xtFrame(gPg); /* Christmas 2026: repaint when the ornament count changes */
+   xwFrame(blMode<0&&gPg.decoded&&!pxPane()&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant&&!ppChrome);if(gXwOn&&pxPane()&&!bmFlow&&!P3DS_PanelPartyOn&&!P3DS_PanelPartyWant)pxSetPane(0,"the wardrobe"); /* the dressing room takes the MAP pane while it is open */
    if(gPg.pressX>=0&&(!tNow||tDrag||bmDown!=21)){gPg.pressX=gPg.pressY=-1;BLINV;}
    if(tNow)hLast=hit; /* run 148: where the finger is NOW; a button tap only counts if it lifts on the button it landed on */
    {/* run 128 panel_party: tapping the PARTY tab itself opens the real party in the panel (no row tap needed); leaving the party returns the panel to MAP so the next PARTY tap is a fresh tap */
@@ -3382,10 +3383,10 @@ static int PresentFrame(bool){
       2026-11-18 (pen felt sticky): 10 px with fast_tabs on, and the stroke made before the gate is kept (pxDrag holds lastY until then) */
    const int dragGate=fastTabsCfg()?10:16;
    if(tNow&&bmDown==21&&pxPane()){const int dist=abs(tXl-tX0)+abs(tYl-tY0);if(dist>dragGate){if(!tDrag){tDrag=true;PSPNativeMemLog("[BMENU] panel drag (dist %d): row tap suppressed until release without drag",dist);} }pxDrag(tXl,tYl,!bmPrev,tDrag);}
-   if(!tNow&&blMode<0&&gPg.decoded&&!pxPane()&&!gPg.achOpen&&!gPg.xtOpen&&!gPg.ov&&pgPanTick(gPg))BLINV;
+   if(!tNow&&blMode<0&&gPg.decoded&&!pxPane()&&!gPg.achOpen&&!gPg.xtOpen&&!gXwOn&&!gPg.ov&&pgPanTick(gPg))BLINV;
    if(tNow&&bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()){const int dist=abs(tXl-tX0)+abs(tYl-tY0);static int tYp,aPrev,aDrag;if(tNow&&!bmPrev){tYp=tYl;aPrev=tYl;aDrag=0;gPg.velX=gPg.velY=0;gPg.accX=gPg.accY=0;}
-    if(gPg.achOpen){const int d=pgAchDragDelta(&aDrag,&aPrev,tYl,dist);if(aDrag)tDrag=true;if(d){int n=gPg.achScroll+d;if(n<0)n=0;if(gPg.achMax>0&&n>gPg.achMax)n=gPg.achMax;if(n!=gPg.achScroll){gPg.achScroll=n;BLINV;}}}
-    else if(!gPg.xtOpen){/* 2026-11-18: overview list scrolls after 8 px up/down, the map pans after 10; tXp/tYp stay at the press point until then so the first moving frame applies the whole stroke */
+    if(gPg.achOpen&&!gXwOn){const int d=pgAchDragDelta(&aDrag,&aPrev,tYl,dist);if(aDrag)tDrag=true;if(d){int n=gPg.achScroll+d;if(n<0)n=0;if(gPg.achMax>0&&n>gPg.achMax)n=gPg.achMax;if(n!=gPg.achScroll){gPg.achScroll=n;BLINV;}}}
+    else if(!gPg.xtOpen&&!gXwOn){/* 2026-11-18: overview list scrolls after 8 px up/down, the map pans after 10; tXp/tYp stay at the press point until then so the first moving frame applies the whole stroke */
      if(!tDrag&&(gPg.ov?abs(tYl-tY0)>(fastTabsCfg()?8:16):dist>dragGate))tDrag=true;
      if(tDrag&&gPg.ov){if(tYl!=tYp){gPg.ovScroll-=tYl-tYp;BLINV;}}else if(tDrag){const float zf=gPg.zoom<2?1.f:2.f,dx=-(float)(tXl-tXp)/zf,dy=gPg.zoom<2?0.f:-(float)(tYl-tYp)/zf;if(dx!=0.f||dy!=0.f){gPg.glide=false;pgPanBy(gPg,dx,dy);BLINV;}gPg.velX=gPg.velX*0.5f+dx*0.5f;gPg.velY=gPg.velY*0.5f+dy*0.5f;}
      if(tDrag||!fastTabsCfg()){tYp=tYl;tXp=tXl;}}}
@@ -3394,7 +3395,7 @@ static int PresentFrame(bool){
       X opens the cursor (a second X closes it), D-pad right/down steps to the next usable tile, D-pad left/up to the previous, A taps it, B or 6 s idle drops it. */
    static int tCur=-1;static unsigned tIdle;bool kbFire=false;
    {static const int kCurL[kBlButtonCount]={0,1,2,3,4,5,6,7,20,24,22};
-    const unsigned kk=P3DS_TileKeys;P3DS_TileKeys=0;P3DS_TileOn=(bumpCfg()&&!bmFlow&&!gBlSideHid)?1:0; /* column slid away: X is the game's own menu again */
+    const unsigned kk=P3DS_TileKeys;P3DS_TileKeys=0;P3DS_TileOn=(bumpCfg()&&!bmFlow&&!gBlSideHid&&!gXwOn)?1:0; /* column slid away: X is the game's own menu again */
     if(tNow||bmFlow||!P3DS_TileOn){if(tCur>=0)PSPNativeMemLog("[BMENU] tile cursor dropped (touch/flow/off)");tCur=-1;}
     else if(kk){int step=0;if(kk&(KEY_X|KEY_DRIGHT|KEY_DDOWN))step=1;else if(kk&(KEY_DLEFT|KEY_DUP))step=-1;
      if(tCur>=0&&(kk&KEY_B)){tCur=-1;PSPNativeMemLog("[BMENU] tile cursor: B, dropped");}
@@ -3445,6 +3446,7 @@ static int PresentFrame(bool){
         if(!((P3DS_StartAvail>>2)&1)){P3DS_Toast("NOT AVAILABLE YET");PSPNativeMemLog("[VIEW] bag tap: not in the game's menu (avail mask %04x)",P3DS_StartAvail);}
         else if(P3DS_StartReq<0){const int row=pxBagRowAt(tX0,tY0);if(row>=0){P3DS_VwBagPocket=gPx.bag;P3DS_VwBagSlot=gPx.bagList[row];}else{P3DS_VwBagPocket=-1;P3DS_VwBagSlot=-1;}P3DS_StartReq=2;bmAge=0;bmFlow=1;bmFlowT=0;if(!bmHold){P3DS_InjectKeys=KEY_X;P3DS_InjectFrames=2;}if(row>=0)PSPNativeMemLog("[VIEW] bag tap pocket %d slot %d -> open Bag, %s",gPx.bag,gPx.bagList[row],bmHold?"Start menu already open, selecting it":"pressing X to open the Start menu");else PSPNativeMemLog("[VIEW] bag tap -> open Bag (no row), %s",bmHold?"Start menu already open, selecting it":"pressing X to open the Start menu");}
         else PSPNativeMemLog("[VIEW] bag tap ignored: a menu request is already running");}}
+    else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gXwOn)xwTap(tX0,tY0,tXl);
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&pgDexNavHit(gPg,tX0,tY0)){if(!tDrag){const int dh=pgDexNavHit(gPg,tX0,tY0); /* hook 0313 DexNav panel: back, START/STOP, the rest is the panel's */
       if(dh==1){gPg.dnOpen=0;PSPNativeMemLog("[DEXNAV] panel closed (%s)",kP3dsSpecies[gPg.find]);}else if(dh==2)P3DS_DexNavTap(gPg.find);BLINV;}}
     else if(bmDown==21&&blMode<0&&gPg.decoded&&!pxPane()&&gPg.achOpen&&tDrag){static int nlog;if(gPg.achScroll!=achScr0&&nlog<8){nlog++;PSPNativeMemLog("[ACH] drag scroll %d -> %d",achScr0,gPg.achScroll);}}

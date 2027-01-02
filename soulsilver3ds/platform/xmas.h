@@ -22,7 +22,6 @@ typedef struct {
   unsigned short year, firstYear;        /* year: only that year; 0 = every year from firstYear on, each with a fresh progress file */
   unsigned char m0, d0, m1, d1;          /* first and last day, both included; may run over New Year */
   unsigned char easter;                  /* 1 = the date moves with Easter Sunday: d0 days before it to d1 days after it; m0 and m1 unused */
-  unsigned char stays;                   /* hunt and page go on after the last day */
   EvGift gift[3]; unsigned short bonusItem; unsigned char giftOutfit;
   const char *text[EVT_COUNT];
   unsigned char huntAll, hunt[XMAS_MAX_ORN / 8]; /* which of the fixed places (hook 0349) hide something: all, or a mask of ids */
@@ -55,6 +54,23 @@ typedef struct {
 /* what the Pokegear tree page draws: a copy, no ids or trainer data in it (xmas_bridge.c) */
 typedef struct { unsigned total, count; int percent; unsigned earned, paid; unsigned outfits, outfitActive; int ev; } XmasView; /* ev = Ev_Get index */
 int P3DS_XmasViewGet(XmasView *v);                      /* 1 = this save joined the event and the event is on; never waits for the SD card */
+/* ---- the wardrobe screen (ss3ds_wardrobe_ui.h draws it, xmas_bridge.c runs it, hook 0348 feeds it the buttons) ---- */
+#define XW_MAX 24                                       /* normal clothes + every outfit of every event */
+enum { XW_KEY_A = 1, XW_KEY_B = 2, XW_KEY_RIGHT = 0x10, XW_KEY_LEFT = 0x20, XW_KEY_UP = 0x40, XW_KEY_DOWN = 0x80 }; /* the DS key register's bits */
+typedef struct { int on, n, cur, worn, mood; unsigned tick; struct { unsigned char set, out; } it[XW_MAX]; } XwView; /* out 0 = normal clothes; mood 1 = just put on, 2 = was on already */
+int P3DS_WardrobeUiGet(XwView *v);                      /* render thread: a copy; 1 = open. tick moves with every game frame of the wardrobe */
+void P3DS_WardrobeUiBeat(void);                         /* render thread: the page is on the screen now */
+void P3DS_WardrobeUiTap(unsigned keys);                 /* render thread: a tap on the page = this button */
+int P3DS_WardrobeSprite(int set, int out, int girl, int frame, unsigned short *px); /* 32x32 RGB555 | 0x8000, 0 = clear; frame 1..16 of the walk; 0 = no picture */
+/* ---- earned outfits: every set the save ever earned, and the one outfit it wears. They outlive their event (outfits_<hash>.bin) ---- */
+#define XMAS_MAX_SETS 16
+typedef struct {
+  unsigned binding;
+  unsigned char have[XMAS_MAX_SETS];     /* by set (the first event that has those clothes): bit 1 << out for each earned outfit */
+  unsigned wornSet, wornOut;             /* wornOut 0 = normal clothes */
+} XmasCloset;
+int Xmas_ClosetLoad(XmasCloset *c, const char *dir, unsigned binding); /* 1 loaded; 0 no file yet; -1 unreadable. Empty unless 1 */
+int Xmas_ClosetSave(const XmasCloset *c, const char *dir);             /* 1 ok */
 /* ---- pure rules (host-testable) ---- */
 int Xmas_InWindow(int y, int m, int d);                 /* the used event, in the used edition */
 int Xmas_MilestoneCount(unsigned c, unsigned n);        /* bitmask of milestones reached by c of n (integer math, n==0 -> 0) */

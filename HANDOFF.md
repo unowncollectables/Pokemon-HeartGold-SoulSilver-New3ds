@@ -11,9 +11,16 @@ Short on purpose. The old running notes (920 lines of per-run test results, 2026
 - **Catch swap** (`catch_swap`, default OFF, 0364). The catch is saved to the PC first, as always. The swap runs after the battle, when the party is written back, and changes the two places: the old party member lands in the box slot the catch had. If anything does not match, nothing is moved and the catch stays in the PC. Holders of Mail or a Ball Capsule are refused. Log `[SWAP]`. Test this one on a save you have a copy of first.
 - 0364 changes `call-retargets.json` and `seeds.json`, so the first build after it recompiles the whole game once.
 
+## Christmas off, outfits kept, Goldenrod wardrobe (2027-01-02, patch 0372, unbuilt)
+
+- Every seasonal event now ends completely on its last day (`.stays` is gone from the table). Christmas 2026: girl, hunt, page and outfit card are off from Jan 2. Do not turn the `xmas` default off: it switches every event and the outfits.
+- Earned outfits outlive their event (asked for by the owner): `outfits_<hash>.bin` beside the events' files, filled from them at every start. They are changed at a wardrobe right of the Goldenrod Department Store door, all year, in a dressing room on the touch panel (`platform/ss3ds_wardrobe_ui.h`, state in `xmas_bridge.c`; the plain list menu is the fallback). How it works and the test card: [docs/EVENTS.md](docs/EVENTS.md).
+- Hooks 0348 v13 (place, menu, map reload with `CallTask_ScriptWarp`), 0349 v21 (an item earned in the hunt but never saved is handed over after the last day too), 0353 v2 (draws it).
+- Checked on a PC: `tools/event_check.sh`, and the hooks' C run against stand-in game functions. **Not compiled with the game's headers, never seen in the game.** Look at first: is 368,368 the right spot (`[XMAS] wardrobe stands at`), does the page open on the touch screen (`[XMAS] wardrobe screen open`; `plain list instead` = it was not drawn), and does loading the map on the same tile show the new clothes at once.
+
 ## Seasonal events (2026-12-29, patches 0361 and 0371, unbuilt)
 
-The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it; Easter, Halloween and a yearly Christmas followed as data and art, plus patch 0371 (hook 0348 v12: the PID of an evolved gift such as Froslass matches its gender). Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. To end Christmas, set its `.stays` to 0; do not turn the `xmas` default off (it switches every event).
+The Christmas event became a table-driven engine, and Valentine's (Feb 8 to 16, every year) is the first event added to it; Easter, Halloween and a yearly Christmas followed as data and art, plus patch 0371 (hook 0348 v12: the PID of an evolved gift such as Froslass matches its gender). Data: `platform/event_defs.h`. How it works, how to add one, the test card: [docs/EVENTS.md](docs/EVENTS.md). Check with `tools/event_check.sh`. Do not turn the `xmas` default off (it switches every event).
 
 ## Global Terminal (2026-12-29, patch and hook 0370, never run on a console)
 

@@ -13,7 +13,6 @@ enum { NAT_ADAMANT = 3, NAT_TIMID = 10, NAT_JOLLY = 13, NAT_MODEST = 15 };
 static const EvDef kEv[EV_COUNT] = {
   { /* EV_XMAS: Christmas in Johto 2026. key "xmas" and a fixed year keep the progress files of the first release (xmas_<hash>.bin) */
     .key = "xmas", .title = "CHRISTMAS", .year = 2026, .m0 = 12, .d0 = 24, .m1 = 1, .d1 = 1,
-    .stays = 1, /* the hunt, the tree and the outfits stay after the last day. 0 = the whole event ends on its last day */
     .gift = {
       { 225, 36, NAT_JOLLY, 0, 0, 1 /* Master Ball */, { 252, 8, 420 }, { 252, 8, 420, 332 } },      /* Delibird: Fake Out, Ice Punch, Ice Shard, Aerial Ace */
       { 234, 36, NAT_ADAMANT, 0, 0, 231 /* Lucky Egg */, { 224, 0, 0 }, { 224, 216, 89, 389 } },     /* Stantler: Megahorn, Return, Earthquake, Sucker Punch */
@@ -36,7 +35,7 @@ static const EvDef kEv[EV_COUNT] = {
     .things = "ORNAMENTS", .complete = "Your tree is", .outfit = { "Santa", "Elf", "Snowman" } },
   { /* EV_VALENTINE: Valentine's in Johto, every year. Fourteen hidden hearts, in the ten Johto towns and cities plus Routes 34 and 35,
      * the National Park and the Lake of Rage */
-    .key = "val", .title = "VALENTINE'S", .year = 0, .firstYear = 2027, .m0 = 2, .d0 = 8, .m1 = 2, .d1 = 16, .stays = 0,
+    .key = "val", .title = "VALENTINE'S", .year = 0, .firstYear = 2027, .m0 = 2, .d0 = 8, .m1 = 2, .d1 = 16,
     .gift = {
       { 370, 36, NAT_TIMID, 0, 0, 280 /* Destiny Knot */, { 453, 392, 0 }, { 453, 392, 58, 186 } },   /* Luvdisc: Aqua Jet, Aqua Ring, Ice Beam, Sweet Kiss */
       { 175, 36, NAT_MODEST, 1, 0, 107 /* Shiny Stone */, { 417, 0, 0 }, { 417, 273, 53, 247 } },       /* Togepi: Nasty Plot, Wish, Flamethrower, Shadow Ball */
@@ -58,7 +57,7 @@ static const EvDef kEv[EV_COUNT] = {
                 { 53, 1, 0, "PP Max", "Three quarters of them!\nYou got a PP Max." }, { 0, 0, 3, "Cupid outfit", 0 } },
     .things = "HEARTS", .complete = "Your wreath is", .outfit = { "Sweetheart", "Royal", "Cupid" } },
   { /* EV_EASTER: from the Sunday before Easter to Easter Monday, every year. Eighteen eggs in the west of Johto, none behind the Elite Four */
-    .key = "easter", .title = "EASTER", .year = 0, .firstYear = 2027, .easter = 1, .d0 = 7, .d1 = 1, .stays = 0,
+    .key = "easter", .title = "EASTER", .year = 0, .firstYear = 2027, .easter = 1, .d0 = 7, .d1 = 1,
     .gift = {
       { 427, 36, NAT_JOLLY, 0, 0, 251 /* Silk Scarf */, { 252, 227, 0 }, { 252, 227, 216, 86 } },     /* Buneary: Fake Out, Encore, Return, Thunder Wave */
       { 102, 36, NAT_MODEST, 0, 0, 239 /* Miracle Seed */, { 246, 0, 0 }, { 246, 79, 94, 412 } },     /* Exeggcute: AncientPower, Sleep Powder, Psychic, Energy Ball */
@@ -80,7 +79,7 @@ static const EvDef kEv[EV_COUNT] = {
                 { 231, 1, 0, "Lucky Egg", "Three quarters of them!\nYou got a Lucky Egg." }, { 0, 0, 3, "Flower outfit", 0 } },
     .things = "EGGS", .complete = "Your basket is", .outfit = { "Bonnet", "Garden", "Flower" } },
   { /* EV_HALLOWEEN: every year. Thirteen jack-o'-lanterns in Johto's darker corners, none behind the Elite Four */
-    .key = "hallow", .title = "HALLOWEEN", .year = 0, .firstYear = 2027, .m0 = 10, .d0 = 24, .m1 = 11, .d1 = 1, .stays = 0,
+    .key = "hallow", .title = "HALLOWEEN", .year = 0, .firstYear = 2027, .m0 = 10, .d0 = 24, .m1 = 11, .d1 = 1,
     .gift = {
       { 442, 36, NAT_MODEST, 0, 1, 111 /* Odd Keystone */, { 194, 220, 0 }, { 194, 220, 399, 347 } },  /* shiny Spiritomb: Destiny Bond, Pain Split, Dark Pulse, Calm Mind */
       { 94, 36, NAT_TIMID, 0, 1, 247 /* Spell Tag */, { 195, 261, 0 }, { 195, 261, 247, 85 } },        /* shiny Gengar: Perish Song, Will-O-Wisp, Shadow Ball, Thunderbolt */
@@ -102,7 +101,7 @@ static const EvDef kEv[EV_COUNT] = {
                 { 53, 1, 0, "PP Max", "Three quarters of them!\nYou got a PP Max." }, { 0, 0, 3, "Vampire outfit", 0 } },
     .things = "LANTERNS", .complete = "The old tree is", .outfit = { "Black cat", "Devil", "Vampire" } },
   { /* EV_NOEL: Christmas every year from 2027 on, with new gifts. Same art, places and outfits as the first one, its own progress */
-    .key = "noel", .title = "CHRISTMAS", .year = 0, .firstYear = 2027, .m0 = 12, .d0 = 24, .m1 = 1, .d1 = 1, .stays = 0,
+    .key = "noel", .title = "CHRISTMAS", .year = 0, .firstYear = 2027, .m0 = 12, .d0 = 24, .m1 = 1, .d1 = 1,
     .gift = {
       { 220, 36, NAT_ADAMANT, 1, 0, 246 /* NeverMeltIce */, { 246, 0, 0 }, { 246, 89, 420, 157 } },   /* Swinub: AncientPower, Earthquake, Ice Shard, Rock Slide */
       { 238, 36, NAT_TIMID, 0, 0, 268 /* Expert Belt */, { 252, 273, 0 }, { 252, 273, 58, 94 } },     /* Smoochum: Fake Out, Wish, Ice Beam, Psychic */
