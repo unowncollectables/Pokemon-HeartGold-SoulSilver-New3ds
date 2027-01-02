@@ -63,7 +63,7 @@ In game press **L+R+Y** (or hold the top-left of the touch screen 0.3 s). L/R or
 
 ## 8. Current status
 
-**Christmas off and the Goldenrod wardrobe (2027-01-02, patch 0372, unbuilt):** every event ends completely on its last day; earned outfits stay (`outfits_<hash>.bin`, never the save) and are changed at a wardrobe right of the Goldenrod Department Store door (hooks 0348 v13, 0349 v21, 0353 v2). See docs/EVENTS.md.
+**Christmas off and the Goldenrod wardrobe (2027-01-02, patch 0372, unbuilt):** every event ends completely on its last day; earned outfits stay (`outfits_<hash>.bin`, never the save) and are changed at a wardrobe right of the Goldenrod Department Store door (hooks 0348 v13, 0349 v21, 0353 v2), which opens its own page on the touch panel (`ss3ds_wardrobe_ui.h`; plain list when the panel is off). See docs/EVENTS.md.
 
 **Seasonal events (2026-12-29, patches 0361 and 0371, unbuilt):** Christmas, Valentine's, Easter, Halloween and the yearly Christmas are entries of one table, `platform/event_defs.h`; a new event is data and art, no hook. Outfits: `tools/xmas_art/make_event_outfits.py`; free art sources and which ones not to use are listed in the guide. Guide, rules and test card: [docs/EVENTS.md](docs/EVENTS.md). Run `tools/event_check.sh` after touching the table.
 

@@ -14,9 +14,9 @@ Short on purpose. The old running notes (920 lines of per-run test results, 2026
 ## Christmas off, outfits kept, Goldenrod wardrobe (2027-01-02, patch 0372, unbuilt)
 
 - Every seasonal event now ends completely on its last day (`.stays` is gone from the table). Christmas 2026: girl, hunt, page and outfit card are off from Jan 2. Do not turn the `xmas` default off: it switches every event and the outfits.
-- Earned outfits outlive their event (asked for by the owner): `outfits_<hash>.bin` beside the events' files, filled from them at every start. They are changed at a wardrobe right of the Goldenrod Department Store door, all year. How it works and the test card: [docs/EVENTS.md](docs/EVENTS.md).
+- Earned outfits outlive their event (asked for by the owner): `outfits_<hash>.bin` beside the events' files, filled from them at every start. They are changed at a wardrobe right of the Goldenrod Department Store door, all year, in a dressing room on the touch panel (`platform/ss3ds_wardrobe_ui.h`, state in `xmas_bridge.c`; the plain list menu is the fallback). How it works and the test card: [docs/EVENTS.md](docs/EVENTS.md).
 - Hooks 0348 v13 (place, menu, map reload with `CallTask_ScriptWarp`), 0349 v21 (an item earned in the hunt but never saved is handed over after the last day too), 0353 v2 (draws it).
-- Checked on a PC: `tools/event_check.sh`, and the hooks' C run against stand-in game functions. **Not compiled with the game's headers, never seen in the game.** Look at first: is 368,368 the right spot (`[XMAS] wardrobe stands at`), and does loading the map on the same tile show the new clothes at once.
+- Checked on a PC: `tools/event_check.sh`, and the hooks' C run against stand-in game functions. **Not compiled with the game's headers, never seen in the game.** Look at first: is 368,368 the right spot (`[XMAS] wardrobe stands at`), does the page open on the touch screen (`[XMAS] wardrobe screen open`; `plain list instead` = it was not drawn), and does loading the map on the same tile show the new clothes at once.
 
 ## Seasonal events (2026-12-29, patches 0361 and 0371, unbuilt)
 

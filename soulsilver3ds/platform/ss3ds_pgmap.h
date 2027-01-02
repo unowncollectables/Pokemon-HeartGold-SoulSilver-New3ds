@@ -940,8 +940,10 @@ static inline uint32_t pgFade(uint32_t c) {
   const int r = c & 255, g = c >> 8 & 255, bl = c >> 16 & 255, l = (r * 77 + g * 150 + bl * 29) >> 8;
   return SUI_RGB((((r * 3 + l) >> 2) * 3 + 92) >> 2, (((g * 3 + l) >> 2) * 3 + 112) >> 2, (((bl * 3 + l) >> 2) * 3 + 120) >> 2); }
 #include "ss3ds_xmas_ui.h"
+#include "ss3ds_wardrobe_ui.h"
 static void pgDraw(uint32_t *b, const SUiText &T, SPg &p, int X0, int Y0, int X1, int Y1, bool blink) {
   const int aw = X1 - X0, ah = Y1 - Y0; p.nIco = 0; p.xtX1 = p.zmX1 = p.zpX1 = p.wxX1 = p.achX1 = p.dotsX1 = 0; p.zoom = pgMapZoom(); gPgPress = &p;
+  if (gXwOn) { p.markOk = false; xwPage(b, T, X0, Y0, X1, Y1); return; } /* the wardrobe in Goldenrod, over whatever the panel showed */
   if (p.xtOpen && gXtOn) { p.markOk = false; xtPage(b, T, X0, Y0, X1, Y1); pgDots(b, p, X1, Y0); xtChip(b, p); return; }
   if (p.achOpen) { p.markOk = false; pgAchPanel(b, T, p, X0, Y0, X1, Y1); pgDots(b, p, X1, Y0); return; }
   if (p.ov) { p.markOk = false; pgOverview(b, T, p, X0, Y0, X1, Y1); pgDots(b, p, X1, Y0); return; }

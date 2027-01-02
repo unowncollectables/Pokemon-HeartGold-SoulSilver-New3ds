@@ -1,8 +1,8 @@
-From 3fa7c2f1bc03776a4bfd09db4145335c1822de25 Mon Sep 17 00:00:00 2001
+From 4eddcf1e702f7f45fa80434f47e4d44fa332bd53 Mon Sep 17 00:00:00 2001
 From: claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 14:16:47 +0000
-Subject: [PATCH] ss3ds: hooks 0348 v13, 0349 v21, 0353 v2: Goldenrod wardrobe,
- owed hunt items
+Subject: [PATCH] ss3ds: hooks 0348 v13, 0349 v21, 0353 v2: Goldenrod wardrobe
+ with its own screen, owed hunt items
 
 Seasonal events now end completely on their last day and earned outfits stay. They are
 changed at a wardrobe against the Department Store front, one tile right of the holiday
@@ -13,21 +13,21 @@ event's last day.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- scripts/ss3ds_hooks.d/0348_xmas.py      | 173 ++++++++++++++++++------
+ scripts/ss3ds_hooks.d/0348_xmas.py      | 206 +++++++++++++++++++-----
  scripts/ss3ds_hooks.d/0349_xmas_orn.py  |  10 +-
  scripts/ss3ds_hooks.d/0353_xmas_deco.py |  36 +++--
- 3 files changed, 161 insertions(+), 58 deletions(-)
+ 3 files changed, 194 insertions(+), 58 deletions(-)
 
 diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
-index 807416b..a9fb694 100755
+index 807416b..22cab1d 100755
 --- a/scripts/ss3ds_hooks.d/0348_xmas.py
 +++ b/scripts/ss3ds_hooks.d/0348_xmas.py
 @@ -15,6 +15,8 @@ What it does (all decisions, the journal and the sidecar live in the port: platf
    * order: room check (party/box slot + Bag room for the bonus Ball) -> P3DS_XmasBegin (journal on the SD card) -> Party_AddMon or the
      first free box slot -> Bag_AddItem(bonus Ball) -> P3DS_XmasGranted. The port marks it COMMITTED only after a later native save.
  Never writes anything else into the save.
-+  * the wardrobe against the store front, one tile right of her place: there every day, A on it changes into an earned outfit (the menu's lines and the
-+    clothes are the port's, xmas_bridge.c; hook 0353 draws it). It is no map object and changes no collision: it stands on a tile the map already blocks.
++  * the wardrobe against the store front, one tile right of her place: there every day, A on it opens the dressing room on the touch panel, or a plain
++    list when the panel is off (what both say and the clothes are the port's, xmas_bridge.c; hook 0353 draws the wardrobe). It is no map object and changes no collision: it stands on a tile the map already blocks.
  What the event is (dates, gifts, held items, bonus Ball, every text) is the port's table platform/event_defs.h; this file only plays it. docs/EVENTS.md."""
  import sys
  
@@ -59,11 +59,11 @@ index 807416b..a9fb694 100755
  } SS3DSXmasTalk;
  
 -enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEALB, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_END };
-+enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEALB, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_WARD_OPEN, XT_WARD_WAIT, XT_WARD_GONE, XT_END };
++enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEALB, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_WARD_TRY, XT_WARD_UI, XT_WARD_OPEN, XT_WARD_WAIT, XT_WARD_LOAD, XT_WARD_GONE, XT_END };
  
  static const WindowTemplate sXmasYesNoWin = { .bgId = 3, .left = 25, .top = 13, .width = 6, .height = 4, .palette = 13, .baseTile = 0x021F };
  static char sXmasPickBuf[96];
-@@ -338,6 +342,73 @@ static LocalMapObject *SS3DS_XmasNpc(FieldSystem *fs) {
+@@ -338,6 +342,78 @@ static LocalMapObject *SS3DS_XmasNpc(FieldSystem *fs) {
      return MapObjectManager_GetFirstActiveObjectByID(fs->mapObjectManager, SS3DS_XMAS_OBJ_ID);
  }
  
@@ -72,6 +72,11 @@ index 807416b..a9fb694 100755
 +extern int P3DS_WardrobeMenu(int open, const char **label);
 +extern int P3DS_WardrobePick(int i);
 +#define SS3DS_WARD_LINES 8 /* WARD_MAX in xmas_bridge.c */
++/* its own screen on the touch panel (platform/ss3ds_wardrobe_ui.h): the port runs and draws it, this side hands over the buttons of every frame and plays what
++   comes back. The plain list above is for when the panel cannot show it. */
++extern int P3DS_WardrobeUi(int open);
++extern int P3DS_WardrobeUiKeys(unsigned newKeys);
++enum { SS3DS_XW_WAIT, SS3DS_XW_IDLE, SS3DS_XW_CHANGED, SS3DS_XW_LEAVE, SS3DS_XW_LIST, SS3DS_XW_SND_MOVE = 0x10, SS3DS_XW_SND_ON = 0x20 }; /* XW_* in xmas_bridge.c */
 +/* Tiles of the store front (the door is the warp at 365,368), first the one beside the holiday girl's place at 367,370 and clear of the decoration at 367,368.
 +   It must be blocked by the map itself, with plain free ground in front of it to stand on. */
 +static const s16 kWardSpot[][2] = { { 368, 368 }, { 366, 368 }, { 362, 368 }, { 364, 368 }, { 369, 368 }, { 361, 368 } };
@@ -137,7 +142,7 @@ index 807416b..a9fb694 100755
  static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
      FieldSystem *fs = TaskManager_GetFieldSystem(tm);
      SS3DSXmasTalk *e = TaskManager_GetEnvironment(tm);
-@@ -364,37 +435,11 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+@@ -364,37 +440,11 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
          SS3DS_XmasSay(e, "Which gift would you like?\nThere is only one per save.", XT_MENU_OPEN);
          break;
      case XT_MENU_OPEN: {
@@ -179,10 +184,36 @@ index 807416b..a9fb694 100755
          e->state = XT_MENU_WAIT;
          break;
      }
-@@ -466,6 +511,40 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+@@ -466,6 +516,68 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
              SS3DS_XmasSay(e, "Make room in your party or Boxes,\nand in your Bag, then come back.", XT_END);
          }
          break;
++    case XT_WARD_TRY: { /* opened, not drawn yet: a few frames. The text on the top screen says where to look */
++        int r = P3DS_WardrobeUiKeys(0) & 15;
++        SS3DS_XmasPause(fs, e);
++        if (r == SS3DS_XW_WAIT) break;
++        if (r == SS3DS_XW_IDLE) {
++            SS3DS_XmasOpenWindow(fs, e, "Look at the touch screen!\nLeft and Right: more outfits");
++            e->choice = 0;
++            e->state = XT_WARD_UI;
++        } else {
++            SS3DS_XmasSay(e, "A wardrobe with your event outfits!\nWhich one would you like to wear?", XT_WARD_OPEN);
++        }
++        break;
++    }
++    case XT_WARD_UI:
++        if (e->choice == 0) {
++            int r = P3DS_WardrobeUiKeys(gSystem.newKeys);
++            if (r & SS3DS_XW_SND_MOVE) PlaySE(SEQ_SE_DP_SELECT);
++            if (r & SS3DS_XW_SND_ON) PlaySE(SEQ_SE_DP_KIRAKIRA);
++            if ((r & 15) != SS3DS_XW_IDLE) e->choice = r & 15;
++        }
++        if (e->choice != 0 && DialogBox_IsPrintFinished(e->printerId) == TRUE) { /* never under a text that is still being written */
++            ClearFrameAndWindow2(&e->window, 0);
++            e->next = e->choice == SS3DS_XW_CHANGED ? XT_WARD_LOAD : e->choice == SS3DS_XW_LIST ? XT_WARD_OPEN : XT_END;
++            e->state = XT_CLOSE;
++        }
++        break;
 +    case XT_WARD_OPEN: {
 +        const char *label[SS3DS_WARD_LINES];
 +        e->choice = P3DS_WardrobeMenu(FALSE, label); /* how many lines */
@@ -201,16 +232,18 @@ index 807416b..a9fb694 100755
 +            e->state = XT_WARD_OPEN;
 +        } else if (r == 3) {
 +            SS3DS_XmasSay(e, "You already have that one on!", XT_WARD_OPEN);
-+        } else if (r == 2) {
-+            /* the avatar's picture is read when a map loads: fade out, load this map again on the same tile, and turn round in the new clothes */
-+            int x = (int)PlayerAvatar_GetXCoord(fs->playerAvatar), z = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
-+            fs->textbox_open = FALSE;
-+            MapObjectManager_UnpauseAllMovement(fs->mapObjectManager);
-+            e->state = XT_WARD_GONE;
-+            CallTask_ScriptWarp(tm, MAP_GOLDENROD, -1, x, z, 1);
 +        } else {
-+            e->state = XT_END;
++            e->state = r == 2 ? XT_WARD_LOAD : XT_END;
 +        }
++        break;
++    }
++    case XT_WARD_LOAD: {
++        /* the avatar's picture is read when a map loads: fade out, load this map again on the same tile, and turn round in the new clothes */
++        int x = (int)PlayerAvatar_GetXCoord(fs->playerAvatar), z = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
++        fs->textbox_open = FALSE;
++        MapObjectManager_UnpauseAllMovement(fs->mapObjectManager);
++        e->state = XT_WARD_GONE;
++        CallTask_ScriptWarp(tm, MAP_GOLDENROD, -1, x, z, 1);
 +        break;
 +    }
 +    case XT_WARD_GONE: /* back on the map: every object is new, nothing of the talk is left to undo */
@@ -220,20 +253,20 @@ index 807416b..a9fb694 100755
      case XT_END:
          SS3DS_XmasPicHide(e);
          sXmasBusy = 0;
-@@ -483,7 +562,11 @@ static void SS3DS_XmasStartTalk(FieldSystem *fs, int kind) {
+@@ -483,7 +595,11 @@ static void SS3DS_XmasStartTalk(FieldSystem *fs, int kind) {
      MI_CpuClear8(e, sizeof(SS3DSXmasTalk));
      e->kind = kind;
      sXmasBusy = 1;
 -    if (kind == 3) {
 +    if (kind == 4) { /* the wardrobe */
 +        const char *label[SS3DS_WARD_LINES];
-+        if (P3DS_WardrobeMenu(TRUE, label) > 0) SS3DS_XmasSay(e, "A wardrobe with your event outfits!\nWhich one would you like to wear?", XT_WARD_OPEN);
++        if (P3DS_WardrobeMenu(TRUE, label) > 0 && P3DS_WardrobeUi(TRUE) > 0) e->state = XT_WARD_TRY;
 +        else SS3DS_XmasSay(e, "A wardrobe. Outfits you earn in\nseasonal events are kept here.", XT_END);
 +    } else if (kind == 3) {
          e->state = XT_PROGRESS;
      } else if (kind == 2) {
          e->choice = P3DS_XmasChoice();
-@@ -549,6 +632,10 @@ void SS3DS_XmasStep(FieldSystem *fs) {
+@@ -549,6 +665,10 @@ void SS3DS_XmasStep(FieldSystem *fs) {
          return;
      }
      if (sXmasBusy) return; /* never pull the NPC out from under an open dialog */
@@ -244,7 +277,7 @@ index 807416b..a9fb694 100755
      offer = P3DS_XmasOffer();
      if (offer == 0 && !P3DS_XmasEnrolled()) {
          LocalMapObject *npc = SS3DS_XmasNpc(fs);
-@@ -564,21 +651,25 @@ void SS3DS_XmasStep(FieldSystem *fs) {
+@@ -564,21 +684,25 @@ void SS3DS_XmasStep(FieldSystem *fs) {
      }
  }
  
@@ -276,7 +309,7 @@ index 807416b..a9fb694 100755
      if (px != (int)MapObject_GetXCoord(npc) || pz != (int)MapObject_GetZCoord(npc)) return FALSE;
      MapObject_SetFacingDirection(npc, dir == 0 ? 1 : dir == 1 ? 0 : dir == 2 ? 3 : 2);
      SS3DS_XmasStartTalk(fs, offer);
-@@ -587,7 +678,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+@@ -587,7 +711,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
  
  '''
  

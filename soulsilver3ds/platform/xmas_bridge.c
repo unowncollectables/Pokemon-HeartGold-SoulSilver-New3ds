@@ -346,6 +346,71 @@ int P3DS_WardrobePick(int i) {
   UK();
   return r;
 }
+/* ---- the wardrobe's own screen: the trainer in each outfit on the touch panel (ss3ds_wardrobe_ui.h) ----------------------------------------------
+ * The hook opens it and hands over the buttons of every game frame; the render thread copies the state, draws it and says so (the beat). When nobody draws
+ * it (panel off, another screen over it) Keys answers XW_LIST and the hook shows the plain list above instead. What is worn changes only here, in wear(). */
+enum { XW_WAIT, XW_IDLE, XW_CHANGED, XW_LEAVE, XW_LIST, XW_SND_MOVE = 0x10, XW_SND_ON = 0x20 }; /* = SS3DS_XW_* in hook 0348 */
+#define XW_FIRST 24 /* game frames until the page must have been drawn once */
+#define XW_LOST 90  /* ... and without a sign of it later on */
+static XwView xw;
+static volatile unsigned xwBeat, xwTap;
+static unsigned xwSeen;
+static int xwAge, xwShown, xwHold;
+typedef char xwFits[1 + 3 * EV_COUNT <= XW_MAX ? 1 : -1];
+/* open = 1: build the row of clothes and start at the ones worn. Returns how many there are; 0 = no outfit earned yet */
+int P3DS_WardrobeUi(int open) {
+  int i, k, n = 1;
+  LK();
+  memset(&xw, 0, sizeof xw);
+  if (open && closetOn) {
+    for (i = 0; i < EV_COUNT; i++) if (setOf(i) == i) for (k = 1; k <= 3; k++) if (C.have[i] >> k & 1) {
+      if (C.wornOut == (unsigned)k && C.wornSet == (unsigned)i) xw.worn = n;
+      xw.it[n].set = (unsigned char)i; xw.it[n++].out = (unsigned char)k;
+    }
+    if (n > 1) { xw.on = 1; xw.n = n; xw.cur = xw.worn; }
+    xwSeen = xwBeat; xwTap = 0; xwAge = xwShown = xwHold = 0;
+  }
+  i = xw.n;
+  UK();
+  return i;
+}
+/* game thread, once a frame while it is open: the buttons pressed in this frame. Low half = XW_WAIT (not drawn yet), XW_IDLE, XW_CHANGED (other clothes: load the
+ * map again), XW_LEAVE, XW_LIST (show the plain list); plus a sound to play. The last three close it. */
+int P3DS_WardrobeUiKeys(unsigned k) {
+  int r = XW_IDLE;
+  LK();
+  xw.tick++;
+  if (xwBeat != xwSeen) { xwSeen = xwBeat; xwAge = 0; xwShown = 1; } else xwAge++;
+  k |= xwTap; xwTap = 0;
+  if (xw.mood == 2 && --xwHold <= 0) xw.mood = 0;
+  if (!xw.on) r = XW_LEAVE;
+  else if (xw.mood == 1) { if (--xwHold <= 0) r = XW_CHANGED; } /* written already: it stays on whatever happens to the screen */
+  else if (xwAge > (xwShown ? XW_LOST : XW_FIRST)) r = XW_LIST;
+  else if (!xwShown) r = XW_WAIT;
+  else if (k & XW_KEY_B) r = XW_LEAVE;
+  else if (k & XW_KEY_A) {
+    if (xw.cur == xw.worn) { xw.mood = 2; xwHold = 20; r |= XW_SND_MOVE; }
+    else {
+      const int out = xw.it[xw.cur].out;
+      wear(out ? xw.it[xw.cur].set : (int)C.wornSet, out); xw.worn = xw.cur; xw.mood = 1; xwHold = 36; r |= XW_SND_ON; /* a twirl first, then the map */
+      PSPNativeMemLog("[XMAS] wardrobe: outfit %u of set %u on", C.wornOut, C.wornSet);
+    }
+  }
+  else if (k & (XW_KEY_LEFT | XW_KEY_UP)) { xw.cur = (xw.cur + xw.n - 1) % xw.n; r |= XW_SND_MOVE; }
+  else if (k & (XW_KEY_RIGHT | XW_KEY_DOWN)) { xw.cur = (xw.cur + 1) % xw.n; r |= XW_SND_MOVE; }
+  if ((r & 15) >= XW_CHANGED) xw.on = 0;
+  if ((r & 15) == XW_LIST) PSPNativeMemLog("[XMAS] wardrobe: its screen %s, plain list instead", xwShown ? "went away" : "was not drawn (touch panel off or busy)");
+  UK();
+  return r;
+}
+void P3DS_WardrobeUiBeat(void) { xwBeat++; }
+void P3DS_WardrobeUiTap(unsigned keys) { xwTap = keys; }
+int P3DS_WardrobeUiGet(XwView *v) { /* never waits: the lock is held while an outfit is written to the SD card */
+  static XwView last;
+  if (lkInit && LightLock_TryLock(&lk) == 0) { last = xw; UK(); }
+  *v = last;
+  return last.on;
+}
 /* ---- swap the avatar's texels + palette in place after the game read the mmodel member (hook 0352) ----------------------------
    Table-driven, one table per event (made by tools/xmas_art/make_outfits.py and make_event_outfits.py). A state with no entry, or an outfit not drawn for it, stays stock.
    Same file size and TEX0 layout, so nothing else changes. */
@@ -366,28 +431,66 @@ static int setOf(int ev) {
 }
 static unsigned u16le(const unsigned char *p) { return p[0] | (p[1] << 8); }
 static unsigned u32le(const unsigned char *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((unsigned)p[3] << 24); }
+/* the TEX0 block of one avatar mmodel: 32x32 pictures of 16 colours (two pixels a byte, the left one in the low half), named "....1", "....2" ... */
+typedef struct { unsigned char *t, *pal, *dict; const char *names; unsigned tdo, dsz; int cnt; } XoTex;
+static int texOpen(XoTex *x, unsigned char *buf, unsigned size) {
+  unsigned texoff, palinfo, p; int i;
+  x->t = 0;
+  for (i = 0; i + 4 < (int)size; i++) if (buf[i] == 'T' && buf[i + 1] == 'E' && buf[i + 2] == 'X' && buf[i + 3] == '0') { x->t = buf + i; break; }
+  if (!x->t) return 0;
+  texoff = u16le(x->t + 0x0E); x->tdo = u32le(x->t + 0x14); palinfo = u16le(x->t + 0x34);
+  p = palinfo + 4 + 8 + 4 * x->t[palinfo + 1]; p += 4; x->pal = x->t + u32le(x->t + 0x38) + u16le(x->t + p) * 8;
+  x->cnt = x->t[texoff + 1]; p = texoff + 4 + 8 + 4 * x->cnt; x->dsz = u16le(x->t + p); p += 4;
+  x->dict = x->t + p; x->names = (const char *)x->dict + x->cnt * x->dsz;
+  return 1;
+}
+static int texFrame(const XoTex *x, int n, unsigned char **px) { /* entry n: its picture number (0 = not one) and its pixels */
+  const char *nm = x->names + n * 16; int fno = 0, k;
+  for (k = 0; k < 16 && nm[k]; k++) if (nm[k] == '.') { for (k++; k < 16 && nm[k] >= '0' && nm[k] <= '9'; k++) fno = fno * 10 + nm[k] - '0'; break; }
+  *px = x->t + x->tdo + u16le(x->dict + n * x->dsz) * 8;
+  return fno;
+}
+/* the player's own clothes for the wardrobe screen: the walk (pictures 1..16) as the game read it from the ROM, before any swap. In RAM only. */
+static struct { unsigned mid, got; unsigned short pal[16]; unsigned char px[16][512]; } own;
+static void ownKeep(unsigned mid, const XoTex *x) {
+  int i, n, f; unsigned char *px;
+  if (own.mid == mid && own.got == 0xFFFF) return;
+  own.mid = mid; own.got = 0;
+  for (i = 0; i < 16; i++) own.pal[i] = (unsigned short)u16le(x->pal + 2 * i);
+  for (n = 0; n < x->cnt; n++) if ((f = texFrame(x, n, &px)) >= 1 && f <= 16) { memcpy(own.px[f - 1], px, 512); own.got |= 1u << (f - 1); }
+}
+int P3DS_WardrobeSprite(int set, int out, int girl, int frame, unsigned short *px) {
+  const unsigned mid = girl ? 70 : 69; int e, i, f;
+  if (frame < 1 || frame > 16 || set < 0 || set >= EV_COUNT) return 0;
+  if (!out) {
+    if (own.mid != mid || !(own.got >> (frame - 1) & 1)) return 0;
+    for (i = 0; i < 1024; i++) { const int v = own.px[frame - 1][i >> 1] >> (i & 1 ? 4 : 0) & 15; px[i] = v ? (unsigned short)(own.pal[v] | 0x8000) : 0; }
+    return 1;
+  }
+  for (e = 0; e < kEvOutfits[set].n; e++) if (kEvOutfits[set].t[e].mid == mid && kEvOutfits[set].t[e].outfit == out) {
+    const uint8_t *r = kEvOutfits[set].t[e].pix; const uint16_t *pal = kEvOutfits[set].t[e].pal;
+    if (frame > kEvOutfits[set].t[e].nfr) return 0;
+    for (f = 1; f < frame; f++) for (i = 0; i < 1024; r += 2) i += r[0];
+    for (i = 0; i < 1024; r += 2) { int len = r[0]; const unsigned v = r[1]; for (; len > 0 && i < 1024; len--) px[i++] = v && v < 16 ? (unsigned short)(pal[v] | 0x8000) : 0; }
+    return 1;
+  }
+  return 0;
+}
 void P3DS_XmasOutfitApply(unsigned mid, unsigned char *buf, unsigned size) {
-  unsigned char *t = 0, *dict, *names, *ent; unsigned texoff, tdo, palinfo, pdo, cnt, p, dsz; int worn, e, n, i, ev, ne; const XoEntry *tab;
+  XoTex x; int worn, e, n, i, ev, ne; const XoEntry *tab;
   if (mid != 69 && mid != 70 && (mid < 71 || mid > 90) && mid != 207 && mid != 208) return;
+  if ((mid == 69 || mid == 70) && texOpen(&x, buf, size)) ownKeep(mid, &x);
   LK(); worn = closetOn && P3DS_XmasCfg() ? (int)C.wornOut : 0; ev = (int)C.wornSet; UK(); if (worn < 1 || worn > 3) return;
   tab = kEvOutfits[ev].t; ne = kEvOutfits[ev].n;
   for (e = 0; e < ne; e++) if (tab[e].mid == mid && tab[e].outfit == worn) break;
-  if (e == ne) return;
-  for (i = 0; i + 4 < (int)size; i++) if (buf[i] == 'T' && buf[i + 1] == 'E' && buf[i + 2] == 'X' && buf[i + 3] == '0') { t = buf + i; break; }
-  if (!t) return;
-  texoff = u16le(t + 0x0E); tdo = u32le(t + 0x14); palinfo = u16le(t + 0x34); pdo = u32le(t + 0x38);
-  cnt = t[palinfo + 1]; p = palinfo + 4 + 8 + 4 * cnt; dsz = u16le(t + p); p += 4;
-  { unsigned po = u16le(t + p) * 8; for (i = 0; i < 16; i++) { t[pdo + po + 2 * i] = tab[e].pal[i] & 255; t[pdo + po + 2 * i + 1] = tab[e].pal[i] >> 8; } }
+  if (e == ne || !texOpen(&x, buf, size)) return;
+  for (i = 0; i < 16; i++) { x.pal[2 * i] = tab[e].pal[i] & 255; x.pal[2 * i + 1] = tab[e].pal[i] >> 8; }
   { const uint8_t *fr[256]; const uint8_t *r = tab[e].pix; int nf = tab[e].nfr;
     for (int f = 1; f <= nf && f < 256; f++) { fr[f] = r; int px = 0; while (px < 1024) { px += r[0]; r += 2; } }
-    cnt = t[texoff + 1]; p = texoff + 4 + 8 + 4 * cnt; dsz = u16le(t + p); p += 4;
-    dict = t + p; names = dict + cnt * dsz;
-    for (n = 0; n < (int)cnt; n++) {
-      const char *nm = (const char *)names + n * 16; int fno = 0, k;
-      for (k = 0; nm[k] && k < 16; k++) if (nm[k] == '.') { for (k++; nm[k] >= '0' && nm[k] <= '9'; k++) fno = fno * 10 + nm[k] - '0'; break; }
+    for (n = 0; n < x.cnt; n++) {
+      unsigned char *tex; const int fno = texFrame(&x, n, &tex);
       if (fno < 1 || fno > nf) continue;
-      ent = dict + n * dsz;
-      { unsigned char *tex = t + tdo + u16le(ent) * 8; const uint8_t *q = fr[fno]; int px = 0;
+      { const uint8_t *q = fr[fno]; int px = 0;
         while (px < 1024) { int len = q[0], v = q[1]; q += 2;
           for (; len > 0; len--, px++) if (v != kXoKeep) { unsigned char *b = tex + (px >> 5) * 16 + ((px & 31) >> 1); if (px & 1) *b = (*b & 0x0F) | (v << 4); else *b = (*b & 0xF0) | v; } } } } }
   PSPNativeMemLog("[XMAS] %s outfit %d applied to mmodel %u", Ev_Get(ev)->key, worn, mid);
