@@ -79,13 +79,13 @@ void P3DS_LogPin(int slot, const char *line) {
 /* 2026-12-27 (run 1178: only the last battle's lines were left after the log rolled over, and no LIVE battle at all): one summary
    line for each of the last NHIST battles (battlearea.c P3DS_BaBattleEnd), kept and written again the same way, oldest first */
 #define NHIST 6
-static char hist[NHIST][320]; static unsigned histN;
+static char hist[NHIST][400]; static unsigned histN;   /* 400: the battle line grew a trees part (2027-01-02) */
 void P3DS_LogPinBattle(const char *line) {
     if (!line) return;
     ensureInit(); LightLock_Lock(&lk); char *d = hist[histN++ % NHIST]; strncpy(d, line, sizeof hist[0] - 1); d[sizeof hist[0] - 1] = 0; LightLock_Unlock(&lk);
 }
 static void writePins(FILE *f, int lock) {
-    static char cp[NPIN][320], ch[NHIST][320]; unsigned hn;
+    static char cp[NPIN][320], ch[NHIST][400]; unsigned hn;
     if (lock) LightLock_Lock(&lk);
     memcpy(cp, pins, sizeof cp); memcpy(ch, hist, sizeof ch); hn = histN;
     if (lock) LightLock_Unlock(&lk);
@@ -264,6 +264,7 @@ static const CfgEnt cfgTab[] = {
     { "battle_boxes", 0, 0 }, /* Battle layout: 0 DS, 1 NATIVE (render3ds.cpp row 108) */
     { "global_terminal", 0, 0 }, /* Goldenrod Global Terminal counters (ss3ds_gds.c, hook 0370) */
     { "last_ball", 1, 0 }, { "exp_share_all", 0, 0 }, { "catch_swap", 0, 0 }, /* hooks 0363, 0362, 0364 */
+    { "battle_trees", 1, 0 }, /* Stand up trees: 1 ON, 0 OFF (g3soft.cpp / treestand.c on the Battle area camera frames, render3ds.cpp row 33) */
     { "battle_area", 0, 0 }, /* Battle area: 0 OFF, 1 CAMERA, 2 old ART (read as CAMERA), 3 LIVE (battlearea.c, gpucomp.c, render3ds.cpp row 170, hook 0340) */
     /* read by this build but missing from this list until the Dec 17 sweep (run 1092 log tagged some UNLISTED) */
     { "ach_toasts", 1, 0 }, { "audio_ceiling", 14000, 0 }, { "fps_leanflush", 0, 0 }, { "g3_batchcull", 1, 0 }, { "g3_guardclip", 0, 0 }, { "gc_direct", 1, 0 },

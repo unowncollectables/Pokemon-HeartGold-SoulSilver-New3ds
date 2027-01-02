@@ -610,7 +610,15 @@ battle_camera=1    L+R+Y > DEBUG > Battle camera (2026-12-19). How CAMERA
   With the place picture shown (CAMERA or LIVE) the grass platforms are
   hidden and the Pokemon stand on the place with a light soft shadow (Look A,
   2026-12-24, hooks 0344, 0345 and 0347); the camera tips down when the ground
-  under the foe would be a wall.
+  under the foe would be a wall. The platforms that slide in during the
+  battle intro are hidden too (hook 0373, 2027-01-02).
+battle_trees=1     L+R+Y > DEBUG > Stand up trees (2027-01-02). 1 ON (default),
+  0 OFF. With Battle area CAMERA or LIVE: the map draws trees and bushes as
+  flat pictures leaning back for the overworld camera; ON stands each one up
+  on its bottom edge and turns it to face the battle camera (own texture and
+  size). OFF still counts them in the log. From the next battle.
+  Log: [BATTLEBG] camera: trees ... and ", trees N found, N stood up" in each
+  [BATTLEBG] battle line. Reuses the dead FOLLOWER_AREA_TALK row (33).
 battle_boxes=0     L+R+Y > DEBUG > Battle layout (2026-12-24). 0 DS (default),
   1 NATIVE: with Native wide ALL, the battle laid out for the 400x240 screen.
   The battle sits 24 rows lower, so the message box is on the bottom edge

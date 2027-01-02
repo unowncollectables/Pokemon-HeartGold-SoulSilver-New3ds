@@ -31,6 +31,7 @@ void P3DS_BaBattleEnd(void);
 void PSPNativeMemLog(const char *f, ...) { va_list a; va_start(a, f); vfprintf(stderr, f, a); va_end(a); fputc('\n', stderr); }
 static char lastPin[8][400]; void P3DS_LogPin(int s, const char *l) { if (s >= 0 && s < 8) snprintf(lastPin[s], sizeof lastPin[0], "%s", l); }
 int P3DS_BattleLiveCfg(void){return 0;} void G3G_LiveRecord(int o){(void)o;} int G3G_LiveLatch(float a,float b,float*s,char*w,int n){(void)a;(void)b;(void)s;w[0]=0;(void)n;return 0;} void G3G_LiveFree(void){} int G3G_LiveKept(void){return 0;} void *G3G_LiveRender(void*b,const float*p){(void)b;(void)p;return 0;}
+static int tTreeMode[3]; void G3S_TreeStandFrame(int m){ if (m >= 0 && m <= 2) tTreeMode[m]++; } void G3S_TreeStandStats(unsigned *o, int r){ (void)r; if (o) { for (int i = 0; i < 7; i++) o[i] = 0; } } int P3DS_BattleTreesCfg(void){ return 1; }
 unsigned G3G_LiveEdge[4]; static char lastHist[400]; void P3DS_LogPinBattle(const char *l) { snprintf(lastHist, sizeof lastHist, "%s", l); }
 int P3DS_GcCapDx, P3DS_GcRowSd = -1, P3DS_GcRowOn[4]; int P3DS_BattleRowExtra(int y, int sd){(void)y;(void)sd;return 0;}
 int P3DS_BattleAreaCfg(void) { return 1; }

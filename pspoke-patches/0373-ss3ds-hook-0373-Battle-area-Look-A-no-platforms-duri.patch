@@ -1,0 +1,95 @@
+From 170d0a646ae56be723b05275a58c2fa53faa968b Mon Sep 17 00:00:00 2001
+From: unowncollectables <unowncollectables@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 15:32:22 +0000
+Subject: [PATCH] ss3ds: hook 0373 Battle area Look A: no platforms during the
+ battle intro
+
+Settings > DEBUG "Battle area" CAMERA and LIVE, Look A. Nathan's photo of run 1178 at "A wild IGGLYBUFF appeared!" showed the
+game's tan platforms on the place picture; later in the same battle they were gone. During the intro the platforms are two
+sliding sprites (BattleSystem unk17C), not BG3 tiles: BattleSystem_SetBackground copies them into BG3 after the intro and the
+game then hides the sprites. gpucomp.c's Look A skips only BG3's platform pixels, so it missed them. Battle_Run,
+BSTATE_BATTLE_MAIN: every battle frame, while SS3DS_IntroPlatformsOff() (battlearea.c) says the place picture is shown, the two
+sprites get ManagedSprite_SetDrawFlag(.., FALSE), the call the game itself makes after the intro. Works with or without 0300.
+Never writes the save. Optional hook, logs when skipped. Not compiled or run on device.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0373_introplat.py | 47 +++++++++++++++++++++++++
+ scripts/ss3ds_hooks.d/0373_introplat.sh | 11 ++++++
+ 2 files changed, 58 insertions(+)
+ create mode 100755 scripts/ss3ds_hooks.d/0373_introplat.py
+ create mode 100644 scripts/ss3ds_hooks.d/0373_introplat.sh
+
+diff --git a/scripts/ss3ds_hooks.d/0373_introplat.py b/scripts/ss3ds_hooks.d/0373_introplat.py
+new file mode 100755
+index 0000000..01754c7
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0373_introplat.py
+@@ -0,0 +1,47 @@
++#!/usr/bin/env python3
++"""ss3ds 0373: Battle area Look A: no platforms during the battle intro (port side in soulsilver3ds/platform/battlearea.c
++SS3DS_IntroPlatformsOff).
++
++Nathan's photo of run 1178, Jan 2 2027, at "A wild IGGLYBUFF appeared!": the place picture was behind the battle, but the two tan
++platforms were still there; at "What will RAGECANDY do?" they were gone. During the intro the platforms are not the background:
++they are two sprites that slide in (BattleSystem unk17C[0..1], made by ov12_02265FD4). BattleIOCmd_UpdateBg ->
++BattleSystem_SetBackground copies their pixels into BG3's tiles after the intro and the game then hides the sprites
++(battle_command.c, ov12_02265FC4(.., 0)). gpucomp.c's Look A only skips BG3's platform pixels, so it missed the sprites.
++Battle_Run, BSTATE_BATTLE_MAIN: every battle frame, while SS3DS_IntroPlatformsOff() says the place picture is shown, the two
++platform sprites get the game's own ManagedSprite_SetDrawFlag(.., FALSE), the same call the game makes after the intro. Nothing
++else changes; the pixels the game copies into BG3 are still skipped by gpucomp.c. Read-only of game state apart from that draw
++flag; never touches the save. Idempotent ('SS3DS 0373'). Works with or without 0300 (same case, inserted before it).
++"""
++import sys
++
++P = 'src/battle/battle_022378C0.c'
++OLD = '    case BSTATE_BATTLE_MAIN:\n'
++NEW = ('    case BSTATE_BATTLE_MAIN:\n'
++       '        { /* SS3DS 0373 Battle area Look A: hide the intro\'s sliding platform sprites while the place picture is shown */\n'
++       '            extern int SS3DS_IntroPlatformsOff(void);\n'
++       '            BattleSystem *ss3dsPb = OverlayManager_GetData(man);\n'
++       '            if (ss3dsPb != NULL && SS3DS_IntroPlatformsOff()) {\n'
++       '                int ss3dsK;\n'
++       '                for (ss3dsK = 0; ss3dsK < 2; ss3dsK++) {\n'
++       '                    UnkBattleSystemSub17C *ss3dsPlat = ov12_0223A8F4(ss3dsPb, ss3dsK);\n'
++       '                    if (ss3dsPlat != NULL && ss3dsPlat->unk0 != NULL) {\n'
++       '                        ManagedSprite_SetDrawFlag(ss3dsPlat->unk0, FALSE);\n'
++       '                    }\n'
++       '                }\n'
++       '            }\n'
++       '        }\n')
++
++
++def main():
++    s = open(P).read()
++    if 'SS3DS 0373' in s:
++        print('0373_introplat: battle_022378C0.c already hooked')
++        return
++    if s.count(OLD) != 1:
++        sys.exit('0373_introplat: BSTATE_BATTLE_MAIN found %d times in %s (skipped)' % (s.count(OLD), P))
++    s = s.replace(OLD, NEW, 1)
++    open(P, 'w').write(s)
++    print('0373_introplat: battle_022378C0.c hooked (the intro platforms hidden on the Battle area picture)')
++
++
++main()
+diff --git a/scripts/ss3ds_hooks.d/0373_introplat.sh b/scripts/ss3ds_hooks.d/0373_introplat.sh
+new file mode 100644
+index 0000000..245622b
+--- /dev/null
++++ b/scripts/ss3ds_hooks.d/0373_introplat.sh
+@@ -0,0 +1,11 @@
++# ss3ds 0373: Battle area Look A: the platforms that slide in during the battle intro are hidden while the place picture is shown
++# (L+R+Y > DEBUG > Battle area). Not fatal: without it the intro shows the game's platforms until they turn into the background.
++cp "$C/src/battle/battle_022378C0.c" "$C/src/battle/battle_022378C0.c.pre0373" 2>/dev/null
++if ! (cd "$C" && python3 "$ROOT/scripts/ss3ds_hooks.d/0373_introplat.py" && bash rebuild_game_object.sh src/battle/battle_022378C0.c battle__battle_022378C0.o 12); then
++  if [ -f "$C/src/battle/battle_022378C0.c.pre0373" ]; then
++    cp "$C/src/battle/battle_022378C0.c.pre0373" "$C/src/battle/battle_022378C0.c"
++    (cd "$C" && bash rebuild_game_object.sh src/battle/battle_022378C0.c battle__battle_022378C0.o 12) >/dev/null 2>&1 || true
++  fi
++  log "ss3ds 0373 intro platforms: skipped (see message above); the battle intro keeps the game's platforms"
++fi
++rm -f "$C/src/battle/battle_022378C0.c.pre0373"
+-- 
+2.43.0
+

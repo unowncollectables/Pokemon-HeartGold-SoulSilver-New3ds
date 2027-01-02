@@ -8,6 +8,8 @@
 #include <cmath>
 extern "C" unsigned long long svcGetSystemTick(void);
 #include "crumbs.h"
+#include "treestand.h"
+#include <cstddef>
 #include <nitro.h>
 #include <simulator/g3_draw.h>
 #include <simulator/g3_handler.h>
@@ -1228,7 +1230,29 @@ static void gtFrameStats(){
  gtJobs=0;gtBusyTicks=gtWaitTicks=0;memset(gtDrains,0,sizeof gtDrains);}
 extern "C" int P3DS_G3ThreadCfg(void){if(gtCfgWant<0){gtCfgWant=P3DS_CfgInt("g3_thread",0);if(gtCfgWant<0||gtCfgWant>2)gtCfgWant=0;PSPNativeMemLog("[G3THR] g3_thread=%d (raw 3D transform on a worker thread on core 2; OFF = on the game thread)",gtCfgWant);}return gtCfgWant;}
 extern "C" void P3DS_SetG3Thread(int v){gtCfgWant=v<0?0:v>2?2:v;gtAbN=0;PSPNativeMemLog("[G3THR] g3_thread=%d from settings (applies at the next 3D frame)",gtCfgWant);}
+/* Stand up trees (treestand.c; L+R+Y > DEBUG > Stand up trees, key battle_trees). battlearea.c turns this on for the battle camera's
+   frames only (hook 0340: the map and its props, nothing else): 1 = count the leaning see-through panels, 2 = also stand them up facing
+   the camera. Each raw batch is handed over before the transform; a changed copy is drawn in its place (a cached display list is never
+   written). Counts: this frame, and the busiest frame since the last reset (battlearea.c logs them per picture and per battle). */
+static int tsMode;static TsCount tsF,tsBest;static unsigned tsFrames;static GuVertex*tsBuf;static unsigned tsCap;
+static const GuVertex*tsApply(const GuVertex*v,unsigned n){
+ const auto&p=s_texImageParam;const unsigned f=p.textureFormat;
+ const int see=f==1||f==6||((f==2||f==3||f==4)&&p.color0); /* A3I5, A5I3, or a palette texture whose colour 0 is see-through */
+ if(tsMode>=2&&n>tsCap){free(tsBuf);tsBuf=(GuVertex*)malloc(n*sizeof(GuVertex));tsCap=tsBuf?n:0;}
+ const int apply=tsMode>=2&&tsBuf&&n<=tsCap;
+ const unsigned k=TS_StandUp(rawM,v,tsBuf,sizeof(GuVertex),(unsigned)offsetof(GuVertex,x),n,see,apply,&tsF);
+ return apply&&k?tsBuf:v;}
+extern "C" void G3S_TreeStandFrame(int mode){ /* battlearea.c, game thread: mode 1/2 at a camera frame's start, 0 at its end */
+ G3SIM_FlushArray(); /* what was queued before belongs to the frame before; at the end: this frame's last batch */
+ if(mode){tsMode=mode;memset(&tsF,0,sizeof tsF);return;}
+ if(!tsMode)return;
+ tsMode=0;tsFrames++;if(tsF.found>=tsBest.found)tsBest=tsF;
+ free(tsBuf);tsBuf=nullptr;tsCap=0;}
+extern "C" void G3S_TreeStandStats(unsigned*o,int reset){ /* o[7]: found, stood, split, joined, opaque, capped, frames (the busiest frame) */
+ if(o){o[0]=tsBest.found;o[1]=tsBest.stood;o[2]=tsBest.split;o[3]=tsBest.joined;o[4]=tsBest.opaque;o[5]=tsBest.capped;o[6]=tsFrames;}
+ if(reset){memset(&tsBest,0,sizeof tsBest);tsFrames=0;}}
 static void Draw(const GuVertex*v,unsigned n,bool deferOk){
+ if(tsMode&&rawMode&&n>=3)v=tsApply(v,n);
  /* 2026-10-26 [LUGIA] scrfix: with W-buffer depth = GPU Z (depth code 3) the raw triangles get hyperbolic depth A-B/w
     (wDepthZ), but the title's skinned polygons (the 1632 'scr' verts, G3SIM non-raw path) still carried the DS W depth
     (z linear in w, g3_handler.cpp). Two depth scales in one Z-buffer: skinned and rigid parts of Lugia sorted wrongly
