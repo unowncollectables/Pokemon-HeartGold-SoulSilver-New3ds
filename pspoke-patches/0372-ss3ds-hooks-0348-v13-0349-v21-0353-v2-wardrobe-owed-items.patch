@@ -1,0 +1,424 @@
+From 3fa7c2f1bc03776a4bfd09db4145335c1822de25 Mon Sep 17 00:00:00 2001
+From: claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 14:16:47 +0000
+Subject: [PATCH] ss3ds: hooks 0348 v13, 0349 v21, 0353 v2: Goldenrod wardrobe,
+ owed hunt items
+
+Seasonal events now end completely on their last day and earned outfits stay. They are
+changed at a wardrobe against the Department Store front, one tile right of the holiday
+girl's place, on any day of the year: 0348 finds the spot, plays the menu and loads the
+map again so the new clothes show; 0353 draws it. Nothing is saved and no collision
+changes. 0349 hands over an item earned in the hunt but never saved also after the
+event's last day.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ scripts/ss3ds_hooks.d/0348_xmas.py      | 173 ++++++++++++++++++------
+ scripts/ss3ds_hooks.d/0349_xmas_orn.py  |  10 +-
+ scripts/ss3ds_hooks.d/0353_xmas_deco.py |  36 +++--
+ 3 files changed, 161 insertions(+), 58 deletions(-)
+
+diff --git a/scripts/ss3ds_hooks.d/0348_xmas.py b/scripts/ss3ds_hooks.d/0348_xmas.py
+index 807416b..a9fb694 100755
+--- a/scripts/ss3ds_hooks.d/0348_xmas.py
++++ b/scripts/ss3ds_hooks.d/0348_xmas.py
+@@ -15,6 +15,8 @@ What it does (all decisions, the journal and the sidecar live in the port: platf
+   * order: room check (party/box slot + Bag room for the bonus Ball) -> P3DS_XmasBegin (journal on the SD card) -> Party_AddMon or the
+     first free box slot -> Bag_AddItem(bonus Ball) -> P3DS_XmasGranted. The port marks it COMMITTED only after a later native save.
+ Never writes anything else into the save.
++  * the wardrobe against the store front, one tile right of her place: there every day, A on it changes into an earned outfit (the menu's lines and the
++    clothes are the port's, xmas_bridge.c; hook 0353 draws it). It is no map object and changes no collision: it stands on a tile the map already blocks.
+ What the event is (dates, gifts, held items, bonus Ball, every text) is the port's table platform/event_defs.h; this file only plays it. docs/EVENTS.md."""
+ import sys
+ 
+@@ -29,10 +31,10 @@ import re
+ HOOKED = 'SS3DS 0348' in s  # the two one-line edits are in; only the block may need replacing
+ # an ornament block (hook 0349) that sits before this block would use its statics before they exist: drop it, 0349 puts it back after the END marker
+ oi, bi = s.find('/* SS3DS-XMAS-ORN-BEGIN'), s.find('/* SS3DS-XMAS-BEGIN')
+-if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v12 ' not in s):
++if oi >= 0 and (bi < 0 or oi < bi or 'SS3DS-XMAS-BEGIN v13 ' not in s):
+     s = re.sub(r'/\* SS3DS-XMAS-ORN-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-ORN-END \*/\n', '', s, flags=re.S)
+     open(p, 'w').write(s)
+-if 'SS3DS-XMAS-BEGIN v12 ' in s:
++if 'SS3DS-XMAS-BEGIN v13 ' in s:
+     sys.exit(0)
+ s = re.sub(r'/\* SS3DS-XMAS-BEGIN .*?\*/\n.*?/\* SS3DS-XMAS-END \*/\n', '', s, flags=re.S)
+ if 'SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC' in s and 'SS3DS-XMAS-BEGIN' not in s:
+@@ -55,7 +57,9 @@ HELPER = r'''/* SS3DS 0348 Christmas in Johto 2026: Goldenrod gift NPC, the thre
+ #include "constants/movements.h"
+ #include "update_dex_received.h"
+ #include "map_header.h"
++#include "map_events.h"
+ #include "map_events_internal.h"
++#include "field_warp_tasks.h"
+ #include "map_object.h"
+ #include "unk_02054648.h"
+ #include "unk_02005D10.h"
+@@ -239,7 +243,7 @@ typedef struct SS3DSXmasTalk {
+     struct ListMenu2D *menu;
+ } SS3DSXmasTalk;
+ 
+-enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEALB, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_END };
++enum { XT_OPEN, XT_WAIT_A, XT_CLOSE, XT_CHOOSE_OPEN, XT_MENU_OPEN, XT_MENU_WAIT, XT_REVEAL, XT_REVEALB, XT_REVEAL2, XT_CONFIRM_OPEN, XT_CONFIRM_WAIT, XT_GRANT, XT_PROGRESS, XT_WARD_OPEN, XT_WARD_WAIT, XT_WARD_GONE, XT_END };
+ 
+ static const WindowTemplate sXmasYesNoWin = { .bgId = 3, .left = 25, .top = 13, .width = 6, .height = 4, .palette = 13, .baseTile = 0x021F };
+ static char sXmasPickBuf[96];
+@@ -338,6 +342,73 @@ static LocalMapObject *SS3DS_XmasNpc(FieldSystem *fs) {
+     return MapObjectManager_GetFirstActiveObjectByID(fs->mapObjectManager, SS3DS_XMAS_OBJ_ID);
+ }
+ 
++/* the wardrobe: port side in xmas_bridge.c */
++extern int P3DS_WardrobeOn(void);
++extern int P3DS_WardrobeMenu(int open, const char **label);
++extern int P3DS_WardrobePick(int i);
++#define SS3DS_WARD_LINES 8 /* WARD_MAX in xmas_bridge.c */
++/* Tiles of the store front (the door is the warp at 365,368), first the one beside the holiday girl's place at 367,370 and clear of the decoration at 367,368.
++   It must be blocked by the map itself, with plain free ground in front of it to stand on. */
++static const s16 kWardSpot[][2] = { { 368, 368 }, { 366, 368 }, { 362, 368 }, { 364, 368 }, { 369, 368 }, { 361, 368 } };
++static int sWardSpot = -1; /* found once, then kept: the map does not change */
++
++static void SS3DS_WardrobeFind(FieldSystem *fs) {
++    u32 i;
++    int dx = (int)PlayerAvatar_GetXCoord(fs->playerAvatar) - 365, dz = (int)PlayerAvatar_GetZCoord(fs->playerAvatar) - 368;
++    if (dx < -16 || dx > 16 || dz < -16 || dz > 16) return; /* the ground there may not be loaded: it would read as open */
++    for (i = 0; i < sizeof(kWardSpot) / sizeof(kWardSpot[0]); i++) {
++        int x = kWardSpot[i][0], z = kWardSpot[i][1];
++        if (!sub_020548C0(fs, x, z) || sub_020548C0(fs, x, z + 1) || GetMetatileBehavior(fs, x, z + 1) != 0) continue;
++        if (Field_GetWarpEventAtXYPos(fs, x, z) >= 0 || Field_GetWarpEventAtXYPos(fs, x, z + 1) >= 0) continue;
++        sWardSpot = (int)i;
++        PSPNativeMemLog("[XMAS] wardrobe stands at %d,%d (spot %d)", x, z, (int)i);
++        return;
++    }
++    { static int said; if (!said) { said = 1; PSPNativeMemLog("[XMAS] wardrobe: no spot at the store front"); } }
++}
++
++/* hook 0353 draws it there; 0 = not now */
++int SS3DS_WardrobePos(FieldSystem *fs, int *x, int *z) {
++    if (sWardSpot < 0 || fs == NULL || fs->location == NULL || fs->location->mapId != MAP_GOLDENROD || !P3DS_WardrobeOn()) return 0;
++    *x = kWardSpot[sWardSpot][0];
++    *z = kWardSpot[sWardSpot][1];
++    return 1;
++}
++
++/* the stock 2D list menu (same widget the Yes/No box uses); the dialog is closed first so its tiles are free. The last line is the one B picks. */
++static void SS3DS_XmasList(FieldSystem *fs, SS3DSXmasTalk *e, int n, const char *const *label) {
++    struct ListMenu2DTemplate t;
++    WindowTemplate wt;
++    int i;
++    String *str;
++    SS3DS_XmasPause(fs, e);
++    LoadUserFrameGfx1(fs->bgConfig, GF_BG_LYR_MAIN_3, 0x3D9, 11, 0, HEAP_ID_FIELD1);
++    t.items = ListMenuItems_New(n, HEAP_ID_FIELD1);
++    for (i = 0; i < n; i++) {
++        str = String_New(40, HEAP_ID_FIELD1);
++        SS3DS_XmasAddAscii(str, label[i]);
++        ListMenuItems_AddItem(t.items, str, i == n - 1 ? LIST_CANCEL : i);
++        String_Delete(str);
++    }
++    t.window = AllocWindows(HEAP_ID_FIELD1, 1);
++    t.fontId = 0;
++    t.itemsWide = 1;
++    t.itemsHigh = (u8)n;
++    t.yTop = 0;
++    t.cursorType = 0;
++    t.enableWrap = 0;
++    wt.bgId = 3;
++    wt.left = 15;
++    wt.top = 1;
++    wt.width = 16;
++    wt.height = (u8)(2 * n);
++    wt.palette = 13;
++    wt.baseTile = 0x021F;
++    AddWindow(fs->bgConfig, t.window, &wt);
++    DrawFrameAndWindow1(t.window, TRUE, 0x3D9, 11);
++    e->menu = Create2dMenu(&t, 0, HEAP_ID_FIELD1);
++}
++
+ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+     FieldSystem *fs = TaskManager_GetFieldSystem(tm);
+     SS3DSXmasTalk *e = TaskManager_GetEnvironment(tm);
+@@ -364,37 +435,11 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+         SS3DS_XmasSay(e, "Which gift would you like?\nThere is only one per save.", XT_MENU_OPEN);
+         break;
+     case XT_MENU_OPEN: {
+-        /* the stock 2D list menu (same widget the Yes/No box uses); the dialog is closed first so its tiles are free */
+-        struct ListMenu2DTemplate t;
+-        WindowTemplate wt;
++        const char *label[4];
+         int i;
+-        String *str;
+-        SS3DS_XmasPause(fs, e);
+-        LoadUserFrameGfx1(fs->bgConfig, GF_BG_LYR_MAIN_3, 0x3D9, 11, 0, HEAP_ID_FIELD1);
+-        t.items = ListMenuItems_New(4, HEAP_ID_FIELD1);
+-        for (i = 0; i < 4; i++) {
+-            str = String_New(40, HEAP_ID_FIELD1);
+-            SS3DS_XmasAddAscii(str, i == 3 ? "Not yet" : P3DS_EvText(XEVT_PICK + i));
+-            ListMenuItems_AddItem(t.items, str, i == 3 ? LIST_CANCEL : i);
+-            String_Delete(str);
+-        }
+-        t.window = AllocWindows(HEAP_ID_FIELD1, 1);
+-        t.fontId = 0;
+-        t.itemsWide = 1;
+-        t.itemsHigh = 4;
+-        t.yTop = 0;
+-        t.cursorType = 0;
+-        t.enableWrap = 0;
+-        wt.bgId = 3;
+-        wt.left = 15;
+-        wt.top = 1;
+-        wt.width = 16;
+-        wt.height = 8;
+-        wt.palette = 13;
+-        wt.baseTile = 0x021F;
+-        AddWindow(fs->bgConfig, t.window, &wt);
+-        DrawFrameAndWindow1(t.window, TRUE, 0x3D9, 11);
+-        e->menu = Create2dMenu(&t, 0, HEAP_ID_FIELD1);
++        for (i = 0; i < 3; i++) label[i] = P3DS_EvText(XEVT_PICK + i);
++        label[3] = "Not yet";
++        SS3DS_XmasList(fs, e, 4, label);
+         e->state = XT_MENU_WAIT;
+         break;
+     }
+@@ -466,6 +511,40 @@ static BOOL Task_SS3DS_XmasTalk(TaskManager *tm) {
+             SS3DS_XmasSay(e, "Make room in your party or Boxes,\nand in your Bag, then come back.", XT_END);
+         }
+         break;
++    case XT_WARD_OPEN: {
++        const char *label[SS3DS_WARD_LINES];
++        e->choice = P3DS_WardrobeMenu(FALSE, label); /* how many lines */
++        if (e->choice < 1) { e->state = XT_END; break; }
++        SS3DS_XmasList(fs, e, e->choice, label);
++        e->state = XT_WARD_WAIT;
++        break;
++    }
++    case XT_WARD_WAIT: {
++        int r = Handle2dMenuInput(e->menu);
++        if (r == LIST_NOTHING_CHOSEN) break;
++        Clear2dMenuWindowAndDelete(e->menu, HEAP_ID_FIELD1);
++        e->menu = NULL;
++        r = P3DS_WardrobePick(r >= 0 && r < e->choice ? r : e->choice - 1);
++        if (r == 1) {
++            e->state = XT_WARD_OPEN;
++        } else if (r == 3) {
++            SS3DS_XmasSay(e, "You already have that one on!", XT_WARD_OPEN);
++        } else if (r == 2) {
++            /* the avatar's picture is read when a map loads: fade out, load this map again on the same tile, and turn round in the new clothes */
++            int x = (int)PlayerAvatar_GetXCoord(fs->playerAvatar), z = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
++            fs->textbox_open = FALSE;
++            MapObjectManager_UnpauseAllMovement(fs->mapObjectManager);
++            e->state = XT_WARD_GONE;
++            CallTask_ScriptWarp(tm, MAP_GOLDENROD, -1, x, z, 1);
++        } else {
++            e->state = XT_END;
++        }
++        break;
++    }
++    case XT_WARD_GONE: /* back on the map: every object is new, nothing of the talk is left to undo */
++        sXmasBusy = 0;
++        Heap_Free(e);
++        return TRUE;
+     case XT_END:
+         SS3DS_XmasPicHide(e);
+         sXmasBusy = 0;
+@@ -483,7 +562,11 @@ static void SS3DS_XmasStartTalk(FieldSystem *fs, int kind) {
+     MI_CpuClear8(e, sizeof(SS3DSXmasTalk));
+     e->kind = kind;
+     sXmasBusy = 1;
+-    if (kind == 3) {
++    if (kind == 4) { /* the wardrobe */
++        const char *label[SS3DS_WARD_LINES];
++        if (P3DS_WardrobeMenu(TRUE, label) > 0) SS3DS_XmasSay(e, "A wardrobe with your event outfits!\nWhich one would you like to wear?", XT_WARD_OPEN);
++        else SS3DS_XmasSay(e, "A wardrobe. Outfits you earn in\nseasonal events are kept here.", XT_END);
++    } else if (kind == 3) {
+         e->state = XT_PROGRESS;
+     } else if (kind == 2) {
+         e->choice = P3DS_XmasChoice();
+@@ -549,6 +632,10 @@ void SS3DS_XmasStep(FieldSystem *fs) {
+         return;
+     }
+     if (sXmasBusy) return; /* never pull the NPC out from under an open dialog */
++    if (sWardSpot < 0) {
++        static int sWait;
++        if ((++sWait & 15) == 0 && SS3DS_XmasSafe(fs)) SS3DS_WardrobeFind(fs);
++    }
+     offer = P3DS_XmasOffer();
+     if (offer == 0 && !P3DS_XmasEnrolled()) {
+         LocalMapObject *npc = SS3DS_XmasNpc(fs);
+@@ -564,21 +651,25 @@ void SS3DS_XmasStep(FieldSystem *fs) {
+     }
+ }
+ 
+-/* A pressed on the NPC: 1 = handled (the caller returns before the stock input runs) */
++/* A pressed on the NPC or the wardrobe: 1 = handled (the caller returns before the stock input runs) */
+ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+     LocalMapObject *npc;
+-    int px, pz, dir, offer;
++    int px, pz, dir, offer, wx, wz;
+     if (!(newKeys & PAD_BUTTON_A) || fs == NULL || fs->location == NULL || fs->location->mapId != MAP_GOLDENROD) return FALSE;
+     if (sXmasBusy || fs->mapObjectManager == NULL || !SS3DS_XmasSafe(fs)) return FALSE;
+-    npc = SS3DS_XmasNpc(fs);
+-    if (npc == NULL) return FALSE;
+-    offer = P3DS_XmasOffer();
+-    if (offer == 0) { if (!P3DS_XmasEnrolled()) return FALSE; offer = 3; } /* claimed: she stays and shows progress */
+     px = (int)PlayerAvatar_GetXCoord(fs->playerAvatar);
+     pz = (int)PlayerAvatar_GetZCoord(fs->playerAvatar);
+     dir = (int)PlayerAvatar_GetFacingDirection(fs->playerAvatar);
+     px += dir == 3 ? 1 : dir == 2 ? -1 : 0;
+     pz += dir == 1 ? 1 : dir == 0 ? -1 : 0;
++    if (SS3DS_WardrobePos(fs, &wx, &wz) && px == wx && pz == wz) {
++        SS3DS_XmasStartTalk(fs, 4);
++        return TRUE;
++    }
++    npc = SS3DS_XmasNpc(fs);
++    if (npc == NULL) return FALSE;
++    offer = P3DS_XmasOffer();
++    if (offer == 0) { if (!P3DS_XmasEnrolled()) return FALSE; offer = 3; } /* claimed: she stays and shows progress */
+     if (px != (int)MapObject_GetXCoord(npc) || pz != (int)MapObject_GetZCoord(npc)) return FALSE;
+     MapObject_SetFacingDirection(npc, dir == 0 ? 1 : dir == 1 ? 0 : dir == 2 ? 3 : 2);
+     SS3DS_XmasStartTalk(fs, offer);
+@@ -587,7 +678,7 @@ BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys) {
+ 
+ '''
+ 
+-BEGIN = '/* SS3DS-XMAS-BEGIN v12 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
++BEGIN = '/* SS3DS-XMAS-BEGIN v13 (everything between BEGIN and END is replaced by hook 0348 on every build) */\n'
+ END = '/* SS3DS-XMAS-END */\n'
+ s = sub1(s, 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {',
+          BEGIN + HELPER + END + 'static void SS3DS_MinimapStep(FieldSystem *fieldSystem, int x, int z) {')
+diff --git a/scripts/ss3ds_hooks.d/0349_xmas_orn.py b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+index 1f32e11..664bc4f 100755
+--- a/scripts/ss3ds_hooks.d/0349_xmas_orn.py
++++ b/scripts/ss3ds_hooks.d/0349_xmas_orn.py
+@@ -5,7 +5,7 @@ One visible ornament per canonical route and town of Johto and Kanto (68 active
+ tools/xmas_manifest.py: the table is 0349_xmas_orn.inc). Only for a save that claimed its gift (enrolled). On entering a map that has an
+ uncollected ornament, a temporary native object (id 0xF2, hidden; hook 0351 draws the ornament there) is put on the free walkable tile
+ nearest the seed tile; A on it plays a message, sets the ornament's bit in the port sidecar (durable BEFORE the object goes away) and
+-removes it. Milestone items (Christmas: PP Max at 25%, Rare Candy x5 at 75%) are handed over with Bag_AddItem and become PAID only after a later native save.
++removes it. Milestone items (Christmas: PP Max at 25%, Rare Candy x5 at 75%) are handed over with Bag_AddItem and become PAID only after a later native save; one still owed when the event ends is handed over afterwards.
+ Which places are used, the texts and the milestone items come from the port's event table (platform/event_defs.h).
+ No markers, no hints. Never touches the save except the Bag."""
+ import sys, re, os
+@@ -19,7 +19,7 @@ here = os.path.dirname(os.path.abspath(__file__))
+ inc = open(os.path.join(here, '0349_xmas_orn.inc')).read()
+ p = 'src/field/field_control.c'
+ s = open(p).read()
+-if 'SS3DS-XMAS-ORN-BEGIN v20 ' in s:
++if 'SS3DS-XMAS-ORN-BEGIN v21 ' in s:
+     sys.exit(0)
+ if 'SS3DS-XMAS-BEGIN' not in s:
+     sys.exit('0349_xmas_orn: hook 0348 is not in field_control.c (skipped)')
+@@ -189,8 +189,7 @@ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+     int i, x, z;
+     if (fs == NULL || fs->location == NULL || fs->mapObjectManager == NULL) return;
+     if (sXmasBusy) return;
+-    if (!P3DS_XmasEnrolled()) return;
+-    if ((++sXmasRewardWait & 63) == 0 && SS3DS_XmasSafe(fs)) { /* an earned milestone that had no Bag room: pay it when there is */
++    if ((++sXmasRewardWait & 63) == 0 && P3DS_XmasRewardPending(&i) && SS3DS_XmasSafe(fs)) { /* an earned milestone that had no Bag room or was never saved: pay it when there is, also after the event's last day */
+         SS3DS_XmasReward(fs);
+         if (sXmasOrnMsg[1][0]) {
+             for (i = 0; (sXmasOrnMsg[0][i] = sXmasOrnMsg[1][i]) != 0; i++) {}
+@@ -200,6 +199,7 @@ void SS3DS_XmasOrnStep(FieldSystem *fs) {
+             return;
+         }
+     }
++    if (!P3DS_XmasEnrolled()) return; /* no event today: no hunt */
+     if (sXmasOrnMap != (u32)fs->location->mapId || sXmasOrnMap == 0) {
+         { LocalMapObject *stale = SS3DS_XmasOrnObj(fs); if (stale != NULL) MapObject_Remove(stale); } /* the previous map's ornament must never be taken for this map's */
+         sXmasOrnIdx = -1;
+@@ -277,7 +277,7 @@ BOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys) {
+     return TRUE;
+ }
+ '''
+-s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v20 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
++s = sub1(s, '/* SS3DS-XMAS-END */\n', '/* SS3DS-XMAS-END */\n/* SS3DS-XMAS-ORN-BEGIN v21 (replaced by hook 0349 on every build) */\n' + BLOCK + '/* SS3DS-XMAS-ORN-END */\n')
+ if 'SS3DS 0349' not in s:
+     s = sub1(s, 'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\n',
+              'BOOL SS3DS_XmasTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0348 */\nBOOL SS3DS_XmasOrnTalk(FieldSystem *fs, u16 newKeys); /* SS3DS 0349 */\n')
+diff --git a/scripts/ss3ds_hooks.d/0353_xmas_deco.py b/scripts/ss3ds_hooks.d/0353_xmas_deco.py
+index d3fba1b..517eafc 100644
+--- a/scripts/ss3ds_hooks.d/0353_xmas_deco.py
++++ b/scripts/ss3ds_hooks.d/0353_xmas_deco.py
+@@ -1,11 +1,12 @@
+ #!/usr/bin/env python3
+ """ss3ds 0353: Christmas in Johto: a decorated tree with presents on each side of the Goldenrod Department Store door and string lights above it.
+ Drawn by the field like the ornament (hook 0351), only in Goldenrod, only from Dec 24 to Jan 1 with the CHRISTMAS switch on. Picture only: no map object, no
+-collision change, nothing saved. The trees stand on tiles the map already blocks, so nobody can walk through them. Art: tools/xmas_art/make_deco.py."""
++collision change, nothing saved. The trees stand on tiles the map already blocks, so nobody can walk through them. Art: tools/xmas_art/make_deco.py.
++v2: also the wardrobe beside the store door (hook 0348 v13 says where), on every day of the year. Art: tools/xmas_art/make_wardrobe.py."""
+ import os, re, sys
+ p = os.environ['SS3DS_FIELDMAP_NATIVE']
+ s = o = open(p).read()
+-MARK = '/* SS3DS 0353 BEGIN v1 */\n'
++MARK = '/* SS3DS 0353 BEGIN v2 */\n'
+ CALL = "    SS3DS_XmasDecoDraw(fieldSystem); // SS3DS 0353\n"
+ a1 = "static void SS3DS_WildDraw(FieldSystem *fieldSystem) {\n"
+ a2 = "    SS3DS_WildDraw(fieldSystem); // SS3DS 0110\n"
+@@ -16,6 +17,8 @@ if s.count(a1) != 1 or s.count(a2) != 1:
+     sys.exit('0353_xmas_deco: anchors not found exactly once (skipped)')
+ func = MARK + """extern int P3DS_XmasDecoOn(void) __attribute__((weak));
+ extern const unsigned short *P3DS_XmasDecoRects(int piece, int *n, int *h) __attribute__((weak));
++extern int SS3DS_WardrobePos(FieldSystem *fieldSystem, int *x, int *z) __attribute__((weak)); /* hook 0348 */
++extern const unsigned short *P3DS_WardrobeRects(int *n, int *h) __attribute__((weak));
+ extern BOOL sub_020548C0(FieldSystem *fieldSystem, int x, int z);
+ /* the store door is the warp at 365,368; piece 0 = tree with presents, 1 = one tile of lights; lift = height above the ground */
+ static const struct { s16 x, z; u8 piece, lift; } kSS3DSXmasDeco[] = {
+@@ -28,32 +31,41 @@ static void SS3DS_XmasDecoDraw(FieldSystem *fieldSystem) {
+     const VecFx32 *pp;
+     VecFx32 c, v;
+     u32 i;
++    int on, ward, wx = 0, wz = 0;
++    const u32 count = sizeof(kSS3DSXmasDeco) / sizeof(kSS3DSXmasDeco[0]);
+     if (P3DS_XmasDecoOn == NULL || P3DS_XmasDecoRects == NULL || fieldSystem->playerAvatar == NULL || fieldSystem->location == NULL) {
+         return;
+     }
+-    if (fieldSystem->location->mapId != MAP_GOLDENROD || !P3DS_XmasDecoOn()) {
++    if (fieldSystem->location->mapId != MAP_GOLDENROD) {
++        return;
++    }
++    on = P3DS_XmasDecoOn();
++    ward = SS3DS_WardrobePos != NULL && P3DS_WardrobeRects != NULL && SS3DS_WardrobePos(fieldSystem, &wx, &wz);
++    if (!on && !ward) {
+         return;
+     }
+     sTick++;
+     pp = PlayerAvatar_GetPositionVector(fieldSystem->playerAvatar);
+-    for (i = 0; i < sizeof(kSS3DSXmasDeco) / sizeof(kSS3DSXmasDeco[0]); i++) {
+-        int n = 0, h = 0, k, piece = kSS3DSXmasDeco[i].piece;
+-        int dx = kSS3DSXmasDeco[i].x - (int)(pp->x / (16 * FX32_ONE)), dz = kSS3DSXmasDeco[i].z - (int)(pp->z / (16 * FX32_ONE));
++    for (i = on ? 0 : count; i < count + (ward ? 1 : 0); i++) { /* the wardrobe comes after the decorations */
++        const BOOL isWard = i == count;
++        int n = 0, h = 0, k, piece = isWard ? 2 : kSS3DSXmasDeco[i].piece, lift = isWard ? 0 : kSS3DSXmasDeco[i].lift;
++        int tx = isWard ? wx : kSS3DSXmasDeco[i].x, tz = isWard ? wz : kSS3DSXmasDeco[i].z;
++        int dx = tx - (int)(pp->x / (16 * FX32_ONE)), dz = tz - (int)(pp->z / (16 * FX32_ONE));
+         const unsigned short *r;
+         if (dx < -14 || dx > 14 || dz < -11 || dz > 11) {
+             continue; /* off screen: costs nothing */
+         }
+-        if (piece == 0 && !sub_020548C0(fieldSystem, kSS3DSXmasDeco[i].x, kSS3DSXmasDeco[i].z)) {
++        if (piece == 0 && !sub_020548C0(fieldSystem, tx, tz)) {
+             continue;
+         }
+-        r = P3DS_XmasDecoRects(piece, &n, &h);
++        r = isWard ? P3DS_WardrobeRects(&n, &h) : P3DS_XmasDecoRects(piece, &n, &h);
+         if (r == NULL) {
+             continue;
+         }
+         NNS_G3dGeFlushBuffer();
+-        c.x = (kSS3DSXmasDeco[i].x * 16 + 8) * FX32_ONE;
+-        c.z = (kSS3DSXmasDeco[i].z * 16 + 14) * FX32_ONE; /* the front of the tile, clear of the store wall and still behind anyone on the next row */
+-        c.y = SS3DS_WildGroundY(fieldSystem, c.x, c.z, pp->y) + (8 + kSS3DSXmasDeco[i].lift) * FX32_ONE;
++        c.x = (tx * 16 + 8) * FX32_ONE;
++        c.z = (tz * 16 + 14) * FX32_ONE; /* the front of the tile, clear of the store wall and still behind anyone on the next row */
++        c.y = SS3DS_WildGroundY(fieldSystem, c.x, c.z, pp->y) + (8 + lift) * FX32_ONE;
+         v = SS3DS_WildCam(cm, &c);
+         v.y += 3 * FX32_ONE;
+         G3_MtxMode(GX_MTXMODE_POSITION_VECTOR);
+@@ -89,4 +101,4 @@ static void SS3DS_XmasDecoDraw(FieldSystem *fieldSystem) {
+ s = s.replace(a1, func + a1)
+ s = s.replace(a2, CALL + a2)
+ open(p, 'w').write(s)
+-print('0353_xmas_deco: Goldenrod trees and lights added to fieldmap_native.c')
++print('0353_xmas_deco: Goldenrod wardrobe, trees and lights added to fieldmap_native.c')
+-- 
+2.43.0
+

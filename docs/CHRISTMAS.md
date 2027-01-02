@@ -1,6 +1,6 @@
 # Christmas in Johto 2026 (work in progress)
 
-**Since 2026-12-29 the dates, gifts, texts, hunt and rewards live in `platform/event_defs.h` and the event engine is shared with other events: read [EVENTS.md](EVENTS.md) first.** This file is the record of how Christmas was built and tested.
+**Since 2026-12-29 the dates, gifts, texts, hunt and rewards live in `platform/event_defs.h` and the event engine is shared with other events: read [EVENTS.md](EVENTS.md) first.** This file is the record of how Christmas was built and tested. **Christmas 2026 is over: since patch 0372 it ends completely after Jan 1 2027; earned outfits stay, in the Goldenrod wardrobe (EVENTS.md).**
 
 Spec: the approved implementation brief (not in the repo). Branch `claude/project-thread-w50p9e`, based on main `299194b` (#657).
 **Nothing here has run on a 3DS. The Azahar results are in the "Status 2026-12-25 evening" section; the two older status tables below are superseded by it.**

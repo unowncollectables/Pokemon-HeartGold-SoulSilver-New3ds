@@ -22,7 +22,6 @@ typedef struct {
   unsigned short year, firstYear;        /* year: only that year; 0 = every year from firstYear on, each with a fresh progress file */
   unsigned char m0, d0, m1, d1;          /* first and last day, both included; may run over New Year */
   unsigned char easter;                  /* 1 = the date moves with Easter Sunday: d0 days before it to d1 days after it; m0 and m1 unused */
-  unsigned char stays;                   /* hunt and page go on after the last day */
   EvGift gift[3]; unsigned short bonusItem; unsigned char giftOutfit;
   const char *text[EVT_COUNT];
   unsigned char huntAll, hunt[XMAS_MAX_ORN / 8]; /* which of the fixed places (hook 0349) hide something: all, or a mask of ids */
@@ -55,6 +54,15 @@ typedef struct {
 /* what the Pokegear tree page draws: a copy, no ids or trainer data in it (xmas_bridge.c) */
 typedef struct { unsigned total, count; int percent; unsigned earned, paid; unsigned outfits, outfitActive; int ev; } XmasView; /* ev = Ev_Get index */
 int P3DS_XmasViewGet(XmasView *v);                      /* 1 = this save joined the event and the event is on; never waits for the SD card */
+/* ---- earned outfits: every set the save ever earned, and the one outfit it wears. They outlive their event (outfits_<hash>.bin) ---- */
+#define XMAS_MAX_SETS 16
+typedef struct {
+  unsigned binding;
+  unsigned char have[XMAS_MAX_SETS];     /* by set (the first event that has those clothes): bit 1 << out for each earned outfit */
+  unsigned wornSet, wornOut;             /* wornOut 0 = normal clothes */
+} XmasCloset;
+int Xmas_ClosetLoad(XmasCloset *c, const char *dir, unsigned binding); /* 1 loaded; 0 no file yet; -1 unreadable. Empty unless 1 */
+int Xmas_ClosetSave(const XmasCloset *c, const char *dir);             /* 1 ok */
 /* ---- pure rules (host-testable) ---- */
 int Xmas_InWindow(int y, int m, int d);                 /* the used event, in the used edition */
 int Xmas_MilestoneCount(unsigned c, unsigned n);        /* bitmask of milestones reached by c of n (integer math, n==0 -> 0) */

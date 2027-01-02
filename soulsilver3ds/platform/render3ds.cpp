@@ -2262,7 +2262,7 @@ static const SAppTab kTabs[kTotalTabs]={
      {22,"Fast text","Speeds up text boxes: 2X, 4X, or instant. Never skips a prompt."},
      {69,"Hold B skips text","Holding B prints text instantly and moves on. Never picks a choice."},
      {70,"Auto-advance text","Text boxes move on by themselves after a moment."},
-     {kXmasItem,"Seasonal events","Christmas, Valentine's, Easter and Halloween, by the date: a gift in Goldenrod, a hunt and a page on the map panel. OFF hides all of it; your progress is kept."},
+     {kXmasItem,"Seasonal events","Christmas, Valentine's, Easter and Halloween, by the date: a gift in Goldenrod, a hunt and a page on the map panel. Outfits you earn stay, in the wardrobe beside the store door there. OFF hides all of it; your progress is kept."},
      {kTasksItem,"Daily tasks","Daily and weekly goals pay bag items. ON saves steps in the background. TEST gives tiny goals. SYNC writes every step and can cause stutter."},
      {kTownLifeItem,"Town life","Poke Marts close 10 PM to 4 AM, your partner reacts to weather and places and finds items, festival days bring guests and fireworks. Pick one part or ALL."},
      {kWildMixItem,"Wild mix","Hoenn and Sinnoh Pokemon join the wild in grass, caves and water, picked to fit each place. A few rare ones come after the Hall of Fame. Never the Safari Zone or Bug Contest. Default OFF."},
